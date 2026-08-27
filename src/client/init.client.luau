@@ -16,6 +16,9 @@ local SettingsControllerModule = require(ControllersFolder:WaitForChild("Setting
 local EquipmentControllerModule = require(ControllersFolder:WaitForChild("EquipmentController") :: ModuleScript)
 local RebirthControllerModule = require(ControllersFolder:WaitForChild("RebirthController") :: ModuleScript)
 local MovementControllerModule = require(ControllersFolder:WaitForChild("MovementController") :: ModuleScript)
+local WorldControllerModule = require(ControllersFolder:WaitForChild("WorldController") :: ModuleScript)
+local CollectibleControllerModule = require(ControllersFolder:WaitForChild("CollectibleController") :: ModuleScript)
+local RampAndHoopControllerModule = require(ControllersFolder:WaitForChild("RampAndHoopController") :: ModuleScript)
 
 print("[Client] Initializing SpeedMonster controllers...")
 
@@ -25,6 +28,9 @@ local settingsController = SettingsControllerModule.new(dataController)
 local equipmentController = EquipmentControllerModule.new(dataController)
 local rebirthController = RebirthControllerModule.new(dataController)
 local movementController = MovementControllerModule.new(dataController, settingsController)
+local worldController = WorldControllerModule.new(dataController)
+local collectibleController = CollectibleControllerModule.new()
+local rampAndHoopController = RampAndHoopControllerModule.new()
 
 local controllers = {
 	dataController,
@@ -32,6 +38,9 @@ local controllers = {
 	equipmentController,
 	rebirthController,
 	movementController,
+	worldController,
+	collectibleController,
+	rampAndHoopController,
 }
 
 -- 2. Init phase (wire internal signals & network listeners)

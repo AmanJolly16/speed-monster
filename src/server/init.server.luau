@@ -14,6 +14,10 @@ local PlayerDataServiceModule = require(ServicesFolder:WaitForChild("PlayerDataS
 local EquipmentServiceModule = require(ServicesFolder:WaitForChild("EquipmentService") :: ModuleScript)
 local RebirthServiceModule = require(ServicesFolder:WaitForChild("RebirthService") :: ModuleScript)
 local SpeedServiceModule = require(ServicesFolder:WaitForChild("SpeedService") :: ModuleScript)
+local WorldServiceModule = require(ServicesFolder:WaitForChild("WorldService") :: ModuleScript)
+local TreadmillServiceModule = require(ServicesFolder:WaitForChild("TreadmillService") :: ModuleScript)
+local CollectibleServiceModule = require(ServicesFolder:WaitForChild("CollectibleService") :: ModuleScript)
+local ChestServiceModule = require(ServicesFolder:WaitForChild("ChestService") :: ModuleScript)
 
 local ShoePadHandlerModule = require(HandlersFolder:WaitForChild("ShoePadHandler") :: ModuleScript)
 
@@ -24,6 +28,10 @@ local playerDataService = PlayerDataServiceModule.new()
 local equipmentService = EquipmentServiceModule.new(playerDataService)
 local rebirthService = RebirthServiceModule.new(playerDataService)
 local speedService = SpeedServiceModule.new(playerDataService, equipmentService)
+local worldService = WorldServiceModule.new(playerDataService)
+local treadmillService = TreadmillServiceModule.new(playerDataService, equipmentService)
+local collectibleService = CollectibleServiceModule.new(playerDataService, equipmentService)
+local chestService = ChestServiceModule.new(playerDataService)
 
 local shoePadHandler = ShoePadHandlerModule.new(equipmentService)
 
@@ -32,6 +40,10 @@ local modules = {
 	equipmentService,
 	rebirthService,
 	speedService,
+	worldService,
+	treadmillService,
+	collectibleService,
+	chestService,
 	shoePadHandler,
 }
 
