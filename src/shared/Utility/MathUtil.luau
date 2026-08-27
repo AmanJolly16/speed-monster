@@ -1,0 +1,83 @@
+--!strict
+--[[
+    MathUtil.luau
+    Pure mathematical calculations for WalkSpeed mapping, leveling formulas, and dynamic FOV.
+]]
+
+local GameConfig = require(script.Parent.Parent.Config.GameConfig)
+
+local MathUtil = {}
+
+function MathUtil.clamp(value: number, min: number, max: number): number
+	if value < min then
+		return min
+	elseif value > max then
+		return max
+	end
+	return value
+end
+
+function MathUtil.lerp(a: number, b: number, t: number): number
+	return a + (b - a) * t
+end
+
+--[[
+    Calculates physical WalkSpeed based on total accumulated Speed stat and client damping percentage (1-100%).
+    Formula: TargetWalkSpeed = BaseWalkSpeed + (sqrt(SpeedStat) * ScalingFactor) * (Damping / 100)
+]]
+function MathUtil.calculateWalkSpeed(speedStat: number, dampingPercent: number?): number
+	local damping = dampingPercent or 100
+	damping = MathUtil.clamp(damping, 1, 100) / 100
+
+	local uncappedSpeed = GameConfig.BASE_WALKSPEED + (math.sqrt(math.max(0, speedStat)) * GameConfig.SPEED_SCALING_FACTOR)
+	local effectiveSpeed = MathUtil.clamp(uncappedSpeed, GameConfig.BASE_WALKSPEED, GameConfig.MAX_WALKSPEED)
+
+	-- Apply damping to speed above base walkspeed
+	local finalSpeed = GameConfig.BASE_WALKSPEED + (effectiveSpeed - GameConfig.BASE_WALKSPEED) * damping
+	return MathUtil.clamp(finalSpeed, GameConfig.BASE_WALKSPEED, GameConfig.MAX_WALKSPEED)
+end
+
+--[[
+    Calculates dynamic FOV based on current physical WalkSpeed.
+]]
+function MathUtil.calculateFOV(currentWalkSpeed: number): number
+	local speedRange = GameConfig.MAX_WALKSPEED - GameConfig.BASE_WALKSPEED
+	if speedRange <= 0 then
+		return GameConfig.MIN_FOV
+	end
+
+	local speedRatio = MathUtil.clamp((currentWalkSpeed - GameConfig.BASE_WALKSPEED) / speedRange, 0, 1)
+	return MathUtil.lerp(GameConfig.MIN_FOV, GameConfig.MAX_FOV, speedRatio)
+end
+
+--[[
+    Calculates total speed required to reach a specific level.
+    Formula: 100 * Level ^ 1.8
+]]
+function MathUtil.calculateSpeedRequiredForLevel(level: number): number
+	if level <= 1 then
+		return 0
+	end
+	return math.floor(GameConfig.BASE_LEVEL_XP * ((level - 1) ^ GameConfig.LEVEL_EXPONENT))
+end
+
+--[[
+    Calculates current level given a total speed stat, capped at maxLevel.
+]]
+function MathUtil.calculateLevelFromSpeed(speedStat: number, maxLevel: number): number
+	if speedStat <= 0 then
+		return 1
+	end
+
+	local estimatedLevel = math.floor((speedStat / GameConfig.BASE_LEVEL_XP) ^ (1 / GameConfig.LEVEL_EXPONENT)) + 1
+	return math.min(math.max(1, estimatedLevel), maxLevel)
+end
+
+--[[
+    Calculates max level cap based on rebirths count.
+]]
+function MathUtil.calculateMaxLevel(rebirths: number): number
+	return GameConfig.BASE_LEVEL_CAP + (rebirths * GameConfig.LEVEL_CAP_PER_REBIRTH)
+end
+
+return MathUtil

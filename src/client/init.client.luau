@@ -1,0 +1,45 @@
+--!strict
+--[[
+    Main Client Entry Point (init.client.luau)
+    Bootstraps all client controllers using a two-phase lifecycle (Init -> Start).
+]]
+
+local Players = game:GetService("Players")
+
+local localPlayer = Players.LocalPlayer
+local PlayerScripts = localPlayer:WaitForChild("PlayerScripts")
+local ClientFolder = PlayerScripts:WaitForChild("Client")
+local ControllersFolder = ClientFolder:WaitForChild("Controllers")
+
+local DataControllerModule = require(ControllersFolder:WaitForChild("DataController") :: ModuleScript)
+local SettingsControllerModule = require(ControllersFolder:WaitForChild("SettingsController") :: ModuleScript)
+local MovementControllerModule = require(ControllersFolder:WaitForChild("MovementController") :: ModuleScript)
+
+print("[Client] Initializing SpeedMonster controllers...")
+
+-- 1. Construction & Dependency Injection
+local dataController = DataControllerModule.new()
+local settingsController = SettingsControllerModule.new(dataController)
+local movementController = MovementControllerModule.new(dataController, settingsController)
+
+local controllers = {
+	dataController,
+	settingsController,
+	movementController,
+}
+
+-- 2. Init phase (wire internal signals & network listeners)
+for _, controller in controllers do
+	if typeof(controller.Init) == "function" then
+		controller:Init()
+	end
+end
+
+-- 3. Start phase (start loops, connect to character & camera)
+for _, controller in controllers do
+	if typeof(controller.Start) == "function" then
+		controller:Start()
+	end
+end
+
+print(`[Client] Successfully started {#controllers} controllers!`)

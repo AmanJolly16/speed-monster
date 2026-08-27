@@ -1,0 +1,86 @@
+--!strict
+--[[
+    GameConfig.luau
+    Centralized game configuration, balancing constants, and default profile template.
+]]
+
+local Types = require(script.Parent.Parent.Types.PlayerTypes)
+
+export type PlayerProfile = Types.PlayerProfile
+
+local GameConfig = {
+	-- Speed & Movement Formula Constants
+	BASE_WALKSPEED = 16,
+	MAX_WALKSPEED = 350,
+	SPEED_SCALING_FACTOR = 1.5,
+	BASE_SPEED_PER_STEP = 1,
+
+	-- Camera Dynamic FOV Settings
+	MIN_FOV = 70,
+	MAX_FOV = 105,
+	FOV_TWEEN_TIME = 0.35,
+
+	-- Leveling Formula Constants
+	BASE_LEVEL_XP = 100,
+	LEVEL_EXPONENT = 1.8,
+	BASE_LEVEL_CAP = 50,
+	LEVEL_CAP_PER_REBIRTH = 25,
+
+	-- Rebirth Multipliers
+	REBIRTH_MULTIPLIER_STEP = 0.5, -- +50% speed gain per rebirth
+	REBIRTH_GEM_REWARD_BASE = 100,
+
+	-- Anti-Cheat / Heartbeat Validation
+	TICK_INTERVAL_MIN = 0.15, -- Minimum seconds allowed between SpeedTick requests
+	SPEED_TOLERANCE_MULTIPLIER = 1.35, -- 35% tolerance buffer for physics/network jitter
+
+	-- Default Persistent Profile Template
+	DEFAULT_PROFILE = {
+		Speed = 0,
+		Level = 1,
+		Rebirths = 0,
+		Gems = 0,
+
+		EquippedShoe = "Default",
+		OwnedShoes = { ["Default"] = true },
+		EquippedTrail = "None",
+		OwnedTrails = { ["None"] = true },
+
+		UnlockedWorlds = { ["MainIsland"] = true, ["TreadmillWorld"] = true },
+		CompletedObbyChests = {},
+
+		DailyLogin = {
+			CurrentDay = 1,
+			LastClaimTimestamp = 0,
+			Streak = 1,
+		},
+		PlaytimeRewards = {
+			ClaimedTiers = {},
+			SessionStart = 0,
+		},
+		Wheel = {
+			LastFreeSpinTimestamp = 0,
+			AvailablePaidSpins = 0,
+		},
+
+		Quests = {
+			Daily = {
+				LastResetTimestamp = 0,
+				List = {},
+			},
+			Weekly = {
+				LastResetTimestamp = 0,
+				List = {},
+			},
+		},
+
+		Settings = {
+			SpeedScalePercent = 100,
+			FOVToggle = true,
+			MusicVolume = 100,
+			SFXVolume = 100,
+		},
+	} :: Types.PlayerProfile,
+}
+
+return GameConfig

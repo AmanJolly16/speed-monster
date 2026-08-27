@@ -1,0 +1,170 @@
+--!strict
+--[[
+    SpeedService.luau
+    Authoritative server service responsible for validating step heartbeats,
+    calculating speed gains, updating levels, and preventing speed hacks.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Types = require(ReplicatedStorage.Shared.Types.PlayerTypes)
+local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
+local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
+local PlayerRemotes = require(ReplicatedStorage.Shared.Utility.Network.PlayerRemotes)
+local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
+
+type PlayerProfile = Types.PlayerProfile
+
+type PlayerTrackingState = {
+	LastTickTime: number,
+	LastPosition: Vector3?,
+}
+
+local SpeedService = {}
+SpeedService.__index = SpeedService
+
+function SpeedService.new(playerDataService: any)
+	local self = setmetatable({}, SpeedService)
+	self._playerDataService = playerDataService
+	self._tracking = {} :: { [Player]: PlayerTrackingState }
+	self._connections = {} :: { RBXScriptConnection }
+
+	self.SpeedGained = Signal.new() :: Signal.Signal<Player, number>
+	self.LevelUp = Signal.new() :: Signal.Signal<Player, number>
+
+	return self
+end
+
+function SpeedService:Init(): ()
+	PlayerRemotes.SpeedTick.OnServerEvent:Connect(function(player: Player, payload: unknown)
+		self:_handleSpeedTick(player, payload)
+	end)
+end
+
+function SpeedService:Start(): ()
+	table.insert(
+		self._connections,
+		Players.PlayerAdded:Connect(function(player)
+			self._tracking[player] = {
+				LastTickTime = os.clock(),
+				LastPosition = nil,
+			}
+		end)
+	)
+
+	table.insert(
+		self._connections,
+		Players.PlayerRemoving:Connect(function(player)
+			self._tracking[player] = nil
+		end)
+	)
+
+	for _, player in Players:GetPlayers() do
+		self._tracking[player] = {
+			LastTickTime = os.clock(),
+			LastPosition = nil,
+		}
+	end
+end
+
+function SpeedService:_handleSpeedTick(player: Player, payload: unknown): ()
+	local profile = self._playerDataService:Get(player)
+	if not profile then
+		return
+	end
+
+	local character = player.Character
+	if not character then
+		return
+	end
+
+	local rootPart = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not rootPart or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+
+	local now = os.clock()
+	local track = self._tracking[player]
+	if not track then
+		track = { LastTickTime = now, LastPosition = rootPart.Position }
+		self._tracking[player] = track
+	end
+
+	local deltaTime = now - track.LastTickTime
+	if deltaTime < GameConfig.TICK_INTERVAL_MIN then
+		-- Rate limited / spam protection
+		return
+	end
+
+	local currentPos = rootPart.Position
+	local lastPos = track.LastPosition or currentPos
+	local distance = (currentPos - lastPos).Magnitude
+
+	-- Calculate max allowed distance based on actual calculated WalkSpeed
+	local expectedWalkSpeed = MathUtil.calculateWalkSpeed(profile.Speed, profile.Settings.SpeedScalePercent)
+	local maxAllowedDistance = (expectedWalkSpeed * deltaTime * GameConfig.SPEED_TOLERANCE_MULTIPLIER) + 5
+
+	if distance > maxAllowedDistance then
+		-- Discard suspicious teleport / speed hack ticks
+		track.LastTickTime = now
+		track.LastPosition = currentPos
+		return
+	end
+
+	-- Must have moved at least a small threshold to qualify as a step
+	if distance < 0.25 then
+		track.LastTickTime = now
+		return
+	end
+
+	track.LastTickTime = now
+	track.LastPosition = currentPos
+
+	-- Calculate multipliers
+	local rebirthMult = 1 + (profile.Rebirths * GameConfig.REBIRTH_MULTIPLIER_STEP)
+	local shoeMult = 1 -- Placeholder for Phase 2 Equipment
+	local trailMult = 1 -- Placeholder for Phase 2 Equipment
+	local totalMultiplier = rebirthMult * shoeMult * trailMult
+
+	local speedGain = math.floor(GameConfig.BASE_SPEED_PER_STEP * totalMultiplier)
+	if speedGain <= 0 then
+		speedGain = 1
+	end
+
+	-- Apply mutation
+	local leveledUp = false
+	local newLevel = profile.Level
+
+	self._playerDataService:Mutate(player, function(p)
+		p.Speed += speedGain
+
+		local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
+		local calculatedLevel = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel)
+
+		if calculatedLevel > p.Level then
+			p.Level = calculatedLevel
+			newLevel = calculatedLevel
+			leveledUp = true
+		end
+	end)
+
+	self.SpeedGained:Fire(player, speedGain)
+
+	if leveledUp then
+		self.LevelUp:Fire(player, newLevel)
+		print(`[SpeedService] {player.Name} reached Level {newLevel}!`)
+	end
+end
+
+function SpeedService:Destroy(): ()
+	for _, connection in self._connections do
+		connection:Disconnect()
+	end
+	table.clear(self._connections)
+	self.SpeedGained:Destroy()
+	self.LevelUp:Destroy()
+end
+
+return SpeedService
