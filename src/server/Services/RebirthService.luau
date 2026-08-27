@@ -1,0 +1,90 @@
+--!strict
+--[[
+    RebirthService.luau
+    Authoritative server service managing Rebirth validation, stat resets,
+    level cap increases, gem payouts, and permanent multiplier bonuses.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
+local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
+local RebirthRemotes = require(ReplicatedStorage.Shared.Utility.Network.RebirthRemotes)
+local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
+
+local RebirthService = {}
+RebirthService.__index = RebirthService
+
+function RebirthService.new(playerDataService: any)
+	local self = setmetatable({}, RebirthService)
+	self._playerDataService = playerDataService
+
+	self.PlayerRebirthed = Signal.new() :: Signal.Signal<Player, number>
+
+	return self
+end
+
+function RebirthService:Init(): ()
+	RebirthRemotes.RequestRebirth.OnServerInvoke = function(player: Player)
+		return self:ExecuteRebirth(player)
+	end
+end
+
+function RebirthService:Start(): ()
+	-- Runtime lifecycle
+end
+
+function RebirthService:ExecuteRebirth(player: Player): { success: boolean, message: string, newRebirths: number? }
+	local profile = self._playerDataService:Get(player)
+	if not profile then
+		return { success = false, message = "Profile not loaded." }
+	end
+
+	local maxLevel = MathUtil.calculateMaxLevel(profile.Rebirths)
+	if profile.Level < maxLevel then
+		return {
+			success = false,
+			message = `You must reach Max Level {maxLevel} to Rebirth! (Current Level: {profile.Level})`,
+		}
+	end
+
+	local newRebirthCount = profile.Rebirths + 1
+	local gemReward = newRebirthCount * GameConfig.REBIRTH_GEM_REWARD_BASE
+	local newMaxLevel = MathUtil.calculateMaxLevel(newRebirthCount)
+
+	self._playerDataService:Mutate(player, function(p)
+		p.Rebirths = newRebirthCount
+		p.Speed = 0
+		p.Level = 1
+		p.Gems += gemReward
+	end)
+
+	-- Reset character physical WalkSpeed
+	if player.Character then
+		local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.WalkSpeed = GameConfig.BASE_WALKSPEED
+		end
+	end
+
+	self.PlayerRebirthed:Fire(player, newRebirthCount)
+	RebirthRemotes.RebirthOccurred:FireClient(player, {
+		Rebirths = newRebirthCount,
+		NewMaxLevel = newMaxLevel,
+		GemsAwarded = gemReward,
+	})
+
+	print(`[RebirthService] {player.Name} rebirthed! Total Rebirths: {newRebirthCount}`)
+
+	return {
+		success = true,
+		message = `Rebirthed successfully! +{gemReward} Gems awarded. New Level Cap: {newMaxLevel}.`,
+		newRebirths = newRebirthCount,
+	}
+end
+
+function RebirthService:Destroy(): ()
+	self.PlayerRebirthed:Destroy()
+end
+
+return RebirthService

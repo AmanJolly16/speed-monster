@@ -1,39 +1,52 @@
 --!strict
 --[[
     Main Server Entry Point (init.server.luau)
-    Bootstraps all server services using a two-phase lifecycle (Init -> Start).
+    Bootstraps all server services and handlers using a two-phase lifecycle (Init -> Start).
 ]]
 
 local ServerScriptService = game:GetService("ServerScriptService")
 
-local ServicesFolder = ServerScriptService:WaitForChild("Server"):WaitForChild("Services")
+local ServerFolder = ServerScriptService:WaitForChild("Server")
+local ServicesFolder = ServerFolder:WaitForChild("Services")
+local HandlersFolder = ServerFolder:WaitForChild("Handlers")
 
 local PlayerDataServiceModule = require(ServicesFolder:WaitForChild("PlayerDataService") :: ModuleScript)
+local EquipmentServiceModule = require(ServicesFolder:WaitForChild("EquipmentService") :: ModuleScript)
+local RebirthServiceModule = require(ServicesFolder:WaitForChild("RebirthService") :: ModuleScript)
 local SpeedServiceModule = require(ServicesFolder:WaitForChild("SpeedService") :: ModuleScript)
+
+local ShoePadHandlerModule = require(HandlersFolder:WaitForChild("ShoePadHandler") :: ModuleScript)
 
 print("[Server] Initializing SpeedMonster backend services...")
 
 -- 1. Construction & Dependency Injection
 local playerDataService = PlayerDataServiceModule.new()
-local speedService = SpeedServiceModule.new(playerDataService)
+local equipmentService = EquipmentServiceModule.new(playerDataService)
+local rebirthService = RebirthServiceModule.new(playerDataService)
+local speedService = SpeedServiceModule.new(playerDataService, equipmentService)
 
-local services = {
+local shoePadHandler = ShoePadHandlerModule.new(equipmentService)
+
+local modules = {
 	playerDataService,
+	equipmentService,
+	rebirthService,
 	speedService,
+	shoePadHandler,
 }
 
 -- 2. Init phase (wire remotes & event connections)
-for _, service in services do
-	if typeof(service.Init) == "function" then
-		service:Init()
+for _, module in modules do
+	if typeof(module.Init) == "function" then
+		module:Init()
 	end
 end
 
 -- 3. Start phase (start game loops & lifecycle tracking)
-for _, service in services do
-	if typeof(service.Start) == "function" then
-		service:Start()
+for _, module in modules do
+	if typeof(module.Start) == "function" then
+		module:Start()
 	end
 end
 
-print(`[Server] Successfully started {#services} services!`)
+print(`[Server] Successfully started {#modules} server modules!`)

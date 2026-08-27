@@ -13,6 +13,8 @@ local ControllersFolder = ClientFolder:WaitForChild("Controllers")
 
 local DataControllerModule = require(ControllersFolder:WaitForChild("DataController") :: ModuleScript)
 local SettingsControllerModule = require(ControllersFolder:WaitForChild("SettingsController") :: ModuleScript)
+local EquipmentControllerModule = require(ControllersFolder:WaitForChild("EquipmentController") :: ModuleScript)
+local RebirthControllerModule = require(ControllersFolder:WaitForChild("RebirthController") :: ModuleScript)
 local MovementControllerModule = require(ControllersFolder:WaitForChild("MovementController") :: ModuleScript)
 
 print("[Client] Initializing SpeedMonster controllers...")
@@ -20,11 +22,15 @@ print("[Client] Initializing SpeedMonster controllers...")
 -- 1. Construction & Dependency Injection
 local dataController = DataControllerModule.new()
 local settingsController = SettingsControllerModule.new(dataController)
+local equipmentController = EquipmentControllerModule.new(dataController)
+local rebirthController = RebirthControllerModule.new(dataController)
 local movementController = MovementControllerModule.new(dataController, settingsController)
 
 local controllers = {
 	dataController,
 	settingsController,
+	equipmentController,
+	rebirthController,
 	movementController,
 }
 

@@ -24,9 +24,10 @@ type PlayerTrackingState = {
 local SpeedService = {}
 SpeedService.__index = SpeedService
 
-function SpeedService.new(playerDataService: any)
+function SpeedService.new(playerDataService: any, equipmentService: any)
 	local self = setmetatable({}, SpeedService)
 	self._playerDataService = playerDataService
+	self._equipmentService = equipmentService
 	self._tracking = {} :: { [Player]: PlayerTrackingState }
 	self._connections = {} :: { RBXScriptConnection }
 
@@ -124,8 +125,9 @@ function SpeedService:_handleSpeedTick(player: Player, payload: unknown): ()
 
 	-- Calculate multipliers
 	local rebirthMult = 1 + (profile.Rebirths * GameConfig.REBIRTH_MULTIPLIER_STEP)
-	local shoeMult = 1 -- Placeholder for Phase 2 Equipment
-	local trailMult = 1 -- Placeholder for Phase 2 Equipment
+	local equipMults = self._equipmentService:GetMultipliers(player)
+	local shoeMult = equipMults.ShoeMultiplier or 1.0
+	local trailMult = equipMults.TrailMultiplier or 1.0
 	local totalMultiplier = rebirthMult * shoeMult * trailMult
 
 	local speedGain = math.floor(GameConfig.BASE_SPEED_PER_STEP * totalMultiplier)
