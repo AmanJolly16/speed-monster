@@ -24,10 +24,11 @@ type PlayerTrackingState = {
 local SpeedService = {}
 SpeedService.__index = SpeedService
 
-function SpeedService.new(playerDataService: any, equipmentService: any)
+function SpeedService.new(playerDataService: any, equipmentService: any, monetizationService: any?)
 	local self = setmetatable({}, SpeedService)
 	self._playerDataService = playerDataService
 	self._equipmentService = equipmentService
+	self._monetizationService = monetizationService
 	self._tracking = {} :: { [Player]: PlayerTrackingState }
 	self._connections = {} :: { RBXScriptConnection }
 
@@ -128,7 +129,8 @@ function SpeedService:_handleSpeedTick(player: Player, payload: unknown): ()
 	local equipMults = self._equipmentService:GetMultipliers(player)
 	local shoeMult = equipMults.ShoeMultiplier or 1.0
 	local trailMult = equipMults.TrailMultiplier or 1.0
-	local totalMultiplier = rebirthMult * shoeMult * trailMult
+	local gamepassMult = self._monetizationService and self._monetizationService:GetSpeedMultiplier(player) or 1.0
+	local totalMultiplier = rebirthMult * shoeMult * trailMult * gamepassMult
 
 	local speedGain = math.floor(GameConfig.BASE_SPEED_PER_STEP * totalMultiplier)
 	if speedGain <= 0 then

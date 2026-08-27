@@ -11,6 +11,7 @@ local ServicesFolder = ServerFolder:WaitForChild("Services")
 local HandlersFolder = ServerFolder:WaitForChild("Handlers")
 
 local PlayerDataServiceModule = require(ServicesFolder:WaitForChild("PlayerDataService") :: ModuleScript)
+local MonetizationServiceModule = require(ServicesFolder:WaitForChild("MonetizationService") :: ModuleScript)
 local EquipmentServiceModule = require(ServicesFolder:WaitForChild("EquipmentService") :: ModuleScript)
 local RebirthServiceModule = require(ServicesFolder:WaitForChild("RebirthService") :: ModuleScript)
 local SpeedServiceModule = require(ServicesFolder:WaitForChild("SpeedService") :: ModuleScript)
@@ -19,6 +20,9 @@ local TreadmillServiceModule = require(ServicesFolder:WaitForChild("TreadmillSer
 local CollectibleServiceModule = require(ServicesFolder:WaitForChild("CollectibleService") :: ModuleScript)
 local ChestServiceModule = require(ServicesFolder:WaitForChild("ChestService") :: ModuleScript)
 local RaceServiceModule = require(ServicesFolder:WaitForChild("RaceService") :: ModuleScript)
+local RewardServiceModule = require(ServicesFolder:WaitForChild("RewardService") :: ModuleScript)
+local WheelServiceModule = require(ServicesFolder:WaitForChild("WheelService") :: ModuleScript)
+local QuestServiceModule = require(ServicesFolder:WaitForChild("QuestService") :: ModuleScript)
 
 local ShoePadHandlerModule = require(HandlersFolder:WaitForChild("ShoePadHandler") :: ModuleScript)
 
@@ -26,19 +30,31 @@ print("[Server] Initializing SpeedMonster backend services...")
 
 -- 1. Construction & Dependency Injection
 local playerDataService = PlayerDataServiceModule.new()
+local monetizationService = MonetizationServiceModule.new(playerDataService)
 local equipmentService = EquipmentServiceModule.new(playerDataService)
 local rebirthService = RebirthServiceModule.new(playerDataService)
-local speedService = SpeedServiceModule.new(playerDataService, equipmentService)
+local speedService = SpeedServiceModule.new(playerDataService, equipmentService, monetizationService)
 local worldService = WorldServiceModule.new(playerDataService)
 local treadmillService = TreadmillServiceModule.new(playerDataService, equipmentService)
 local collectibleService = CollectibleServiceModule.new(playerDataService, equipmentService)
 local chestService = ChestServiceModule.new(playerDataService)
 local raceService = RaceServiceModule.new(playerDataService)
+local rewardService = RewardServiceModule.new(playerDataService, equipmentService)
+local wheelService = WheelServiceModule.new(playerDataService, equipmentService)
+local questService = QuestServiceModule.new(
+	playerDataService,
+	speedService,
+	collectibleService,
+	raceService,
+	rebirthService,
+	chestService
+)
 
 local shoePadHandler = ShoePadHandlerModule.new(equipmentService)
 
 local modules = {
 	playerDataService,
+	monetizationService,
 	equipmentService,
 	rebirthService,
 	speedService,
@@ -47,6 +63,9 @@ local modules = {
 	collectibleService,
 	chestService,
 	raceService,
+	rewardService,
+	wheelService,
+	questService,
 	shoePadHandler,
 }
 

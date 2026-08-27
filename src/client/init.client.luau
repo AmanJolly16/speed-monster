@@ -20,6 +20,10 @@ local WorldControllerModule = require(ControllersFolder:WaitForChild("WorldContr
 local CollectibleControllerModule = require(ControllersFolder:WaitForChild("CollectibleController") :: ModuleScript)
 local RampAndHoopControllerModule = require(ControllersFolder:WaitForChild("RampAndHoopController") :: ModuleScript)
 local RaceControllerModule = require(ControllersFolder:WaitForChild("RaceController") :: ModuleScript)
+local RewardControllerModule = require(ControllersFolder:WaitForChild("RewardController") :: ModuleScript)
+local QuestControllerModule = require(ControllersFolder:WaitForChild("QuestController") :: ModuleScript)
+local WheelControllerModule = require(ControllersFolder:WaitForChild("WheelController") :: ModuleScript)
+local MonetizationControllerModule = require(ControllersFolder:WaitForChild("MonetizationController") :: ModuleScript)
 
 print("[Client] Initializing SpeedMonster controllers...")
 
@@ -33,6 +37,10 @@ local worldController = WorldControllerModule.new(dataController)
 local collectibleController = CollectibleControllerModule.new()
 local rampAndHoopController = RampAndHoopControllerModule.new()
 local raceController = RaceControllerModule.new()
+local rewardController = RewardControllerModule.new(dataController)
+local questController = QuestControllerModule.new(dataController)
+local wheelController = WheelControllerModule.new(dataController)
+local monetizationController = MonetizationControllerModule.new()
 
 local controllers = {
 	dataController,
@@ -44,6 +52,10 @@ local controllers = {
 	collectibleController,
 	rampAndHoopController,
 	raceController,
+	rewardController,
+	questController,
+	wheelController,
+	monetizationController,
 }
 
 -- 2. Init phase (wire internal signals & network listeners)
