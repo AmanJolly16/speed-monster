@@ -55,25 +55,46 @@ function EquipmentService:Init(): ()
 end
 
 function EquipmentService:Start(): ()
+	local function onCharacterAdded(player: Player, character: Model)
+		task.spawn(function()
+			local rootPart = character:WaitForChild("HumanoidRootPart", 5) :: BasePart?
+			if rootPart then
+				-- Wait up to 3s if profile is still loading
+				local waited = 0
+				while not self._playerDataService:Get(player) and waited < 3 and player.Parent == Players do
+					task.wait(0.1)
+					waited += 0.1
+				end
+				self:_applyCharacterVisuals(player, character)
+			end
+		end)
+	end
+
+	-- Apply visuals when profile finishes loading from DataStore
+	table.insert(
+		self._connections,
+		self._playerDataService.ProfileLoaded:Connect(function(player: Player, _profile: any)
+			if player.Character then
+				self:_applyCharacterVisuals(player, player.Character)
+			end
+		end)
+	)
+
 	table.insert(
 		self._connections,
 		Players.PlayerAdded:Connect(function(player)
 			player.CharacterAdded:Connect(function(character)
-				task.wait(0.1)
-				self:_applyCharacterVisuals(player, character)
+				onCharacterAdded(player, character)
 			end)
 		end)
 	)
 
 	for _, player in Players:GetPlayers() do
 		if player.Character then
-			task.spawn(function()
-				self:_applyCharacterVisuals(player, player.Character)
-			end)
+			onCharacterAdded(player, player.Character)
 		end
 		player.CharacterAdded:Connect(function(character)
-			task.wait(0.1)
-			self:_applyCharacterVisuals(player, character)
+			onCharacterAdded(player, character)
 		end)
 	end
 end
@@ -186,7 +207,7 @@ function EquipmentService:GetMultipliers(player: Player): { ShoeMultiplier: numb
 
 	return {
 		ShoeMultiplier = shoeDef and shoeDef.Multiplier or 1.0,
-		TrailMultiplier = trailDef and trailDef.Multiplier or 1.0,
+		TrailMultiplier = trailDef and trailDef.Multiplier or 0.0,
 	}
 end
 
@@ -239,8 +260,11 @@ function EquipmentService:_applyCharacterVisuals(player: Player, character: Mode
 	trail.Lifetime = trailDef.Lifetime
 	trail.MinLength = 0.1
 	trail.FaceCamera = true
-	trail.LightEmission = 0.8
+	trail.LightEmission = trailDef.LightEmission ~= nil and trailDef.LightEmission or 0.8
 	trail.LightInfluence = 0
+	if trailDef.Transparency then
+		trail.Transparency = trailDef.Transparency
+	end
 	trail.Parent = rootPart
 end
 

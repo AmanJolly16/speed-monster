@@ -27,6 +27,7 @@ function DataController.new()
 	self.SpeedChanged = Signal.new() :: Signal.Signal<number>
 	self.GemsChanged = Signal.new() :: Signal.Signal<number>
 	self.LevelChanged = Signal.new() :: Signal.Signal<number>
+	self.RebirthsChanged = Signal.new() :: Signal.Signal<number>
 
 	return self
 end
@@ -45,13 +46,17 @@ function DataController:Init(): ()
 			self.ProfileLoaded:Fire(newData)
 		else
 			if oldData.Speed ~= newData.Speed then
-				self.SpeedChanged:Fire(newData.Speed)
+				local delta = math.max(0, newData.Speed - oldData.Speed)
+				self.SpeedChanged:Fire(newData.Speed, delta)
 			end
 			if oldData.Gems ~= newData.Gems then
 				self.GemsChanged:Fire(newData.Gems)
 			end
 			if oldData.Level ~= newData.Level then
 				self.LevelChanged:Fire(newData.Level)
+			end
+			if oldData.Rebirths ~= newData.Rebirths then
+				self.RebirthsChanged:Fire(newData.Rebirths)
 			end
 		end
 
@@ -100,6 +105,7 @@ function DataController:Destroy(): ()
 	self.SpeedChanged:Destroy()
 	self.GemsChanged:Destroy()
 	self.LevelChanged:Destroy()
+	self.RebirthsChanged:Destroy()
 end
 
 return DataController

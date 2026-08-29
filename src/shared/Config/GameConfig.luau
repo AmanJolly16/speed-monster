@@ -12,8 +12,15 @@ local GameConfig = {
 	-- Speed & Movement Formula Constants
 	BASE_WALKSPEED = 16,
 	MAX_WALKSPEED = 350,
-	SPEED_SCALING_FACTOR = 1.5,
+	SPEED_SCALING_FACTOR = 0.75, -- Calibrated for smooth, controllable progression
 	BASE_SPEED_PER_STEP = 1,
+
+	-- Jump Scaling Constants
+	BASE_JUMP_HEIGHT = 7.2,
+	MAX_JUMP_HEIGHT = 65,
+	JUMP_SCALING_FACTOR = 0.60, -- Increased for responsive, rewarding high leaps
+	BASE_JUMP_POWER = 50,
+	MAX_JUMP_POWER = 180,
 
 	-- Camera Dynamic FOV Settings
 	MIN_FOV = 70,
@@ -23,11 +30,11 @@ local GameConfig = {
 	-- Leveling Formula Constants
 	BASE_LEVEL_XP = 100,
 	LEVEL_EXPONENT = 1.8,
-	BASE_LEVEL_CAP = 50,
+	BASE_LEVEL_CAP = 25,
 	LEVEL_CAP_PER_REBIRTH = 25,
 
 	-- Rebirth Multipliers
-	REBIRTH_MULTIPLIER_STEP = 0.5, -- +50% speed gain per rebirth
+	REBIRTH_MULTIPLIER_STEP = 1.0, -- +1x speed gain multiplier per rebirth (stacks by +1)
 	REBIRTH_GEM_REWARD_BASE = 100,
 
 	-- Anti-Cheat / Heartbeat Validation

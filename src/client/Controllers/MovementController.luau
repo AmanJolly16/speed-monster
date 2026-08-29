@@ -136,9 +136,14 @@ function MovementController:_updateWalkSpeed(): ()
 
 	local speedStat = self._dataController:GetSpeed()
 	local damping = self._settingsController:GetSpeedScale()
+
 	local targetWalkSpeed = MathUtil.calculateWalkSpeed(speedStat, damping)
+	local targetJumpHeight = MathUtil.calculateJumpHeight(speedStat, damping)
+	local targetJumpPower = MathUtil.calculateJumpPower(speedStat, damping)
 
 	self._humanoid.WalkSpeed = targetWalkSpeed
+	self._humanoid.JumpHeight = targetJumpHeight
+	self._humanoid.JumpPower = targetJumpPower
 end
 
 function MovementController:Destroy(): ()

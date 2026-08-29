@@ -1,0 +1,405 @@
+--!strict
+--[[
+    TrailsViewBinder.luau
+    Binds the TrailsPanel modal and LeftBar.TrailsPanelOpenButton.
+    Dynamically renders trail cards, handles Gem and Robux purchases,
+    and switches Equip (Green) / Unequip (Red) button states.
+]]
+
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
+local TrailData = require(ReplicatedStorage.Shared.Config.TrailData)
+local ModalUtil = require(script.Parent.ModalUtil)
+
+local localPlayer = Players.LocalPlayer
+
+local COLOR_EQUIP_BG = Color3.fromRGB(46, 204, 113) -- Green
+local COLOR_EQUIP_STROKE = Color3.fromRGB(39, 174, 96)
+local COLOR_UNEQUIP_BG = Color3.fromRGB(231, 76, 60) -- Red
+local COLOR_UNEQUIP_STROKE = Color3.fromRGB(192, 57, 43)
+
+type CardElements = {
+	Container: GuiObject,
+	TrailId: string,
+	TrailDef: TrailData.TrailDefinition,
+	TrailNameLabel: TextLabel?,
+	BoostLabel: TextLabel?,
+	EquipBtn: GuiButton?,
+	EquipText: TextLabel?,
+	EquipStroke: UIStroke?,
+	GemBuyBtn: GuiButton?,
+	GemPriceLabel: TextLabel?,
+	RobuxBuyBtn: GuiButton?,
+	RobuxPriceLabel: TextLabel?,
+}
+
+local TrailsViewBinder = {}
+TrailsViewBinder.__index = TrailsViewBinder
+
+function TrailsViewBinder.new(dataController: any, equipmentController: any)
+	local self = setmetatable({}, TrailsViewBinder)
+	self._dataController = dataController
+	self._equipmentController = equipmentController
+	self._playerGui = nil :: PlayerGui?
+	self._connections = {} :: { RBXScriptConnection }
+
+	-- Cached UI references
+	self._openButton = nil :: GuiButton?
+	self._modalFrame = nil :: GuiObject?
+	self._exitButton = nil :: GuiButton?
+	self._cards = {} :: { CardElements }
+
+	-- Event connections
+	self._openConn = nil :: RBXScriptConnection?
+	self._exitConn = nil :: RBXScriptConnection?
+	self._cardConns = {} :: { RBXScriptConnection }
+
+	return self
+end
+
+function TrailsViewBinder:Init(): ()
+	self._playerGui = localPlayer:WaitForChild("PlayerGui") :: PlayerGui
+
+	-- Descendant added hook for dynamic rebinding
+	table.insert(
+		self._connections,
+		self._playerGui.DescendantAdded:Connect(function(descendant)
+			if descendant.Name == "TrailsPanel" or descendant.Name == "TrailsPanelOpenButton" then
+				task.defer(function()
+					self:_attemptBind()
+					self:_updateAllCards()
+				end)
+			end
+		end)
+	)
+
+	-- Data change listeners
+	self._dataController.GemsChanged:Connect(function()
+		self:_updateAllCards()
+	end)
+
+	self._dataController.ProfileLoaded:Connect(function()
+		self:_updateAllCards()
+	end)
+
+	self._dataController.DataChanged:Connect(function()
+		self:_updateAllCards()
+	end)
+
+	self._equipmentController.EquipmentChanged:Connect(function(equipType, _id)
+		if equipType == "Trail" then
+			self:_updateAllCards()
+		end
+	end)
+end
+
+function TrailsViewBinder:Start(): ()
+	self:_attemptBind()
+	self:_updateAllCards()
+
+	-- Ensure starts closed
+	if self._modalFrame then
+		self._modalFrame.Visible = false
+	end
+end
+
+function TrailsViewBinder:_findTrailForContainer(container: Instance, index: number): TrailData.TrailDefinition?
+	-- 1. Check attribute "TrailId"
+	local attrId = container:GetAttribute("TrailId")
+	if typeof(attrId) == "string" then
+		local def = TrailData.getTrail(attrId)
+		if def then
+			return def
+		end
+	end
+
+	-- 2. Check container Name
+	local byName = TrailData.getTrail(container.Name)
+	if byName then
+		return byName
+	end
+
+	-- 3. Check TrailName label inside
+	local trailNameLabel = container:FindFirstChild("TrailName", true)
+	if trailNameLabel and trailNameLabel:IsA("TextLabel") then
+		local text = string.lower(string.gsub(trailNameLabel.Text, "%s+", ""))
+		for id, def in pairs(TrailData.Catalog) do
+			if id ~= "None" then
+				local cleanId = string.lower(string.gsub(id, "%s+", ""))
+				local cleanDisplay = string.lower(string.gsub(def.DisplayName, "%s+", ""))
+				if string.find(text, cleanId) or string.find(text, cleanDisplay) or string.find(cleanDisplay, text) then
+					return def
+				end
+			end
+		end
+	end
+
+	-- 4. Fallback: Map by index in OrderedList (skipping "None")
+	local nonDefaultList = {}
+	for _, def in ipairs(TrailData.OrderedList) do
+		if def.Id ~= "None" then
+			table.insert(nonDefaultList, def)
+		end
+	end
+
+	return nonDefaultList[index]
+end
+
+function TrailsViewBinder:_attemptBind(): ()
+	if not self._playerGui then
+		return
+	end
+
+	-- 1. Find Open Button in LeftPanel -> LeftBar
+	local openBtn = self._playerGui:FindFirstChild("TrailsPanelOpenButton", true) :: GuiButton?
+	if openBtn and openBtn ~= self._openButton then
+		self._openButton = openBtn
+		if self._openConn then
+			self._openConn:Disconnect()
+			self._openConn = nil
+		end
+	end
+
+	-- 2. Find TrailsPanel & inner Frame
+	local panel = self._playerGui:FindFirstChild("TrailsPanel", true)
+	if panel then
+		local frame = panel:FindFirstChild("Frame") or (panel:IsA("GuiObject") and panel or nil)
+		if frame and frame:IsA("GuiObject") then
+			self._modalFrame = frame :: GuiObject
+
+			-- Connect Open button
+			if self._openButton and not self._openConn then
+				self._openConn = self._openButton.Activated:Connect(function()
+					if self._modalFrame then
+						ModalUtil.toggle(self._modalFrame)
+					end
+				end)
+			end
+
+			-- Exit button
+			local exit = frame:FindFirstChild("Exit", true) :: GuiButton?
+			if exit and exit ~= self._exitButton then
+				self._exitButton = exit
+				if self._exitConn then
+					self._exitConn:Disconnect()
+				end
+				self._exitConn = exit.Activated:Connect(function()
+					if self._modalFrame then
+						ModalUtil.close(self._modalFrame)
+					end
+				end)
+			end
+
+			-- Clear old card connections
+			for _, conn in self._cardConns do
+				conn:Disconnect()
+			end
+			table.clear(self._cardConns)
+			table.clear(self._cards)
+
+			-- 3. Discover and bind all TrailContainers
+			local scrollingFrame = frame:FindFirstChild("ScrollingFrame", true)
+			if scrollingFrame then
+				local containerIndex = 0
+				for _, child in scrollingFrame:GetChildren() do
+					if child:IsA("GuiObject") and string.find(child.Name, "TrailContainer") then
+						containerIndex += 1
+						local trailDef = self:_findTrailForContainer(child, containerIndex)
+						if trailDef then
+							self:_bindCard(child, trailDef)
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+function TrailsViewBinder:_bindCard(container: GuiObject, trailDef: TrailData.TrailDefinition): ()
+	local trailId = trailDef.Id
+
+	local trailNameLabel = container:FindFirstChild("TrailName", true) :: TextLabel?
+	local boostLabel = container:FindFirstChild("AmountOfBoostFromTrail", true) :: TextLabel?
+	local equipBtn = container:FindFirstChild("EquipTrail", true) :: GuiButton?
+	local equipText = equipBtn and equipBtn:FindFirstChild("EquipTextForTrail", true) :: TextLabel?
+	local equipStroke = equipBtn and equipBtn:FindFirstChildOfClass("UIStroke")
+	local gemBuyBtn = container:FindFirstChild("GemBuy", true) :: GuiButton?
+	local gemPriceLabel = gemBuyBtn and gemBuyBtn:FindFirstChild("GemPriceForTrails", true) :: TextLabel?
+	local robuxBuyBtn = container:FindFirstChild("RobuxBuyTrails", true) :: GuiButton?
+	local robuxPriceLabel = robuxBuyBtn and robuxBuyBtn:FindFirstChild("GemPriceForTrails", true) :: TextLabel?
+
+	-- Populate Static Information
+	if trailNameLabel then
+		trailNameLabel.Text = trailDef.DisplayName
+	end
+
+	if boostLabel then
+		boostLabel.Text = `👟 +{trailDef.Multiplier}x Speed`
+	end
+
+	if gemPriceLabel then
+		gemPriceLabel.Text = FormatUtil.formatNumber(trailDef.GemCost)
+	end
+
+	-- Connect Equip / Unequip
+	if equipBtn then
+		local conn = equipBtn.Activated:Connect(function()
+			local profile = self._dataController:GetProfile()
+			if not profile then
+				return
+			end
+			local isEquipped = profile.EquippedTrail == trailId
+			if isEquipped then
+				self._equipmentController:EquipTrail("None")
+			else
+				self._equipmentController:EquipTrail(trailId)
+			end
+		end)
+		table.insert(self._cardConns, conn)
+	end
+
+	-- Connect Gem Buy
+	if gemBuyBtn then
+		local conn = gemBuyBtn.Activated:Connect(function()
+			local profile = self._dataController:GetProfile()
+			if not profile then
+				return
+			end
+			if profile.Gems < trailDef.GemCost then
+				-- Play gentle wiggle animation on button
+				local origPos = gemBuyBtn.Position
+				local tween = TweenService:Create(gemBuyBtn, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, 2, true), {
+					Position = UDim2.new(origPos.X.Scale, origPos.X.Offset + 5, origPos.Y.Scale, origPos.Y.Offset),
+				})
+				tween:Play()
+				return
+			end
+
+			self._equipmentController:BuyTrail(trailId)
+		end)
+		table.insert(self._cardConns, conn)
+	end
+
+	-- Connect Robux Buy
+	if robuxBuyBtn then
+		local conn = robuxBuyBtn.Activated:Connect(function()
+			if trailDef.RobuxProductId and trailDef.RobuxProductId > 0 then
+				pcall(function()
+					MarketplaceService:PromptProductPurchase(localPlayer, trailDef.RobuxProductId :: number)
+				end)
+			else
+				print(`[TrailsViewBinder] Robux purchase for {trailDef.DisplayName} coming soon!`)
+			end
+		end)
+		table.insert(self._cardConns, conn)
+	end
+
+	table.insert(self._cards, {
+		Container = container,
+		TrailId = trailId,
+		TrailDef = trailDef,
+		TrailNameLabel = trailNameLabel,
+		BoostLabel = boostLabel,
+		EquipBtn = equipBtn,
+		EquipText = equipText,
+		EquipStroke = equipStroke,
+		GemBuyBtn = gemBuyBtn,
+		GemPriceLabel = gemPriceLabel,
+		RobuxBuyBtn = robuxBuyBtn,
+		RobuxPriceLabel = robuxPriceLabel,
+	})
+end
+
+local function setButtonColor(btn: GuiButton, color: Color3, stroke: UIStroke?, strokeColor: Color3)
+	btn.BackgroundColor3 = color
+	if btn:IsA("ImageButton") then
+		btn.ImageColor3 = color
+	end
+	if stroke then
+		stroke.Color = strokeColor
+	end
+	for _, child in btn:GetChildren() do
+		if child:IsA("ImageLabel") and child.Name ~= "Icon" and child.Name ~= "GemIcon" then
+			child.ImageColor3 = color
+		elseif child:IsA("Frame") then
+			child.BackgroundColor3 = color
+		end
+	end
+end
+
+function TrailsViewBinder:_updateAllCards(): ()
+	local profile = self._dataController:GetProfile()
+	if not profile then
+		return
+	end
+
+	local ownedTrails = profile.OwnedTrails or {}
+	local equippedTrail = profile.EquippedTrail or "None"
+
+	for _, card in ipairs(self._cards) do
+		local trailId = card.TrailId
+		local isOwned = ownedTrails[trailId] == true
+		local isEquipped = equippedTrail == trailId
+
+		if not isOwned then
+			-- 1. Unowned: Show Gem & Robux buy buttons, Hide Equip
+			if card.GemBuyBtn then
+				card.GemBuyBtn.Visible = true
+			end
+			if card.RobuxBuyBtn then
+				card.RobuxBuyBtn.Visible = true
+			end
+			if card.EquipBtn then
+				card.EquipBtn.Visible = false
+			end
+		else
+			-- 2. Purchased: Hide Buy buttons, Show Equip / Unequip
+			if card.GemBuyBtn then
+				card.GemBuyBtn.Visible = false
+			end
+			if card.RobuxBuyBtn then
+				card.RobuxBuyBtn.Visible = false
+			end
+			if card.EquipBtn then
+				card.EquipBtn.Visible = true
+
+				if isEquipped then
+					-- Unequip State (Red)
+					if card.EquipText then
+						card.EquipText.Text = "UNEQUIP"
+					end
+					setButtonColor(card.EquipBtn, COLOR_UNEQUIP_BG, card.EquipStroke, COLOR_UNEQUIP_STROKE)
+				else
+					-- Equip State (Green)
+					if card.EquipText then
+						card.EquipText.Text = "EQUIP"
+					end
+					setButtonColor(card.EquipBtn, COLOR_EQUIP_BG, card.EquipStroke, COLOR_EQUIP_STROKE)
+				end
+			end
+		end
+	end
+end
+
+function TrailsViewBinder:Destroy(): ()
+	for _, connection in self._connections do
+		connection:Disconnect()
+	end
+	table.clear(self._connections)
+	if self._openConn then
+		self._openConn:Disconnect()
+	end
+	if self._exitConn then
+		self._exitConn:Disconnect()
+	end
+	for _, conn in self._cardConns do
+		conn:Disconnect()
+	end
+	table.clear(self._cardConns)
+end
+
+return TrailsViewBinder

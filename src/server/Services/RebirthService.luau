@@ -57,13 +57,18 @@ function RebirthService:ExecuteRebirth(player: Player): { success: boolean, mess
 		p.Speed = 0
 		p.Level = 1
 		p.Gems += gemReward
+		p.EquippedShoe = "Default"
+		table.clear(p.OwnedShoes)
+		p.OwnedShoes["Default"] = true
 	end)
 
-	-- Reset character physical WalkSpeed
+	-- Reset character physical movement stats
 	if player.Character then
 		local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
 		if humanoid then
 			humanoid.WalkSpeed = GameConfig.BASE_WALKSPEED
+			humanoid.JumpHeight = GameConfig.BASE_JUMP_HEIGHT
+			humanoid.JumpPower = GameConfig.BASE_JUMP_POWER
 		end
 	end
 

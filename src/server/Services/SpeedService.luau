@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Types = require(ReplicatedStorage.Shared.Types.PlayerTypes)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
+local MultiplierUtil = require(ReplicatedStorage.Shared.Utility.MultiplierUtil)
 local PlayerRemotes = require(ReplicatedStorage.Shared.Utility.Network.PlayerRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
 
@@ -148,18 +149,16 @@ function SpeedService:_handleSpeedTick(player: Player, payload: unknown): ()
 	track.LastTickTime = now
 	track.LastPosition = currentPos
 
-	-- Calculate multipliers
-	local rebirthMult = 1 + (profile.Rebirths * GameConfig.REBIRTH_MULTIPLIER_STEP)
+	-- Calculate multipliers via centralized MultiplierUtil
 	local equipMults = self._equipmentService:GetMultipliers(player)
-	local shoeMult = equipMults.ShoeMultiplier or 1.0
-	local trailMult = equipMults.TrailMultiplier or 1.0
 	local gamepassMult = self._monetizationService and self._monetizationService:GetSpeedMultiplier(player) or 1.0
-	local totalMultiplier = rebirthMult * shoeMult * trailMult * gamepassMult
 
-	local speedGain = math.floor(GameConfig.BASE_SPEED_PER_STEP * totalMultiplier)
-	if speedGain <= 0 then
-		speedGain = 1
-	end
+	local speedGain = MultiplierUtil.calculateSpeedGain(GameConfig.BASE_SPEED_PER_STEP, {
+		Rebirths = profile.Rebirths,
+		ShoeMultiplier = equipMults.ShoeMultiplier,
+		TrailMultiplier = equipMults.TrailMultiplier,
+		GamepassMultiplier = gamepassMult,
+	})
 
 	-- Apply mutation
 	local leveledUp = false

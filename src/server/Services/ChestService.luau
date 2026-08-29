@@ -2,13 +2,15 @@
 --[[
     ChestService.luau
     Authoritative server service managing Obby Checkpoints, Treasure Chests with 12h cooldowns,
-    and Aerial Hoop pass rewards.
+    and Aerial Hoop pass rewards scaled by total player speed multipliers.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
+local MultiplierUtil = require(ReplicatedStorage.Shared.Utility.MultiplierUtil)
 local WorldConfig = require(ReplicatedStorage.Shared.Config.WorldConfig)
 local WorldRemotes = require(ReplicatedStorage.Shared.Utility.Network.WorldRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
@@ -20,9 +22,10 @@ local HOOP_TAG = "AerialHoop"
 local ChestService = {}
 ChestService.__index = ChestService
 
-function ChestService.new(playerDataService: any)
+function ChestService.new(playerDataService: any, equipmentService: any?)
 	local self = setmetatable({}, ChestService)
 	self._playerDataService = playerDataService
+	self._equipmentService = equipmentService
 	self._checkpoints = {} :: { [Player]: { [string]: number } } -- [Player][ObbyId] = highestCheckpoint
 	self._hoopCooldowns = {} :: { [Player]: { [Instance]: number } }
 	self._connections = {} :: { RBXScriptConnection }
@@ -108,7 +111,7 @@ function ChestService:_handleHoopPassed(player: Player, hoop: BasePart): ()
 	end
 
 	local rootPart = character.HumanoidRootPart :: BasePart
-	if (rootPart.Position - hoop.Position).Magnitude > 25 then
+	if (rootPart.Position - hoop.Position).Magnitude > 30 then
 		return
 	end
 
@@ -120,17 +123,32 @@ function ChestService:_handleHoopPassed(player: Player, hoop: BasePart): ()
 
 	local now = os.clock()
 	local lastPass = playerHoops[hoop] or 0
-	if (now - lastPass) < 3.0 then
+	if (now - lastPass) < WorldConfig.HOOP_COOLDOWN_PER_PLAYER then
 		return
 	end
 	playerHoops[hoop] = now
 
-	local speedReward = WorldConfig.HOOP_BASE_SPEED_REWARD
+	local profile = self._playerDataService:Get(player)
+	if not profile then
+		return
+	end
+
+	local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player) or { ShoeMultiplier = 1.0, TrailMultiplier = 0.0 }
+	local speedGain = MultiplierUtil.calculateSpeedGain(WorldConfig.HOOP_BASE_SPEED_REWARD, {
+		Rebirths = profile.Rebirths,
+		ShoeMultiplier = equipMults.ShoeMultiplier,
+		TrailMultiplier = equipMults.TrailMultiplier,
+	})
 	local gemReward = WorldConfig.HOOP_BASE_GEM_REWARD
 
 	self._playerDataService:Mutate(player, function(p)
-		p.Speed += speedReward
+		p.Speed += speedGain
 		p.Gems += gemReward
+		local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
+		local calculatedLevel = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel)
+		if calculatedLevel > p.Level then
+			p.Level = calculatedLevel
+		end
 	end)
 
 	self.HoopPassed:Fire(player, hoop)
@@ -148,19 +166,21 @@ function ChestService:_setupCheckpoint(part: Instance): ()
 			if not character then
 				return
 			end
-
 			local player = Players:GetPlayerFromCharacter(character)
 			if not player then
 				return
 			end
 
-			local obbyId = part:GetAttribute("ObbyId")
-			local index = part:GetAttribute("CheckpointIndex")
-			if typeof(obbyId) == "string" and typeof(index) == "number" then
-				if not self._checkpoints[player] then
-					self._checkpoints[player] = {}
-				end
-				self._checkpoints[player][obbyId] = math.max(self._checkpoints[player][obbyId] or 0, index)
+			local obbyId = part:GetAttribute("ObbyId") or "Obby_Default"
+			local checkpointNum = part:GetAttribute("CheckpointIndex") or 1
+
+			if not self._checkpoints[player] then
+				self._checkpoints[player] = {}
+			end
+
+			local current = self._checkpoints[player][obbyId] or 0
+			if checkpointNum > current then
+				self._checkpoints[player][obbyId] = checkpointNum
 			end
 		end)
 	)

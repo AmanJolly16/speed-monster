@@ -131,10 +131,14 @@ local WorldConfig = {
 	Collectibles = Collectibles,
 
 	-- Ramps & Hoops
-	RAMP_BASE_LAUNCH_SPEED = 120,
-	RAMP_SUPER_BOOST_MULTIPLIER = 1.5,
-	HOOP_BASE_SPEED_REWARD = 25,
+	RAMP_BASE_LAUNCH_SPEED = 95,
+	RAMP_UPWARD_LAUNCH_SPEED = 42,
+	RAMP_SUPER_BOOST_MULTIPLIER = 1.3,
+	RAMP_MAX_SPEED_THRESHOLD = 110, -- Players above this velocity won't get boosted to prevent overshooting map
+	RAMP_JUMP_BOOST_DURATION = 0.8, -- Temporary extra jump lift (seconds)
+	HOOP_BASE_SPEED_REWARD = 50,    -- Base speed reward (scaled by total multiplier)
 	HOOP_BASE_GEM_REWARD = 2,
+	HOOP_COOLDOWN_PER_PLAYER = 5.0, -- 5-second cooldown per player
 
 	-- Obby Chests
 	CHEST_COOLDOWN_SECONDS = 12 * 3600, -- 12 hours

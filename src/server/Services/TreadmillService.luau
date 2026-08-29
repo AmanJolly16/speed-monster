@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local WorldConfig = require(ReplicatedStorage.Shared.Config.WorldConfig)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
+local MultiplierUtil = require(ReplicatedStorage.Shared.Utility.MultiplierUtil)
 local WorldRemotes = require(ReplicatedStorage.Shared.Utility.Network.WorldRemotes)
 
 type ActiveTreadmill = {
@@ -131,16 +132,12 @@ function TreadmillService:_awardTreadmillTick(player: Player, station: WorldConf
 		return
 	end
 
-	local rebirthMult = 1 + (profile.Rebirths * GameConfig.REBIRTH_MULTIPLIER_STEP)
 	local equipMults = self._equipmentService:GetMultipliers(player)
-	local shoeMult = equipMults.ShoeMultiplier or 1.0
-	local trailMult = equipMults.TrailMultiplier or 1.0
-
-	local totalMultiplier = rebirthMult * shoeMult * trailMult
-	local speedGain = math.floor(station.SpeedGainPerTick * totalMultiplier)
-	if speedGain <= 0 then
-		speedGain = 1
-	end
+	local speedGain = MultiplierUtil.calculateSpeedGain(station.SpeedGainPerTick, {
+		Rebirths = profile.Rebirths,
+		ShoeMultiplier = equipMults.ShoeMultiplier,
+		TrailMultiplier = equipMults.TrailMultiplier,
+	})
 
 	self._playerDataService:Mutate(player, function(p)
 		p.Speed += speedGain

@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 
 local Types = require(ReplicatedStorage.Shared.Types.PlayerTypes)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
+local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
 local PlayerRemotes = require(ReplicatedStorage.Shared.Utility.Network.PlayerRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
 
@@ -131,6 +132,18 @@ function PlayerDataService:Start(): ()
 				local lower = string.lower(string.gsub(message, "^%s*(.-)%s*$", "%1"))
 				if lower == "/nuke" or lower == "/reset" then
 					self:ResetData(player)
+				elseif lower == "/max" or lower == "/level25" then
+					self:Mutate(player, function(p)
+						local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
+						p.Level = maxLevel
+						p.Speed = MathUtil.calculateSpeedRequiredForLevel(maxLevel)
+					end)
+					print(`[PlayerDataService Dev] Set {player.Name} to Max Level!`)
+				elseif lower == "/gems" or lower == "/addgems" then
+					self:Mutate(player, function(p)
+						p.Gems += 50000
+					end)
+					print(`[PlayerDataService Dev] Granted 50,000 Gems to {player.Name}!`)
 				end
 			end)
 		end
@@ -240,11 +253,13 @@ function PlayerDataService:ResetData(player: Player): boolean
 		self._profiles[player].Data = data
 	end
 
-	-- Reset character physical WalkSpeed
+	-- Reset character physical movement stats
 	if player.Character then
 		local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
 		if humanoid then
 			humanoid.WalkSpeed = GameConfig.BASE_WALKSPEED
+			humanoid.JumpHeight = GameConfig.BASE_JUMP_HEIGHT
+			humanoid.JumpPower = GameConfig.BASE_JUMP_POWER
 		end
 	end
 

@@ -38,6 +38,30 @@ function MathUtil.calculateWalkSpeed(speedStat: number, dampingPercent: number?)
 end
 
 --[[
+    Calculates physical JumpHeight (in studs) based on total accumulated Speed stat and comfort damping.
+    Formula: BaseJumpHeight + (sqrt(SpeedStat) * JumpScalingFactor) * (Damping / 100)
+]]
+function MathUtil.calculateJumpHeight(speedStat: number, dampingPercent: number?): number
+	local damping = dampingPercent or 100
+	damping = MathUtil.clamp(damping, 1, 100) / 100
+
+	local uncappedJump = GameConfig.BASE_JUMP_HEIGHT + (math.sqrt(math.max(0, speedStat)) * GameConfig.JUMP_SCALING_FACTOR)
+	local effectiveJump = MathUtil.clamp(uncappedJump, GameConfig.BASE_JUMP_HEIGHT, GameConfig.MAX_JUMP_HEIGHT)
+
+	local finalJump = GameConfig.BASE_JUMP_HEIGHT + (effectiveJump - GameConfig.BASE_JUMP_HEIGHT) * damping
+	return MathUtil.clamp(finalJump, GameConfig.BASE_JUMP_HEIGHT, GameConfig.MAX_JUMP_HEIGHT)
+end
+
+--[[
+    Calculates JumpPower (for R6 / classic rigs that use JumpPower instead of JumpHeight).
+]]
+function MathUtil.calculateJumpPower(speedStat: number, dampingPercent: number?): number
+	local height = MathUtil.calculateJumpHeight(speedStat, dampingPercent)
+	local ratio = (height - GameConfig.BASE_JUMP_HEIGHT) / math.max(1, GameConfig.MAX_JUMP_HEIGHT - GameConfig.BASE_JUMP_HEIGHT)
+	return MathUtil.lerp(GameConfig.BASE_JUMP_POWER, GameConfig.MAX_JUMP_POWER, ratio)
+end
+
+--[[
     Calculates dynamic FOV based on current physical velocity.
     Uses a responsive curve reaching max FOV at 120 WalkSpeed so speed changes feel noticeable and dynamic.
 ]]

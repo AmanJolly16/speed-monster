@@ -132,7 +132,7 @@ function HUDViewBinder:_attemptBind(): ()
 	if levelBar then
 		self._xpBar = levelBar:FindFirstChild("XpBar") :: GuiObject?
 		self._levelNumber = levelBar:FindFirstChild("LevelNumber") :: TextLabel?
-		self._levelText = levelBar:FindFirstChild("LevelText") :: TextLabel?
+		self._levelText = (levelBar:FindFirstChild("LevelText") or levelBar:FindFirstChild("Level")) :: TextLabel?
 		self._xpNeeded = levelBar:FindFirstChild("XpNeeded") :: TextLabel?
 		self._xpYouHave = levelBar:FindFirstChild("XpYouHave") :: TextLabel?
 	end
@@ -171,22 +171,22 @@ function HUDViewBinder:_updateHUD(): ()
 	local isMaxLevel = currentLevel >= maxLevel
 	local progressRatio = isMaxLevel and 1.0 or math.clamp(currentXp / neededXp, 0, 1.0)
 
-	-- Update Level text
+	-- Update Level text (handles both separate LevelNumber and merged LevelText)
 	if self._levelNumber then
 		self._levelNumber.Text = tostring(currentLevel)
-	end
-
-	if self._levelText and self._levelText.Text == "" then
-		self._levelText.Text = "Level:"
+		if self._levelText then
+			self._levelText.Text = "Level:"
+		end
+	elseif self._levelText then
+		self._levelText.Text = `Level: {currentLevel}`
 	end
 
 	-- Update XP numbers
-	if self._xpYouHave then
+	if self._xpYouHave and self._xpNeeded then
 		self._xpYouHave.Text = isMaxLevel and "MAX" or FormatUtil.formatNumber(currentXp)
-	end
-
-	if self._xpNeeded then
 		self._xpNeeded.Text = isMaxLevel and "MAX" or FormatUtil.formatNumber(neededXp)
+	elseif self._xpNeeded then
+		self._xpNeeded.Text = isMaxLevel and "MAX" or `{FormatUtil.formatNumber(currentXp)} / {FormatUtil.formatNumber(neededXp)}`
 	end
 
 	-- Smooth XP Bar fill tween

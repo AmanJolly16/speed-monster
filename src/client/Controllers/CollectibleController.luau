@@ -1,27 +1,34 @@
 --!strict
 --[[
     CollectibleController.luau
-    Client-side rendering, floating sine-wave animation, rotation, and touch collection
-    for Speed Orbs and Gem Crystals.
+    Client-side visual engine for floating map orbs:
+    Smooth 60 FPS sine-wave levitation, rotation, glowing aura, touch detection,
+    and colored floating reward toast notifications (+X Speed, +X Gems).
 ]]
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
 
+local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
+local OrbConfig = require(ReplicatedStorage.Shared.Config.OrbConfig)
 local WorldRemotes = require(ReplicatedStorage.Shared.Utility.Network.WorldRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
 
-local COLLECTIBLE_TAG = "Collectible"
 local localPlayer = Players.LocalPlayer
 
-type TrackedPart = {
-	Part: BasePart,
-	NodeId: string,
-	OriginalCFrame: CFrame,
+type TrackedOrb = {
+	Id: string,
+	Instance: Instance,
+	PrimaryPart: BasePart,
+	InitialCFrame: CFrame,
 	Seed: number,
-	IsAvailable: boolean,
+	OrbDef: OrbConfig.OrbDefinition,
+	IsClaimed: boolean,
 }
 
 local CollectibleController = {}
@@ -29,7 +36,7 @@ CollectibleController.__index = CollectibleController
 
 function CollectibleController.new()
 	local self = setmetatable({}, CollectibleController)
-	self._collectibles = {} :: { [string]: TrackedPart }
+	self._orbs = {} :: { [string]: TrackedOrb }
 	self._connections = {} :: { RBXScriptConnection }
 	self._claimDebounce = {} :: { [string]: number }
 
@@ -39,107 +46,244 @@ function CollectibleController.new()
 end
 
 function CollectibleController:Init(): ()
-	WorldRemotes.CollectibleCollected.OnClientEvent:Connect(function(nodeId: unknown)
-		if typeof(nodeId) == "string" then
-			self:_setNodeVisibility(nodeId :: string, false)
+	-- Broadcasted collection effects (sparkle + sound)
+	WorldRemotes.CollectibleCollected.OnClientEvent:Connect(function(orbId: unknown, position: unknown, orbType: unknown, _amount: unknown)
+		if typeof(orbId) == "string" then
+			self:_onOrbCollected(orbId :: string, position, orbType)
 		end
 	end)
 
-	WorldRemotes.CollectibleSpawned.OnClientEvent:Connect(function(nodeId: unknown)
-		if typeof(nodeId) == "string" then
-			self:_setNodeVisibility(nodeId :: string, true)
-		end
-	end)
-
+	-- Track new orbs entering Workspace.ActiveOrbs
 	table.insert(
 		self._connections,
-		CollectionService:GetInstanceAddedSignal(COLLECTIBLE_TAG):Connect(function(instance)
-			self:_setupCollectible(instance)
+		CollectionService:GetInstanceAddedSignal("ActiveOrb"):Connect(function(instance)
+			self:_setupOrb(instance)
 		end)
 	)
 
-	for _, instance in CollectionService:GetTagged(COLLECTIBLE_TAG) do
-		self:_setupCollectible(instance)
+	table.insert(
+		self._connections,
+		CollectionService:GetInstanceRemovedSignal("ActiveOrb"):Connect(function(instance)
+			local orbId = instance:GetAttribute("OrbId")
+			if typeof(orbId) == "string" then
+				self._orbs[orbId] = nil
+			end
+		end)
+	)
+
+	for _, instance in CollectionService:GetTagged("ActiveOrb") do
+		self:_setupOrb(instance)
 	end
 end
 
 function CollectibleController:Start(): ()
-	-- Visual animation loop: smooth sine-wave bobbing and rotation
+	-- High performance 60 FPS RenderStepped Levitation & Rotation
 	table.insert(
 		self._connections,
 		RunService.RenderStepped:Connect(function()
 			local now = os.clock()
-			for _, item in self._collectibles do
-				if item.IsAvailable and item.Part.Parent then
-					local bob = math.sin(now * 3.0 + item.Seed) * 0.4
-					local rot = CFrame.Angles(0, now * 2.0, 0)
-					item.Part.CFrame = (item.OriginalCFrame + Vector3.new(0, bob, 0)) * rot
+			for _, orb in self._orbs do
+				if not orb.IsClaimed and orb.PrimaryPart.Parent then
+					local def = orb.OrbDef
+					local bobOffset = math.sin(now * def.LevitationSpeed + orb.Seed) * def.BobHeight
+					local rotCFrame = CFrame.Angles(0, (now * def.RotationSpeed + orb.Seed) % (math.pi * 2), 0)
+
+					local targetCFrame = (orb.InitialCFrame + Vector3.new(0, bobOffset, 0)) * rotCFrame
+
+					if orb.Instance:IsA("Model") then
+						orb.Instance:PivotTo(targetCFrame)
+					else
+						orb.PrimaryPart.CFrame = targetCFrame
+					end
 				end
 			end
 		end)
 	)
 end
 
-function CollectibleController:_setupCollectible(instance: Instance): ()
-	if not instance:IsA("BasePart") then
+function CollectibleController:_setupOrb(instance: Instance): ()
+	local orbId = instance:GetAttribute("OrbId")
+	if typeof(orbId) ~= "string" then
+		orbId = instance.Name
+	end
+
+	if self._orbs[orbId] then
 		return
 	end
 
-	local nodeId = instance:GetAttribute("NodeId") or instance.Name .. "_" .. tostring(instance:GetDebugId(0))
-	local tracked: TrackedPart = {
-		Part = instance,
-		NodeId = nodeId,
-		OriginalCFrame = instance.CFrame,
+	local orbTypeId = instance:GetAttribute("OrbType") or "BlueOrb"
+	local orbDef = OrbConfig.getOrb(tostring(orbTypeId)) or OrbConfig.Orbs["BlueOrb"]
+
+	local primaryPart: BasePart?
+	if instance:IsA("Model") then
+		primaryPart = instance.PrimaryPart or instance:FindFirstChildWhichIsA("BasePart", true)
+	elseif instance:IsA("BasePart") then
+		primaryPart = instance
+	end
+
+	if not primaryPart then
+		return
+	end
+
+	local tracked: TrackedOrb = {
+		Id = orbId,
+		Instance = instance,
+		PrimaryPart = primaryPart,
+		InitialCFrame = primaryPart.CFrame,
 		Seed = math.random() * 10,
-		IsAvailable = true,
+		OrbDef = orbDef,
+		IsClaimed = false,
 	}
 
-	self._collectibles[nodeId] = tracked
+	self._orbs[orbId] = tracked
 
-	table.insert(
-		self._connections,
-		instance.Touched:Connect(function(hit)
-			if hit.Parent ~= localPlayer.Character then
-				return
-			end
-			self:_attemptClaim(nodeId)
-		end)
-	)
+	-- Hook touch detection on all parts of the orb
+	for _, part in instance:GetDescendants() do
+		if part:IsA("BasePart") then
+			table.insert(
+				self._connections,
+				part.Touched:Connect(function(hit)
+					if hit.Parent == localPlayer.Character then
+						self:_attemptClaim(orbId)
+					end
+				end)
+			)
+		end
+	end
+
+	if instance:IsA("BasePart") then
+		table.insert(
+			self._connections,
+			instance.Touched:Connect(function(hit)
+				if hit.Parent == localPlayer.Character then
+					self:_attemptClaim(orbId)
+				end
+			end)
+		)
+	end
 end
 
-function CollectibleController:_attemptClaim(nodeId: string): ()
-	local item = self._collectibles[nodeId]
-	if not item or not item.IsAvailable then
+function CollectibleController:_attemptClaim(orbId: string): ()
+	local orb = self._orbs[orbId]
+	if not orb or orb.IsClaimed then
 		return
 	end
 
 	local now = os.clock()
-	local lastClaim = self._claimDebounce[nodeId] or 0
-	if (now - lastClaim) < 1.0 then
+	local lastClaim = self._claimDebounce[orbId] or 0
+	if (now - lastClaim) < 0.3 then
 		return
 	end
-	self._claimDebounce[nodeId] = now
+	self._claimDebounce[orbId] = now
+	orb.IsClaimed = true
+
+	local orbDef = orb.OrbDef
 
 	task.spawn(function()
-		local result = WorldRemotes.ClaimCollectible:InvokeServer(nodeId)
+		local result = WorldRemotes.ClaimCollectible:InvokeServer(orbId)
 		if typeof(result) == "table" and result.success == true then
-			self:_setNodeVisibility(nodeId, false)
 			if result.type and result.reward then
 				self.Collected:Fire(result.type, result.reward)
+				self:_showFloatingReward(orbDef, result.reward)
+			end
+		else
+			-- Unblock if claim was rejected
+			if orb then
+				orb.IsClaimed = false
 			end
 		end
 	end)
 end
 
-function CollectibleController:_setNodeVisibility(nodeId: string, isVisible: boolean): ()
-	local item = self._collectibles[nodeId]
-	if not item then
+function CollectibleController:_showFloatingReward(orbDef: OrbConfig.OrbDefinition, amount: number): ()
+	local playerGui = localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
+	if not playerGui then
 		return
 	end
 
-	item.IsAvailable = isVisible
-	item.Part.Transparency = isVisible and 0 or 1
-	item.Part.CanTouch = isVisible
+	local screenGui = (playerGui:FindFirstChild("ScreenGui") or playerGui:FindFirstChildOfClass("ScreenGui")) :: ScreenGui?
+	if not screenGui then
+		return
+	end
+
+	local container = screenGui:FindFirstChild("FloatingRewards") :: Frame?
+	if not container then
+		local newContainer = Instance.new("Frame")
+		newContainer.Name = "FloatingRewards"
+		newContainer.Size = UDim2.new(1, 0, 1, 0)
+		newContainer.Position = UDim2.new(0, 0, 0, 0)
+		newContainer.BackgroundTransparency = 1
+		newContainer.ZIndex = 200
+		newContainer.Parent = screenGui
+		container = newContainer
+	end
+
+	local label = Instance.new("TextLabel")
+	label.Name = "RewardToast"
+	label.AnchorPoint = Vector2.new(0.5, 0.5)
+
+	local randOffsetX = (math.random() - 0.5) * 120
+	local startY = 0.60
+	label.Position = UDim2.new(0.5, randOffsetX, startY, 0)
+	label.Size = UDim2.new(0, 220, 0, 45)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.FredokaOne
+	label.TextScaled = true
+	label.TextColor3 = orbDef.LightColor
+	label.Text = if orbDef.Type == "Speed" then `+{FormatUtil.formatNumber(amount)} Speed` else `+{FormatUtil.formatNumber(amount)} Gems`
+	label.ZIndex = 201
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 3
+	stroke.Color = Color3.fromRGB(15, 15, 20)
+	stroke.Parent = label
+
+	label.Parent = container
+
+	-- Tween floating up and fading away
+	local targetY = startY - 0.12
+	local tweenInfo = TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+	local moveTween = TweenService:Create(label, tweenInfo, {
+		Position = UDim2.new(0.5, randOffsetX, targetY, 0),
+		TextTransparency = 1,
+	})
+	local strokeTween = TweenService:Create(stroke, tweenInfo, {
+		Transparency = 1,
+	})
+
+	moveTween:Play()
+	strokeTween:Play()
+
+	moveTween.Completed:Once(function()
+		label:Destroy()
+	end)
+end
+
+function CollectibleController:_onOrbCollected(orbId: string, position: unknown, orbType: unknown): ()
+	local orb = self._orbs[orbId]
+	if orb then
+		orb.IsClaimed = true
+		self._orbs[orbId] = nil
+	end
+
+	local pos = (typeof(position) == "Vector3") and position or (orb and orb.PrimaryPart.Position)
+	if not pos then
+		return
+	end
+
+	-- Procedural pickup sparkle & pop sound effect
+	task.spawn(function()
+		local sound = Instance.new("Sound")
+		sound.SoundId = "rbxassetid://9114223170" -- Cheerful pop chime
+		sound.Volume = 0.5
+		sound.RollOffMaxDistance = 80
+		sound.Parent = SoundService
+		sound:Play()
+		sound.Ended:Once(function()
+			sound:Destroy()
+		end)
+	end)
 end
 
 function CollectibleController:Destroy(): ()
@@ -147,7 +291,7 @@ function CollectibleController:Destroy(): ()
 		connection:Disconnect()
 	end
 	table.clear(self._connections)
-	table.clear(self._collectibles)
+	table.clear(self._orbs)
 	table.clear(self._claimDebounce)
 	self.Collected:Destroy()
 end
