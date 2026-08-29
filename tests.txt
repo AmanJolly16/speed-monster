@@ -1,0 +1,143 @@
+1. Movement & Physical WalkSpeed Scaling
+How it works: Walking increments your Speed stat; physical WalkSpeed scales as 
+16
++
+(
+Speed
+×
+1.5
+)
+16+( 
+Speed
+​
+ ×1.5) up to 350, and camera FOV smoothly expands from 70 to 105.
+🎮 Player Test: Press Play in Studio. Walk around the baseplate for 5–10 seconds. Notice your character moving faster and the camera zooming out slightly. Select your character in Explorer 
+→
+→ check Humanoid.WalkSpeed rising above 16.
+💻 Dev Fast Test: In 
+GameConfig.luau
+, set BASE_SPEED_PER_STEP = 500. One step will instantly give you 500 Speed and make you run at ~50 WalkSpeed.
+2. Comfort Speed Damping Slider (1% – 100%)
+How it works: Scales down physical character WalkSpeed to prevent motion sickness while keeping your real Speed stat and Level gains intact.
+🎮 Player Test: Once UI is connected, adjusting the slider scales your movement speed down.
+💻 Dev Fast Test: Run this in the Client Command Bar while playing:
+lua
+
+
+game.ReplicatedStorage.Shared.Remotes.UpdateSetting:FireServer("SpeedScalePercent", 25)
+Your physical WalkSpeed will slow down by 75%, but your Speed stat gain per step stays full strength.
+3. Leveling & Max Level Caps
+How it works: Levels up automatically when your Speed reaches exponential milestones (
+XP
+=
+100
+×
+Level
+1.8
+XP=100×Level 
+1.8
+ ). Level caps at 50 until you Rebirth.
+🎮 Player Test: Walk around until you accumulate 100+ Speed. Output will print: [SpeedService] <Player> reached Level 2!.
+💻 Dev Fast Test: In 
+GameConfig.luau
+, set BASE_LEVEL_XP = 5 and take a few steps to rapidly level up to 50.
+4. Rebirth System
+How it works: Reaching Max Level lets you rebirth, which resets Speed/Level to 1, increases the Level Cap by +25, awards Gems (
+100
+×
+Rebirths
+100×Rebirths), and grants a permanent +50% Speed multiplier per rebirth.
+🎮 Player Test: Hit level 50, then trigger a Rebirth. Speed resets, but future steps yield 1.5x speed.
+💻 Dev Fast Test: Run this in the Server Command Bar:
+lua
+
+
+local p = game.Players:GetPlayers()[1]
+game.ReplicatedStorage.Shared.Remotes.RequestRebirth:InvokeServer()
+5. Shoe Floor Pads & Multipliers
+How it works: Stepping on a floor pad checks your Speed requirement and equips the shoe. Pads glow 🔴 Red if locked, 🟢 Green if unlocked, 🔵 Cyan if equipped.
+🎮 Player Test: In Workspace, insert a Part, add tag ShoePad in Tag Editor, and add an Attribute ShoeId (string) = "RunnerSpikes". Walk onto it with 250+ Speed to equip.
+💻 Dev Fast Test: In the Client Command Bar:
+lua
+
+
+game.ReplicatedStorage.Shared.Remotes.EquipShoe:InvokeServer("RunnerSpikes")
+6. Cosmetic Trails & Gem Shop
+How it works: Purchasing a trail with Gems equips dynamic light beams to your character with stacking speed multipliers (up to 8x).
+🎮 Player Test: Buy a trail from the shop. Visual trail attachments appear on your character's HumanoidRootPart.
+💻 Dev Fast Test: In the Client Command Bar (to grant free gems and equip):
+lua
+
+
+game.ReplicatedStorage.Shared.Remotes.BuyTrail:InvokeServer("SparkleBlue")
+7. Floating Collectibles (Speed Orbs & Gems)
+How it works: Floating neon orbs bob and rotate with a sine-wave animation; touching them awards currency and puts them on a respawn cooldown.
+🎮 Player Test: Create a Part in Workspace, add tag Collectible, and add Attribute CollectibleType (string) = "SpeedOrb_Small". Walk into it to collect +15 Speed.
+💻 Dev Fast Test: Create 5 tagged parts across the baseplate. Collect them and watch them hide, then respawn 5 seconds later.
+8. Speed Launch Ramps & Aerial Hoops
+How it works: Ramps propel you forward/upward. Pressing Jump within 0.35s of contact triggers a 1.5x Super Launch Boost through aerial hoops.
+🎮 Player Test: Create a Wedge/Part tagged SpeedRamp. Run over it and press Space right before leaving the ramp.
+🎮 Hoop Test: Create a Ring/Part in the air tagged AerialHoop. Fly through it to receive bonus speed and gems.
+9. AFK Treadmills
+How it works: Standing on a treadmill pad passively awards speed every 0.5s based on your Rebirth tier without having to move.
+🎮 Player Test: Create a Part in Workspace, add tag TreadmillPad, and add Attribute Tier (number) = 1. Stand on it and watch your Speed stat climb passively.
+10. Obby Checkpoints & 12h Cooldown Chests
+How it works: Checkpoints track progress to prevent skipping; end chest awards 500 Gems and starts a 12-hour timer.
+🎮 Player Test: Create a Part tagged ObbyChest with Attribute ObbyId = "Obby1". Touch it to claim +500 Gems. Touching again immediately warns: "Chest is on cooldown!".
+💻 Dev Fast Test: In 
+WorldConfig.luau
+, change CHEST_COOLDOWN_SECONDS = 5 for instant repeat testing.
+11. Multiplayer Race Minigame
+How it works: Automated 5-min timer 
+→
+→ 30s Join popup 
+→
+→ 10s starting barrier 
+→
+→ 60s race 
+→
+→ Instant winner teleport & podium gem payouts.
+🎮 Player Test: Wait for the race cycle, join, wait behind the barrier, cross the finish line tagged RaceFinish.
+💻 Dev Fast Test: In 
+RaceConfig.luau
+, set:
+lua
+
+
+RACE_INTERVAL_SECONDS = 5,
+JOIN_WINDOW_SECONDS = 5,
+LOBBY_COUNTDOWN_SECONDS = 3,
+Races will trigger almost continuously for rapid testing.
+12. 7-Day Login & Session Playtime Rewards
+How it works: 7-Day cyclical calendar for daily logins; session milestone tiers at 2m, 5m, 10m, 15m, 30m, 60m.
+💻 Dev Fast Test (Daily Claim): Run in Client Command Bar:
+lua
+
+
+print(game.ReplicatedStorage.Shared.Remotes.ClaimDailyReward:InvokeServer())
+💻 Dev Fast Test (Playtime Claim): In 
+RewardData.luau
+, change RequiredSeconds = 5 for Tier 1 and claim after 5 seconds:
+lua
+
+
+print(game.ReplicatedStorage.Shared.Remotes.ClaimPlaytimeReward:InvokeServer(1))
+13. Fortune Wheel (Free & Paid Spins)
+How it works: 4-hour free spin + Robux spins using a weighted drop table (Gems, Speed, rare trails, Jackpot).
+💻 Dev Fast Test: Run in Client Command Bar:
+lua
+
+
+print(game.ReplicatedStorage.Shared.Remotes.SpinWheel:InvokeServer())
+(To test repeatedly without waiting 4 hours, set FREE_SPIN_COOLDOWN = 0 in 
+MonetizationConfig.luau
+.)
+14. Daily & Weekly Quests Engine
+How it works: Live listeners track steps, collected orbs, hoops passed, and races completed. Claiming awards Gems.
+💻 Dev Fast Test: In 
+QuestData.luau
+, set TargetCount = 5 for "daily_steps_1000". Take 5 steps and claim:
+lua
+
+
+print(game.ReplicatedStorage.Shared.Remotes.ClaimQuest:InvokeServer("daily_steps_1000"))

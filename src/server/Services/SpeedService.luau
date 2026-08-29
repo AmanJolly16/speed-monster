@@ -45,6 +45,14 @@ function SpeedService:Init(): ()
 end
 
 function SpeedService:Start(): ()
+	local function trackCharacter(player: Player, character: Model)
+		local rootPart = character:WaitForChild("HumanoidRootPart", 5) :: BasePart?
+		if rootPart and self._tracking[player] then
+			self._tracking[player].LastPosition = rootPart.Position
+			self._tracking[player].LastTickTime = os.clock()
+		end
+	end
+
 	table.insert(
 		self._connections,
 		Players.PlayerAdded:Connect(function(player)
@@ -52,6 +60,9 @@ function SpeedService:Start(): ()
 				LastTickTime = os.clock(),
 				LastPosition = nil,
 			}
+			player.CharacterAdded:Connect(function(character)
+				trackCharacter(player, character)
+			end)
 		end)
 	)
 
@@ -65,8 +76,11 @@ function SpeedService:Start(): ()
 	for _, player in Players:GetPlayers() do
 		self._tracking[player] = {
 			LastTickTime = os.clock(),
-			LastPosition = nil,
+			LastPosition = player.Character and player.Character:FindFirstChild("HumanoidRootPart") and (player.Character.HumanoidRootPart :: BasePart).Position or nil,
 		}
+		player.CharacterAdded:Connect(function(character)
+			trackCharacter(player, character)
+		end)
 	end
 end
 
@@ -94,15 +108,22 @@ function SpeedService:_handleSpeedTick(player: Player, payload: unknown): ()
 		self._tracking[player] = track
 	end
 
+	local currentPos = rootPart.Position
+
+	-- Initialize position on first tick
+	if track.LastPosition == nil then
+		track.LastPosition = currentPos
+		track.LastTickTime = now
+		return
+	end
+
 	local deltaTime = now - track.LastTickTime
 	if deltaTime < GameConfig.TICK_INTERVAL_MIN then
 		-- Rate limited / spam protection
 		return
 	end
 
-	local currentPos = rootPart.Position
-	local lastPos = track.LastPosition or currentPos
-	local distance = (currentPos - lastPos).Magnitude
+	local distance = (currentPos - track.LastPosition).Magnitude
 
 	-- Calculate max allowed distance based on actual calculated WalkSpeed
 	local expectedWalkSpeed = MathUtil.calculateWalkSpeed(profile.Speed, profile.Settings.SpeedScalePercent)
@@ -117,7 +138,10 @@ function SpeedService:_handleSpeedTick(player: Player, payload: unknown): ()
 
 	-- Must have moved at least a small threshold to qualify as a step
 	if distance < 0.25 then
-		track.LastTickTime = now
+		if (now - track.LastTickTime) > 0.5 then
+			track.LastPosition = currentPos
+			track.LastTickTime = now
+		end
 		return
 	end
 

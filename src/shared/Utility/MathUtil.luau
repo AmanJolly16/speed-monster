@@ -38,16 +38,20 @@ function MathUtil.calculateWalkSpeed(speedStat: number, dampingPercent: number?)
 end
 
 --[[
-    Calculates dynamic FOV based on current physical WalkSpeed.
+    Calculates dynamic FOV based on current physical velocity.
+    Uses a responsive curve reaching max FOV at 120 WalkSpeed so speed changes feel noticeable and dynamic.
 ]]
 function MathUtil.calculateFOV(currentWalkSpeed: number): number
-	local speedRange = GameConfig.MAX_WALKSPEED - GameConfig.BASE_WALKSPEED
-	if speedRange <= 0 then
+	local minSpeed = GameConfig.BASE_WALKSPEED
+	local maxSpeedThreshold = 120 -- Speed at which FOV reaches MAX_FOV
+
+	if currentWalkSpeed <= (minSpeed + 0.5) then
 		return GameConfig.MIN_FOV
 	end
 
-	local speedRatio = MathUtil.clamp((currentWalkSpeed - GameConfig.BASE_WALKSPEED) / speedRange, 0, 1)
-	return MathUtil.lerp(GameConfig.MIN_FOV, GameConfig.MAX_FOV, speedRatio)
+	local speedRatio = MathUtil.clamp((currentWalkSpeed - minSpeed) / (maxSpeedThreshold - minSpeed), 0, 1)
+	local curvedRatio = math.sqrt(speedRatio)
+	return MathUtil.lerp(GameConfig.MIN_FOV, GameConfig.MAX_FOV, curvedRatio)
 end
 
 --[[

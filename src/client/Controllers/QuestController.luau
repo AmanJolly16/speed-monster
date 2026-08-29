@@ -17,7 +17,7 @@ function QuestController.new(dataController: any)
 	local self = setmetatable({}, QuestController)
 	self._dataController = dataController
 
-	self.QuestsUpdated = Signal.new() :: Signal.Signal<void>
+	self.QuestsUpdated = Signal.new() :: Signal.Signal<()>
 	self.QuestClaimed = Signal.new() :: Signal.Signal<string, number> -- (questId, gemsAwarded)
 
 	return self

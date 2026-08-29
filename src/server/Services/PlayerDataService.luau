@@ -113,14 +113,32 @@ function PlayerDataService:Init(): ()
 			end
 		end)
 	end)
+
+	PlayerRemotes.DevResetData.OnServerInvoke = function(player: Player)
+		if RunService:IsStudio() then
+			return self:ResetData(player)
+		end
+		return false
+	end
 end
 
 function PlayerDataService:Start(): ()
+	local function onPlayerAdded(player: Player)
+		self:_loadProfile(player)
+
+		if RunService:IsStudio() then
+			player.Chatted:Connect(function(message)
+				local lower = string.lower(string.gsub(message, "^%s*(.-)%s*$", "%1"))
+				if lower == "/nuke" or lower == "/reset" then
+					self:ResetData(player)
+				end
+			end)
+		end
+	end
+
 	table.insert(
 		self._connections,
-		Players.PlayerAdded:Connect(function(player)
-			self:_loadProfile(player)
-		end)
+		Players.PlayerAdded:Connect(onPlayerAdded)
 	)
 
 	table.insert(
@@ -132,7 +150,7 @@ function PlayerDataService:Start(): ()
 
 	for _, player in Players:GetPlayers() do
 		task.spawn(function()
-			self:_loadProfile(player)
+			onPlayerAdded(player)
 		end)
 	end
 
@@ -212,6 +230,26 @@ function PlayerDataService:Mutate(player: Player, mutator: (profile: PlayerProfi
 
 	mutator(data)
 	PlayerRemotes.SyncData:FireClient(player, { Data = data })
+	return true
+end
+
+function PlayerDataService:ResetData(player: Player): boolean
+	local data = deepCopy(GameConfig.DEFAULT_PROFILE)
+	self._data[player] = data
+	if self._profiles[player] then
+		self._profiles[player].Data = data
+	end
+
+	-- Reset character physical WalkSpeed
+	if player.Character then
+		local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.WalkSpeed = GameConfig.BASE_WALKSPEED
+		end
+	end
+
+	PlayerRemotes.SyncData:FireClient(player, { Data = data })
+	print(`[PlayerDataService] Nuked and reset profile for {player.Name}!`)
 	return true
 end
 

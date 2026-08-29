@@ -40,6 +40,14 @@ function MovementController:Init(): ()
 		self:_updateWalkSpeed()
 	end)
 
+	self._dataController.ProfileLoaded:Connect(function()
+		self:_updateWalkSpeed()
+	end)
+
+	self._dataController.DataChanged:Connect(function()
+		self:_updateWalkSpeed()
+	end)
+
 	self._settingsController.SettingChanged:Connect(function(settingName)
 		if settingName == "SpeedScalePercent" then
 			self:_updateWalkSpeed()
@@ -63,11 +71,19 @@ function MovementController:Start(): ()
 		onCharacterAdded(localPlayer.Character)
 	end
 
-	-- Heartbeat loop for step detection and camera FOV
+	-- Heartbeat loop for step detection
 	table.insert(
 		self._connections,
 		RunService.Heartbeat:Connect(function()
 			self:_onHeartbeat()
+		end)
+	)
+
+	-- RenderStepped loop for smooth, responsive camera FOV zoom
+	table.insert(
+		self._connections,
+		RunService.RenderStepped:Connect(function(deltaTime)
+			self:_updateCameraFOV(deltaTime)
 		end)
 	)
 end
@@ -94,18 +110,23 @@ function MovementController:_onHeartbeat(): ()
 	elseif (now - self._lastTickTime) >= 0.5 then
 		self._lastPosition = currentPos
 	end
+end
 
-	-- Dynamic Camera FOV
-	if self._settingsController:GetFOVToggle() and camera then
-		local horizontalVelocity = Vector3.new(self._rootPart.AssemblyLinearVelocity.X, 0, self._rootPart.AssemblyLinearVelocity.Z).Magnitude
-		local targetFOV = MathUtil.calculateFOV(horizontalVelocity)
-
-		if math.abs(camera.FieldOfView - targetFOV) > 0.5 then
-			TweenService:Create(camera, TweenInfo.new(GameConfig.FOV_TWEEN_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				FieldOfView = targetFOV,
-			}):Play()
-		end
+function MovementController:_updateCameraFOV(deltaTime: number): ()
+	local currentCamera = Workspace.CurrentCamera
+	if not currentCamera then
+		return
 	end
+
+	local targetFOV = GameConfig.MIN_FOV
+	if self._settingsController:GetFOVToggle() and self._rootPart and self._humanoid and self._humanoid.Health > 0 then
+		local horizontalVelocity = Vector3.new(self._rootPart.AssemblyLinearVelocity.X, 0, self._rootPart.AssemblyLinearVelocity.Z).Magnitude
+		targetFOV = MathUtil.calculateFOV(horizontalVelocity)
+	end
+
+	-- Smooth frame-rate independent lerp towards target FOV
+	local lerpFactor = math.clamp(deltaTime * 6, 0, 1)
+	currentCamera.FieldOfView = MathUtil.lerp(currentCamera.FieldOfView, targetFOV, lerpFactor)
 end
 
 function MovementController:_updateWalkSpeed(): ()

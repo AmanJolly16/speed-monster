@@ -5,13 +5,13 @@
 ]]
 
 export type Connection = {
-	Disconnect: (self: Connection) => (),
+	Disconnect: (self: Connection) -> (),
 	Connected: boolean,
 }
 
 export type Signal<T...> = {
-	Connect: (self: Signal<T...>, handler: (T...) -> ()) => Connection,
-	Once: (self: Signal<T...>, handler: (T...) -> ()) => Connection,
+	Connect: (self: Signal<T...>, handler: (T...) -> ()) -> Connection,
+	Once: (self: Signal<T...>, handler: (T...) -> ()) -> Connection,
 	Fire: (self: Signal<T...>, T...) -> (),
 	Wait: (self: Signal<T...>) -> T...,
 	Destroy: (self: Signal<T...>) -> (),

@@ -27,7 +27,7 @@ function RaceController.new()
 	self.JoinWindowStarted = Signal.new() :: Signal.Signal<number> -- duration
 	self.LobbyCountdownStarted = Signal.new() :: Signal.Signal<number> -- duration
 	self.RaceStarted = Signal.new() :: Signal.Signal<number> -- duration
-	self.RaceEnded = Signal.new() :: Signal.Signal<void>
+	self.RaceEnded = Signal.new() :: Signal.Signal<()>
 	self.PodiumResultsReceived = Signal.new() :: Signal.Signal<{ PodiumEntry }>
 
 	return self

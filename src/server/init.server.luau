@@ -30,6 +30,7 @@ print("[Server] Initializing SpeedMonster backend services...")
 
 -- 1. Construction & Dependency Injection
 local playerDataService = PlayerDataServiceModule.new()
+_G.PlayerDataService = playerDataService
 local monetizationService = MonetizationServiceModule.new(playerDataService)
 local equipmentService = EquipmentServiceModule.new(playerDataService)
 local rebirthService = RebirthServiceModule.new(playerDataService)

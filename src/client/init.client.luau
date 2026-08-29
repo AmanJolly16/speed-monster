@@ -24,6 +24,8 @@ local RewardControllerModule = require(ControllersFolder:WaitForChild("RewardCon
 local QuestControllerModule = require(ControllersFolder:WaitForChild("QuestController") :: ModuleScript)
 local WheelControllerModule = require(ControllersFolder:WaitForChild("WheelController") :: ModuleScript)
 local MonetizationControllerModule = require(ControllersFolder:WaitForChild("MonetizationController") :: ModuleScript)
+local UIControllerModule = require(ControllersFolder:WaitForChild("UIController") :: ModuleScript)
+local AudioControllerModule = require(ControllersFolder:WaitForChild("AudioController") :: ModuleScript)
 
 print("[Client] Initializing SpeedMonster controllers...")
 
@@ -41,6 +43,8 @@ local rewardController = RewardControllerModule.new(dataController)
 local questController = QuestControllerModule.new(dataController)
 local wheelController = WheelControllerModule.new(dataController)
 local monetizationController = MonetizationControllerModule.new()
+local uiController = UIControllerModule.new(dataController)
+local audioController = AudioControllerModule.new(dataController, settingsController)
 
 local controllers = {
 	dataController,
@@ -56,6 +60,8 @@ local controllers = {
 	questController,
 	wheelController,
 	monetizationController,
+	uiController,
+	audioController,
 }
 
 -- 2. Init phase (wire internal signals & network listeners)
