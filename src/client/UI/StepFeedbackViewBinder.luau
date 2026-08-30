@@ -2,9 +2,9 @@
 --[[
     StepFeedbackViewBinder.luau
     Spawns and animates the GetSpeedUi element from ReplicatedStorage.UiElements
-    on every 2-3 steps randomly with a wide horizontal spread across the screen.
-    Guarantees 100% solid opacity during the pop/float animation, and only fades out
-    at the very end of its lifespan.
+    on treadmill ticks and walking step gains with dynamic horizontal spread.
+    Guarantees 100% solid opacity during the pop/float animation, resilient container re-anchoring,
+    and detailed diagnostic logging.
 ]]
 
 local Players = game:GetService("Players")
@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
+local WorldRemotes = require(ReplicatedStorage.Shared.Utility.Network.WorldRemotes)
 
 local localPlayer = Players.LocalPlayer
 
@@ -37,14 +38,18 @@ function StepFeedbackViewBinder:Init(): ()
 
 	-- Locate GetSpeedUi template in ReplicatedStorage.UiElements
 	task.spawn(function()
-		local uiElements = ReplicatedStorage:FindFirstChild("UiElements") or ReplicatedStorage:WaitForChild("UiElements", 5) :: Folder?
-		if uiElements then
-			local template = uiElements:FindFirstChild("GetSpeedUi") or uiElements:WaitForChild("GetSpeedUi", 5) :: GuiObject?
-			self._template = template
+		self:_locateTemplate()
+	end)
+
+	-- Direct Treadmill step event listener: guaranteed 100% popup on every treadmill tick
+	WorldRemotes.TreadmillStep.OnClientEvent:Connect(function(speedGain: number)
+		if speedGain > 0 then
+			print(`[StepFeedback] ⚡ Treadmill step received: +{speedGain}`)
+			self:ShowFeedback(speedGain)
 		end
 	end)
 
-	-- Listen for Speed gains on 2-3 step cadence
+	-- Listen for walking Speed gains on 2-3 step cadence
 	self._dataController.SpeedChanged:Connect(function(newSpeed: number, delta: number?)
 		local gain = delta or 0
 		if gain > 0 then
@@ -52,44 +57,85 @@ function StepFeedbackViewBinder:Init(): ()
 			if self._stepCounter >= self._nextTrigger then
 				self._stepCounter = 0
 				self._nextTrigger = math.random(2, 3)
+				print(`[StepFeedback] 👟 Walking step cadence triggered: +{gain}`)
 				self:ShowFeedback(gain)
 			end
 		end
 	end)
+
+	print("[StepFeedbackViewBinder] Initialized step feedback view binder.")
+end
+
+function StepFeedbackViewBinder:_locateTemplate(): GuiObject?
+	if self._template and self._template.Parent then
+		return self._template
+	end
+
+	local uiElements = ReplicatedStorage:FindFirstChild("UiElements") or ReplicatedStorage:WaitForChild("UiElements", 3) :: Folder?
+	if uiElements then
+		local template = uiElements:FindFirstChild("GetSpeedUi") or uiElements:WaitForChild("GetSpeedUi", 3) :: GuiObject?
+		if template then
+			self._template = template
+			print("[StepFeedbackViewBinder] Located GetSpeedUi template in ReplicatedStorage.UiElements.")
+			return template
+		end
+	end
+
+	local fallback = ReplicatedStorage:FindFirstChild("GetSpeedUi", true) :: GuiObject?
+	if fallback then
+		self._template = fallback
+		print(`[StepFeedbackViewBinder] Located GetSpeedUi template at: {fallback:GetFullName()}`)
+		return fallback
+	end
+
+	return nil
 end
 
 function StepFeedbackViewBinder:Start(): ()
 	self:_ensureContainer()
 end
 
-function StepFeedbackViewBinder:_ensureContainer(): ()
-	if not self._playerGui then
-		return
+function StepFeedbackViewBinder:_ensureContainer(): Frame?
+	local playerGui = localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
+	if not playerGui then
+		return nil
 	end
 
-	local screenGui = (self._playerGui:FindFirstChild("ScreenGui") or self._playerGui:FindFirstChildOfClass("ScreenGui")) :: ScreenGui?
+	local screenGui = (playerGui:FindFirstChild("ScreenGui") or playerGui:FindFirstChildOfClass("ScreenGui")) :: ScreenGui?
+	if not screenGui then
+		return nil
+	end
 	self._screenGui = screenGui
 
-	if screenGui and not self._container then
-		local container = screenGui:FindFirstChild("StepFeedbackContainer") :: Frame?
-		if not container then
-			container = Instance.new("Frame")
+	-- Revalidate container parentage against active ScreenGui
+	if not self._container or not self._container.Parent or self._container.Parent ~= screenGui then
+		local existing = screenGui:FindFirstChild("StepFeedbackContainer") :: Frame?
+		if existing then
+			self._container = existing
+		else
+			local container = Instance.new("Frame")
 			container.Name = "StepFeedbackContainer"
 			container.Size = UDim2.new(1, 0, 1, 0)
 			container.Position = UDim2.new(0, 0, 0, 0)
 			container.BackgroundTransparency = 1
 			container.ZIndex = 150
 			container.Parent = screenGui
+			self._container = container
+			print("[StepFeedbackViewBinder] Created new StepFeedbackContainer in ScreenGui.")
 		end
-		self._container = container
 	end
+
+	return self._container
 end
 
 function StepFeedbackViewBinder:ShowFeedback(amount: number): ()
-	self:_ensureContainer()
-	if not self._container then
+	local container = self:_ensureContainer()
+	if not container then
+		warn("[StepFeedbackViewBinder] ShowFeedback failed: ScreenGui/Container not found.")
 		return
 	end
+
+	local template = self:_locateTemplate()
 
 	-- Clone template or create procedural fallback
 	local element: GuiObject
@@ -97,15 +143,15 @@ function StepFeedbackViewBinder:ShowFeedback(amount: number): ()
 	local imageLabel: ImageLabel?
 	local stroke: UIStroke?
 
-	if self._template then
-		element = self._template:Clone()
+	if template then
+		element = template:Clone()
 		textLabel = element:FindFirstChild("TextLabel", true) :: TextLabel?
 		imageLabel = element:FindFirstChild("ImageLabel", true) :: ImageLabel?
 		if textLabel then
 			stroke = textLabel:FindFirstChildOfClass("UIStroke")
 		end
 	else
-		-- Fallback if template is still loading
+		-- Procedural fallback if template is not yet loaded
 		local frame = Instance.new("Frame")
 		frame.Size = UDim2.new(0, 180, 0, 60)
 		frame.BackgroundTransparency = 1
@@ -163,7 +209,7 @@ function StepFeedbackViewBinder:ShowFeedback(amount: number): ()
 	end
 	uiScale.Scale = 0.85
 
-	element.Parent = self._container
+	element.Parent = container
 
 	-- 1. Pop & Float Tween (0.95s): Expands in size and rises smoothly while 100% solid
 	local targetY = startY - 0.18
@@ -182,11 +228,11 @@ function StepFeedbackViewBinder:ShowFeedback(amount: number): ()
 
 	-- 2. Fade Out Phase: Stays completely solid for 0.60s, then fades out over the remaining 0.35s
 	task.delay(0.60, function()
-		if not element.Parent then
+		if not element or not element.Parent then
 			return
 		end
 
-		local fadeTweenInfo = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		local fadeTweenInfo = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		local fadeTweens: { Tween } = {}
 
 		if textLabel then
@@ -239,6 +285,7 @@ function StepFeedbackViewBinder:Destroy(): ()
 	table.clear(self._connections)
 	if self._container then
 		self._container:Destroy()
+		self._container = nil
 	end
 end
 

@@ -38,6 +38,7 @@ export type PlayerProfile = {
 
 	-- World Progression
 	UnlockedWorlds: { [string]: boolean },
+	UnlockedTreadmills: { [string]: boolean }, -- [TreadmillId] = true for Robux treadmill purchases
 	CompletedObbyChests: { [string]: number }, -- [ObbyId] = timestamp
 
 	-- Retention & Time Systems

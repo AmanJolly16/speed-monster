@@ -17,6 +17,7 @@ local EquipmentControllerModule = require(ControllersFolder:WaitForChild("Equipm
 local RebirthControllerModule = require(ControllersFolder:WaitForChild("RebirthController") :: ModuleScript)
 local MovementControllerModule = require(ControllersFolder:WaitForChild("MovementController") :: ModuleScript)
 local WorldControllerModule = require(ControllersFolder:WaitForChild("WorldController") :: ModuleScript)
+local TreadmillControllerModule = require(ControllersFolder:WaitForChild("TreadmillController") :: ModuleScript)
 local CollectibleControllerModule = require(ControllersFolder:WaitForChild("CollectibleController") :: ModuleScript)
 local RampAndHoopControllerModule = require(ControllersFolder:WaitForChild("RampAndHoopController") :: ModuleScript)
 local RaceControllerModule = require(ControllersFolder:WaitForChild("RaceController") :: ModuleScript)
@@ -36,7 +37,8 @@ local equipmentController = EquipmentControllerModule.new(dataController)
 local rebirthController = RebirthControllerModule.new(dataController)
 local movementController = MovementControllerModule.new(dataController, settingsController)
 local worldController = WorldControllerModule.new(dataController)
-local collectibleController = CollectibleControllerModule.new()
+local treadmillController = TreadmillControllerModule.new(dataController, settingsController)
+local collectibleController = CollectibleControllerModule.new(dataController)
 local rampAndHoopController = RampAndHoopControllerModule.new()
 local raceController = RaceControllerModule.new()
 local rewardController = RewardControllerModule.new(dataController)
@@ -53,6 +55,7 @@ local controllers = {
 	rebirthController,
 	movementController,
 	worldController,
+	treadmillController,
 	collectibleController,
 	rampAndHoopController,
 	raceController,

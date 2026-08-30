@@ -54,6 +54,7 @@ local GameConfig = {
 		OwnedTrails = { ["None"] = true },
 
 		UnlockedWorlds = { ["MainIsland"] = true, ["TreadmillWorld"] = true },
+		UnlockedTreadmills = {},
 		CompletedObbyChests = {},
 
 		DailyLogin = {

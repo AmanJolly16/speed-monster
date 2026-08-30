@@ -153,6 +153,35 @@ SpeedMonster/
 * `PlayerGui.ScreenGui`:
   * Holds HUD buttons (Store, Rebirth, Trails, Pets, Quests, Fortune, Rewards, Settings, etc.).
 
+### F. Multiplier Stacking Engine (`MultiplierUtil.luau`)
+* **Unified Multiplier Formula**:
+  $$\text{TotalSpeedMultiplier} = 1 + (\text{Rebirths} \times 0.5) + \text{TrailMultiplier} + \text{ShoeMultiplier} + \text{GamepassMultiplier}$$
+* **Where Multipliers Apply**:
+  1. **Step Walking** (`SpeedService.luau` & `MovementController.luau`): Base speed per step multiplied by total multiplier.
+  2. **Speed Orbs** (`CollectibleService.luau` & `CollectibleController.luau`): Base orb value multiplied by total multiplier with 0ms client prediction matching server payouts.
+  3. **Aerial Hoops** (`ChestService.luau`): Base hoop speed reward multiplied by total multiplier.
+  4. **Treadmills** (`TreadmillService.luau`): AFK speed ticks multiplied by total multiplier.
+
+### G. TreadmillIsland AFK Speed Grind System (`TreadmillService.luau` & `TreadmillController.luau`)
+* **Hierarchy**: `Workspace.TreadMillIsland.FullTreadMillArea.AllTreadmills`
+* **Exact Treadmill Models in Studio**:
+  1. `BlackTreadmill` (Free Starter — $2\text{ steps/sec}$, 0 Rebirths)
+  2. `BlueTreadmill` (Free — $4\text{ steps/sec}$, 1 Rebirth)
+  3. `GreenTreadmill` (Free — $7\text{ steps/sec}$, 3 Rebirths)
+  4. `RedTreadmill` (Free — $10\text{ steps/sec}$, 6 Rebirths)
+  5. `PurpleTreadmill` (Free — $15\text{ steps/sec}$, 10 Rebirths)
+  6. `SilverTreadmillRobux` (Robux DevProduct — $15\text{ steps/sec}$, $2\text{x}$ efficiency)
+  7. `GoldenTreadmillRobux` (Robux DevProduct — $25\text{ steps/sec}$, $2\text{x}$ efficiency)
+  8. `MagentaTreadmillRobux` (Robux DevProduct — $40\text{ steps/sec}$, $3\text{x}$ efficiency)
+* **Conveyor Belts**: Named `ConveyorBelt` on each treadmill model.
+* **Concurrent Multi-Player Access**: Multiple players can now simultaneously grind on any treadmill without blocking each other.
+* **Walk-in-Place Mechanics**: Aligns player onto the belt, locks physical translation, and loops a walk/run animation with playback speed scaled to the treadmill tier.
+* **Dismount Detection**: Moving (WASD/thumbstick) or jumping immediately terminates the AFK loop, destroys the animation track, restores natural WalkSpeed, and frees the active state.
+* **Robux Treadmill Monetization**:
+  * Unlocked via one-time Developer Product purchase.
+  * Prompts `MarketplaceService:PromptProductPurchase` if not owned.
+  * Saved permanently in `profile.UnlockedTreadmills[treadmillId]`.
+
 ---
 
 ## 4. Player Data & Schema (`PlayerDataService.luau`)
@@ -161,25 +190,22 @@ SpeedMonster/
 * **Default Schema**:
   ```luau
   {
-      Speed = 10,
-      Gems = 0,
-      Rebirths = 0,
+      Speed = 0,
       Level = 1,
-      Exp = 0,
-      RacesWon = 0,
-      RacesCompleted = 0,
+      Rebirths = 0,
+      Gems = 0,
       EquippedShoe = "Default",
+      OwnedShoes = { ["Default"] = true },
       EquippedTrail = "None",
-      Inventory = {
-          Shoes = { "Default" },
-          Trails = {},
-          Pets = {},
-      },
-      Settings = {
-          MuteMusic = false,
-          MuteSFX = false,
-          LowGraphics = false,
-      },
+      OwnedTrails = { ["None"] = true },
+      UnlockedWorlds = { ["MainIsland"] = true, ["TreadmillWorld"] = true },
+      UnlockedTreadmills = {},
+      CompletedObbyChests = {},
+      DailyLogin = { CurrentDay = 1, LastClaimTimestamp = 0, Streak = 1 },
+      PlaytimeRewards = { ClaimedTiers = {}, SessionStart = 0 },
+      Wheel = { LastFreeSpinTimestamp = 0, AvailablePaidSpins = 0 },
+      Quests = { Daily = { LastResetTimestamp = 0, List = {} }, Weekly = { LastResetTimestamp = 0, List = {} } },
+      Settings = { SpeedScalePercent = 100, FOVToggle = true, MusicVolume = 100, SFXVolume = 100 },
   }
   ```
 

@@ -150,11 +150,22 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 		end)
 		granted = true
 	else
-		-- Generic / Mock test product grant
-		self._playerDataService:Mutate(player, function(p)
-			p.Wheel.AvailablePaidSpins += 1
-		end)
-		granted = true
+		-- Check if product belongs to a Robux Treadmill
+		local TreadmillConfig = require(ReplicatedStorage.Shared.Config.TreadmillConfig)
+		local treadmillDef = TreadmillConfig.getByDevProductId(productId)
+		if treadmillDef then
+			self._playerDataService:Mutate(player, function(p)
+				p.UnlockedTreadmills[treadmillDef.Id] = true
+			end)
+			granted = true
+			print(`[MonetizationService] Player '{player.Name}' unlocked treadmill '{treadmillDef.DisplayName}'!`)
+		else
+			-- Generic / Mock test product grant
+			self._playerDataService:Mutate(player, function(p)
+				p.Wheel.AvailablePaidSpins += 1
+			end)
+			granted = true
+		end
 	end
 
 	if granted then

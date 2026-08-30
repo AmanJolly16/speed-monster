@@ -3,7 +3,8 @@
     CollectibleController.luau
     Client-side visual engine and instantaneous proximity vacuum for floating map orbs:
     Smooth 60 FPS sine-wave levitation, rotation, glowing aura, high-speed swept-trajectory
-    proximity magnet, instant client-side prediction, and colored floating reward toast notifications.
+    proximity magnet, instant client-side prediction with full multiplier scaling (Rebirths + Shoes + Trails),
+    and colored floating reward toast notifications.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -16,6 +17,9 @@ local Workspace = game:GetService("Workspace")
 
 local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
 local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
+local MultiplierUtil = require(ReplicatedStorage.Shared.Utility.MultiplierUtil)
+local ShoeData = require(ReplicatedStorage.Shared.Config.ShoeData)
+local TrailData = require(ReplicatedStorage.Shared.Config.TrailData)
 local OrbConfig = require(ReplicatedStorage.Shared.Config.OrbConfig)
 local WorldRemotes = require(ReplicatedStorage.Shared.Utility.Network.WorldRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
@@ -47,8 +51,9 @@ end
 local CollectibleController = {}
 CollectibleController.__index = CollectibleController
 
-function CollectibleController.new()
+function CollectibleController.new(dataController: any?)
 	local self = setmetatable({}, CollectibleController)
+	self._dataController = dataController
 	self._orbs = {} :: { [string]: TrackedOrb }
 	self._connections = {} :: { RBXScriptConnection }
 	self._claimDebounce = {} :: { [string]: number }
@@ -69,112 +74,102 @@ function CollectibleController:Init(): ()
 			end
 		end
 	end)
+end
 
-	-- Track new orbs entering Workspace.ActiveOrbs
+function CollectibleController:Start(): ()
+	-- Listen for dynamically spawned orbs in Workspace
 	table.insert(
 		self._connections,
 		CollectionService:GetInstanceAddedSignal("ActiveOrb"):Connect(function(instance)
-			self:_setupOrb(instance)
+			self:_trackOrb(instance)
 		end)
 	)
 
 	table.insert(
 		self._connections,
 		CollectionService:GetInstanceRemovedSignal("ActiveOrb"):Connect(function(instance)
-			local orbId = instance:GetAttribute("OrbId")
-			if typeof(orbId) == "string" then
+			local orbId = instance:GetAttribute("OrbId") :: string?
+			if orbId then
 				self._orbs[orbId] = nil
 			end
 		end)
 	)
 
 	for _, instance in CollectionService:GetTagged("ActiveOrb") do
-		self:_setupOrb(instance)
+		self:_trackOrb(instance)
 	end
-end
 
-function CollectibleController:Start(): ()
-	-- High performance 60 FPS RenderStepped Levitation & Rotation
+	-- Visual levitation, rotation, and high-speed swept vacuum loop
 	table.insert(
 		self._connections,
-		RunService.RenderStepped:Connect(function()
+		RunService.RenderStepped:Connect(function(dt: number)
 			local now = os.clock()
-			for _, orb in self._orbs do
-				if not orb.IsClaimed and orb.PrimaryPart.Parent then
-					local def = orb.OrbDef
+			local character = localPlayer.Character
+			local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local currentRootPos = rootPart and rootPart.Position or nil
+			local lastRootPos = self._lastRootPos or currentRootPos
+			self._lastRootPos = currentRootPos
+
+			-- Natural collection radius calibrated for precise proximity
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			local currentSpeed = humanoid and humanoid.WalkSpeed or 16
+			local vacuumRadius = math.clamp(8.5 + (currentSpeed * 0.08), 8.5, 22)
+			local vacuumRadiusSq = vacuumRadius * vacuumRadius
+
+			for id, orb in pairs(self._orbs) do
+				if orb.IsClaimed or not orb.PrimaryPart or not orb.PrimaryPart.Parent then
+					continue
+				end
+
+				local def = orb.OrbDef
+
+				-- 1. Visual floating animation
+				if def.LevitationSpeed > 0 or def.RotationSpeed > 0 then
 					local bobOffset = math.sin(now * def.LevitationSpeed + orb.Seed) * def.BobHeight
 					local rotCFrame = CFrame.Angles(0, (now * def.RotationSpeed + orb.Seed) % (math.pi * 2), 0)
-
-					local targetCFrame = (orb.InitialCFrame + Vector3.new(0, bobOffset, 0)) * rotCFrame
+					local newCFrame = orb.InitialCFrame * CFrame.new(0, bobOffset, 0) * rotCFrame
 
 					if orb.Instance:IsA("Model") then
-						orb.Instance:PivotTo(targetCFrame)
+						orb.Instance:PivotTo(newCFrame)
 					else
-						orb.PrimaryPart.CFrame = targetCFrame
+						orb.PrimaryPart.CFrame = newCFrame
+					end
+				end
+
+				-- 2. Swept-trajectory proximity magnet
+				if currentRootPos and lastRootPos then
+					local dist: number
+					if (currentRootPos - lastRootPos).Magnitude > 2 then
+						dist = distanceToSegment(orb.InitialCFrame.Position, lastRootPos, currentRootPos)
+					else
+						dist = (currentRootPos - orb.InitialCFrame.Position).Magnitude
+					end
+
+					if dist <= vacuumRadius then
+						self:_claimOrb(orb)
 					end
 				end
 			end
 		end)
 	)
-
-	-- High-speed continuous Swept Trajectory & Proximity Magnet Check (Heartbeat)
-	table.insert(
-		self._connections,
-		RunService.Heartbeat:Connect(function()
-			self:_checkProximityClaims()
-		end)
-	)
 end
 
-function CollectibleController:_checkProximityClaims(): ()
-	local character = localPlayer.Character
-	if not character then
-		self._lastRootPos = nil
+function CollectibleController:_trackOrb(instance: Instance): ()
+	local orbId = instance:GetAttribute("OrbId") :: string?
+	local orbTypeId = instance:GetAttribute("OrbType") :: string?
+
+	if not orbId or not orbTypeId then
 		return
 	end
 
-	local rootPart = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not rootPart then
-		self._lastRootPos = nil
+	local orbDef = OrbConfig.getOrb(orbTypeId)
+	if not orbDef then
 		return
 	end
 
-	local currentPos = rootPart.Position
-	local lastPos = self._lastRootPos or currentPos
-	self._lastRootPos = currentPos
-
-	local horizontalVelocity = Vector3.new(rootPart.AssemblyLinearVelocity.X, 0, rootPart.AssemblyLinearVelocity.Z).Magnitude
-	-- Generous high-speed vacuum magnet: 14 studs at walking speed, expands up to 28 studs at top speed
-	local pickupRadius = math.clamp(14.0 + (horizontalVelocity * 0.12), 14.0, 28.0)
-
-	for _, orb in self._orbs do
-		if not orb.IsClaimed and orb.PrimaryPart.Parent then
-			local orbPos = orb.InitialCFrame.Position
-			local dist = distanceToSegment(orbPos, lastPos, currentPos)
-
-			if dist <= pickupRadius then
-				self:_instantClaim(orb)
-			end
-		end
-	end
-end
-
-function CollectibleController:_setupOrb(instance: Instance): ()
-	local orbId = instance:GetAttribute("OrbId")
-	if typeof(orbId) ~= "string" then
-		orbId = instance.Name
-	end
-
-	if self._orbs[orbId] then
-		return
-	end
-
-	local orbTypeId = instance:GetAttribute("OrbType") or "BlueOrb"
-	local orbDef = OrbConfig.getOrb(tostring(orbTypeId)) or OrbConfig.Orbs["BlueOrb"]
-
-	local primaryPart: BasePart?
+	local primaryPart: BasePart? = nil
 	if instance:IsA("Model") then
-		primaryPart = instance.PrimaryPart or instance:FindFirstChildWhichIsA("BasePart", true)
+		primaryPart = instance.PrimaryPart or instance:FindFirstChildOfClass("BasePart")
 	elseif instance:IsA("BasePart") then
 		primaryPart = instance
 	end
@@ -183,65 +178,56 @@ function CollectibleController:_setupOrb(instance: Instance): ()
 		return
 	end
 
-	local tracked: TrackedOrb = {
+	local initialCFrame = if instance:IsA("Model") then instance:GetPivot() else primaryPart.CFrame
+	local seed = math.random() * 100
+
+	self._orbs[orbId] = {
 		Id = orbId,
 		Instance = instance,
 		PrimaryPart = primaryPart,
-		InitialCFrame = primaryPart.CFrame,
-		Seed = math.random() * 10,
+		InitialCFrame = initialCFrame,
+		Seed = seed,
 		OrbDef = orbDef,
 		IsClaimed = false,
 	}
-
-	self._orbs[orbId] = tracked
-
-	-- Hook physical touch detection as fallback
-	for _, part in instance:GetDescendants() do
-		if part:IsA("BasePart") then
-			table.insert(
-				self._connections,
-				part.Touched:Connect(function(hit)
-					local hitChar = hit:FindFirstAncestorOfClass("Model")
-					if hitChar == localPlayer.Character then
-						self:_instantClaim(tracked)
-					end
-				end)
-			)
-		end
-	end
-
-	if instance:IsA("BasePart") then
-		table.insert(
-			self._connections,
-			instance.Touched:Connect(function(hit)
-				local hitChar = hit:FindFirstAncestorOfClass("Model")
-				if hitChar == localPlayer.Character then
-					self:_instantClaim(tracked)
-				end
-			end)
-		)
-	end
 end
 
-function CollectibleController:_instantClaim(orb: TrackedOrb): ()
+function CollectibleController:_claimOrb(orb: TrackedOrb): ()
 	if orb.IsClaimed then
 		return
 	end
 
 	local now = os.clock()
 	local lastClaim = self._claimDebounce[orb.Id] or 0
-	if (now - lastClaim) < 0.20 then
+	if (now - lastClaim) < 0.5 then
 		return
 	end
 	self._claimDebounce[orb.Id] = now
-	orb.IsClaimed = true
 
 	local orbDef = orb.OrbDef
 
+	-- Calculate Multiplier-Scaled Reward
+	local finalReward = orbDef.BaseReward
+	if orbDef.Type == "Speed" and self._dataController then
+		local profile = self._dataController:GetProfile()
+		if profile then
+			local shoeDef = ShoeData.getShoe(profile.EquippedShoe or "Default")
+			local trailDef = TrailData.getTrail(profile.EquippedTrail or "None")
+			local shoeMult = shoeDef and shoeDef.Multiplier or 1.0
+			local trailMult = trailDef and trailDef.Multiplier or 0.0
+
+			finalReward = MultiplierUtil.calculateSpeedGain(orbDef.BaseReward, {
+				Rebirths = profile.Rebirths,
+				ShoeMultiplier = shoeMult,
+				TrailMultiplier = trailMult,
+			})
+		end
+	end
+
 	-- 1. 0ms Instant Client Feedback: Play SFX & animate disappearance immediately
 	self:_animateOrbDestruction(orb)
-	self:_showFloatingReward(orbDef, orbDef.BaseReward)
-	self.Collected:Fire(orbDef.Type, orbDef.BaseReward)
+	self:_showFloatingReward(orbDef, finalReward)
+	self.Collected:Fire(orbDef.Type, finalReward)
 
 	-- 2. Non-blocking FireServer (instant network dispatch, never blocks or drops)
 	WorldRemotes.ClaimCollectibleEvent:FireServer(orb.Id)
@@ -339,8 +325,8 @@ function CollectibleController:_showFloatingReward(orbDef: OrbConfig.OrbDefiniti
 end
 
 function CollectibleController:Destroy(): ()
-	for _, connection in self._connections do
-		connection:Disconnect()
+	for _, conn in self._connections do
+		conn:Disconnect()
 	end
 	table.clear(self._connections)
 	table.clear(self._orbs)
