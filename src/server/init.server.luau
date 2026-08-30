@@ -23,6 +23,7 @@ local RaceServiceModule = require(ServicesFolder:WaitForChild("RaceService") :: 
 local RewardServiceModule = require(ServicesFolder:WaitForChild("RewardService") :: ModuleScript)
 local WheelServiceModule = require(ServicesFolder:WaitForChild("WheelService") :: ModuleScript)
 local QuestServiceModule = require(ServicesFolder:WaitForChild("QuestService") :: ModuleScript)
+local DayNightServiceModule = require(ServicesFolder:WaitForChild("DayNightService") :: ModuleScript)
 
 local ShoePadHandlerModule = require(HandlersFolder:WaitForChild("ShoePadHandler") :: ModuleScript)
 
@@ -42,6 +43,7 @@ local chestService = ChestServiceModule.new(playerDataService, equipmentService)
 local raceService = RaceServiceModule.new(playerDataService)
 local rewardService = RewardServiceModule.new(playerDataService, equipmentService)
 local wheelService = WheelServiceModule.new(playerDataService, equipmentService)
+local dayNightService = DayNightServiceModule.new()
 local questService = QuestServiceModule.new(
 	playerDataService,
 	speedService,
@@ -66,6 +68,7 @@ local modules = {
 	raceService,
 	rewardService,
 	wheelService,
+	dayNightService,
 	questService,
 	shoePadHandler,
 }

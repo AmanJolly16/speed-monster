@@ -1,9 +1,9 @@
 --!strict
 --[[
     CollectibleController.luau
-    Client-side visual engine for floating map orbs:
-    Smooth 60 FPS sine-wave levitation, rotation, glowing aura, touch detection,
-    and colored floating reward toast notifications (+X Speed, +X Gems).
+    Client-side visual engine and instantaneous proximity vacuum for floating map orbs:
+    Smooth 60 FPS sine-wave levitation, rotation, glowing aura, high-speed swept-trajectory
+    proximity magnet, instant client-side prediction, and colored floating reward toast notifications.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -15,6 +15,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
+local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
 local OrbConfig = require(ReplicatedStorage.Shared.Config.OrbConfig)
 local WorldRemotes = require(ReplicatedStorage.Shared.Utility.Network.WorldRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
@@ -31,6 +32,18 @@ type TrackedOrb = {
 	IsClaimed: boolean,
 }
 
+local function distanceToSegment(point: Vector3, segA: Vector3, segB: Vector3): number
+	local ab = segB - segA
+	local abLenSq = ab.X * ab.X + ab.Y * ab.Y + ab.Z * ab.Z
+	if abLenSq < 0.0001 then
+		return (point - segA).Magnitude
+	end
+	local ap = point - segA
+	local t = math.clamp((ap.X * ab.X + ap.Y * ab.Y + ap.Z * ab.Z) / abLenSq, 0, 1)
+	local closest = segA + (ab * t)
+	return (point - closest).Magnitude
+end
+
 local CollectibleController = {}
 CollectibleController.__index = CollectibleController
 
@@ -39,6 +52,7 @@ function CollectibleController.new()
 	self._orbs = {} :: { [string]: TrackedOrb }
 	self._connections = {} :: { RBXScriptConnection }
 	self._claimDebounce = {} :: { [string]: number }
+	self._lastRootPos = nil :: Vector3?
 
 	self.Collected = Signal.new() :: Signal.Signal<string, number> -- (type, amount)
 
@@ -46,10 +60,13 @@ function CollectibleController.new()
 end
 
 function CollectibleController:Init(): ()
-	-- Broadcasted collection effects (sparkle + sound)
+	-- Broadcasted collection effects from other players
 	WorldRemotes.CollectibleCollected.OnClientEvent:Connect(function(orbId: unknown, position: unknown, orbType: unknown, _amount: unknown)
 		if typeof(orbId) == "string" then
-			self:_onOrbCollected(orbId :: string, position, orbType)
+			local orb = self._orbs[orbId :: string]
+			if orb and not orb.IsClaimed then
+				self:_animateOrbDestruction(orb)
+			end
 		end
 	end)
 
@@ -99,6 +116,47 @@ function CollectibleController:Start(): ()
 			end
 		end)
 	)
+
+	-- High-speed continuous Swept Trajectory & Proximity Magnet Check (Heartbeat)
+	table.insert(
+		self._connections,
+		RunService.Heartbeat:Connect(function()
+			self:_checkProximityClaims()
+		end)
+	)
+end
+
+function CollectibleController:_checkProximityClaims(): ()
+	local character = localPlayer.Character
+	if not character then
+		self._lastRootPos = nil
+		return
+	end
+
+	local rootPart = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not rootPart then
+		self._lastRootPos = nil
+		return
+	end
+
+	local currentPos = rootPart.Position
+	local lastPos = self._lastRootPos or currentPos
+	self._lastRootPos = currentPos
+
+	local horizontalVelocity = Vector3.new(rootPart.AssemblyLinearVelocity.X, 0, rootPart.AssemblyLinearVelocity.Z).Magnitude
+	-- Generous high-speed vacuum magnet: 14 studs at walking speed, expands up to 28 studs at top speed
+	local pickupRadius = math.clamp(14.0 + (horizontalVelocity * 0.12), 14.0, 28.0)
+
+	for _, orb in self._orbs do
+		if not orb.IsClaimed and orb.PrimaryPart.Parent then
+			local orbPos = orb.InitialCFrame.Position
+			local dist = distanceToSegment(orbPos, lastPos, currentPos)
+
+			if dist <= pickupRadius then
+				self:_instantClaim(orb)
+			end
+		end
+	end
 end
 
 function CollectibleController:_setupOrb(instance: Instance): ()
@@ -137,14 +195,15 @@ function CollectibleController:_setupOrb(instance: Instance): ()
 
 	self._orbs[orbId] = tracked
 
-	-- Hook touch detection on all parts of the orb
+	-- Hook physical touch detection as fallback
 	for _, part in instance:GetDescendants() do
 		if part:IsA("BasePart") then
 			table.insert(
 				self._connections,
 				part.Touched:Connect(function(hit)
-					if hit.Parent == localPlayer.Character then
-						self:_attemptClaim(orbId)
+					local hitChar = hit:FindFirstAncestorOfClass("Model")
+					if hitChar == localPlayer.Character then
+						self:_instantClaim(tracked)
 					end
 				end)
 			)
@@ -155,44 +214,64 @@ function CollectibleController:_setupOrb(instance: Instance): ()
 		table.insert(
 			self._connections,
 			instance.Touched:Connect(function(hit)
-				if hit.Parent == localPlayer.Character then
-					self:_attemptClaim(orbId)
+				local hitChar = hit:FindFirstAncestorOfClass("Model")
+				if hitChar == localPlayer.Character then
+					self:_instantClaim(tracked)
 				end
 			end)
 		)
 	end
 end
 
-function CollectibleController:_attemptClaim(orbId: string): ()
-	local orb = self._orbs[orbId]
-	if not orb or orb.IsClaimed then
+function CollectibleController:_instantClaim(orb: TrackedOrb): ()
+	if orb.IsClaimed then
 		return
 	end
 
 	local now = os.clock()
-	local lastClaim = self._claimDebounce[orbId] or 0
-	if (now - lastClaim) < 0.3 then
+	local lastClaim = self._claimDebounce[orb.Id] or 0
+	if (now - lastClaim) < 0.20 then
 		return
 	end
-	self._claimDebounce[orbId] = now
+	self._claimDebounce[orb.Id] = now
 	orb.IsClaimed = true
 
 	local orbDef = orb.OrbDef
 
-	task.spawn(function()
-		local result = WorldRemotes.ClaimCollectible:InvokeServer(orbId)
-		if typeof(result) == "table" and result.success == true then
-			if result.type and result.reward then
-				self.Collected:Fire(result.type, result.reward)
-				self:_showFloatingReward(orbDef, result.reward)
+	-- 1. 0ms Instant Client Feedback: Play SFX & animate disappearance immediately
+	self:_animateOrbDestruction(orb)
+	self:_showFloatingReward(orbDef, orbDef.BaseReward)
+	self.Collected:Fire(orbDef.Type, orbDef.BaseReward)
+
+	-- 2. Non-blocking FireServer (instant network dispatch, never blocks or drops)
+	WorldRemotes.ClaimCollectibleEvent:FireServer(orb.Id)
+end
+
+function CollectibleController:_animateOrbDestruction(orb: TrackedOrb): ()
+	orb.IsClaimed = true
+	self._orbs[orb.Id] = nil
+
+	-- Play collection sound from SoundService (CollectingGems for Gem orbs, CollectingOrbs for Speed orbs)
+	if orb.OrbDef.Type == "Gem" or string.find(string.lower(orb.OrbDef.Id), "gem") then
+		SoundUtil.playSound("CollectingGems", 0.7)
+	else
+		SoundUtil.playSound("CollectingOrbs", 0.65)
+	end
+
+	if orb.Instance and orb.PrimaryPart.Parent then
+		local targetPart = orb.PrimaryPart
+
+		local scaleTween = TweenService:Create(targetPart, TweenInfo.new(0.20, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
+			Size = Vector3.new(0.05, 0.05, 0.05),
+			Transparency = 1,
+		})
+		scaleTween:Play()
+		scaleTween.Completed:Once(function()
+			if orb.Instance and orb.Instance.Parent then
+				orb.Instance:Destroy()
 			end
-		else
-			-- Unblock if claim was rejected
-			if orb then
-				orb.IsClaimed = false
-			end
-		end
-	end)
+		end)
+	end
 end
 
 function CollectibleController:_showFloatingReward(orbDef: OrbConfig.OrbDefinition, amount: number): ()
@@ -222,7 +301,7 @@ function CollectibleController:_showFloatingReward(orbDef: OrbConfig.OrbDefiniti
 	label.Name = "RewardToast"
 	label.AnchorPoint = Vector2.new(0.5, 0.5)
 
-	local randOffsetX = (math.random() - 0.5) * 120
+	local randOffsetX = (math.random() - 0.5) * 140
 	local startY = 0.60
 	label.Position = UDim2.new(0.5, randOffsetX, startY, 0)
 	label.Size = UDim2.new(0, 220, 0, 45)
@@ -240,9 +319,8 @@ function CollectibleController:_showFloatingReward(orbDef: OrbConfig.OrbDefiniti
 
 	label.Parent = container
 
-	-- Tween floating up and fading away
-	local targetY = startY - 0.12
-	local tweenInfo = TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local targetY = startY - 0.14
+	local tweenInfo = TweenInfo.new(0.95, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 	local moveTween = TweenService:Create(label, tweenInfo, {
 		Position = UDim2.new(0.5, randOffsetX, targetY, 0),
@@ -257,32 +335,6 @@ function CollectibleController:_showFloatingReward(orbDef: OrbConfig.OrbDefiniti
 
 	moveTween.Completed:Once(function()
 		label:Destroy()
-	end)
-end
-
-function CollectibleController:_onOrbCollected(orbId: string, position: unknown, orbType: unknown): ()
-	local orb = self._orbs[orbId]
-	if orb then
-		orb.IsClaimed = true
-		self._orbs[orbId] = nil
-	end
-
-	local pos = (typeof(position) == "Vector3") and position or (orb and orb.PrimaryPart.Position)
-	if not pos then
-		return
-	end
-
-	-- Procedural pickup sparkle & pop sound effect
-	task.spawn(function()
-		local sound = Instance.new("Sound")
-		sound.SoundId = "rbxassetid://9114223170" -- Cheerful pop chime
-		sound.Volume = 0.5
-		sound.RollOffMaxDistance = 80
-		sound.Parent = SoundService
-		sound:Play()
-		sound.Ended:Once(function()
-			sound:Destroy()
-		end)
 	end)
 end
 

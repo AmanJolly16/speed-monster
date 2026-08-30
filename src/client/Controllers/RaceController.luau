@@ -2,16 +2,21 @@
 --[[
     RaceController.luau
     Client controller managing race lifecycle notifications, UI join popups,
-    lobby countdown timers, and podium celebration results.
+    spectator timers, starting countdowns, and celebration podium view signals.
 ]]
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local RaceRemotes = require(ReplicatedStorage.Shared.Utility.Network.RaceRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
 
+local localPlayer = Players.LocalPlayer
+
 export type PodiumEntry = {
 	PlayerName: string,
+	DisplayName: string?,
+	UserId: number?,
 	Placing: number,
 	Gems: number,
 }
@@ -23,52 +28,86 @@ function RaceController.new()
 	local self = setmetatable({}, RaceController)
 	self._currentState = "Idle"
 	self._isJoined = false
+	self._currentMapName = ""
 
-	self.JoinWindowStarted = Signal.new() :: Signal.Signal<number> -- duration
-	self.LobbyCountdownStarted = Signal.new() :: Signal.Signal<number> -- duration
-	self.RaceStarted = Signal.new() :: Signal.Signal<number> -- duration
+	self.IdleCountdownStarted = Signal.new() :: Signal.Signal<number, string> -- (duration, nextMapName)
+	self.InviteStarted = Signal.new() :: Signal.Signal<number, string> -- (duration, mapName)
+	self.CountdownStarted = Signal.new() :: Signal.Signal<number, string> -- (duration, mapName)
+	self.RaceStarted = Signal.new() :: Signal.Signal<number, string> -- (duration, mapName)
 	self.RaceEnded = Signal.new() :: Signal.Signal<()>
-	self.PodiumResultsReceived = Signal.new() :: Signal.Signal<{ PodiumEntry }>
+	self.PodiumReceived = Signal.new() :: Signal.Signal<{ PodiumEntry }, string> -- (podium, mapName)
 
 	return self
 end
 
 function RaceController:Init(): ()
+	print("[RaceController] Initializing RaceController...")
+
 	RaceRemotes.RaceStateChanged.OnClientEvent:Connect(function(payload: unknown)
+		print("[RaceController] Received RaceStateChanged event:", payload)
 		if typeof(payload) ~= "table" then
 			return
 		end
-
-		local state = (payload :: any).State
-		local duration = (payload :: any).Duration or 0
-		self._currentState = state
-
-		if state == "JoinWindow" then
-			self._isJoined = false
-			self.JoinWindowStarted:Fire(duration)
-		elseif state == "LobbyCountdown" then
-			self.LobbyCountdownStarted:Fire(duration)
-		elseif state == "ActiveRace" then
-			self.RaceStarted:Fire(duration)
-		elseif state == "Idle" or state == "Ended" then
-			self._isJoined = false
-			self.RaceEnded:Fire()
-		end
+		self:_handleStatePayload(payload)
 	end)
 
 	RaceRemotes.RaceFinished.OnClientEvent:Connect(function(payload: unknown)
+		print("[RaceController] Received RaceFinished event:", payload)
 		if typeof(payload) == "table" and typeof((payload :: any).Podium) == "table" then
-			self.PodiumResultsReceived:Fire((payload :: any).Podium)
+			local mapName = (payload :: any).MapName or self._currentMapName
+			self.PodiumReceived:Fire((payload :: any).Podium, mapName)
 		end
 	end)
 end
 
 function RaceController:Start(): ()
-	-- Runtime lifecycle
+	print("[RaceController] Starting RaceController, querying GetRaceState...")
+	task.spawn(function()
+		task.wait(0.5)
+		local success, initialData = pcall(function()
+			return RaceRemotes.GetRaceState:InvokeServer()
+		end)
+		if success and typeof(initialData) == "table" then
+			print("[RaceController] Initial server state received:", initialData)
+			self:_handleStatePayload(initialData)
+		else
+			warn("[RaceController] Failed to query GetRaceState:", initialData)
+		end
+	end)
+end
+
+function RaceController:_handleStatePayload(payload: any): ()
+	local state = payload.State
+	local duration = payload.Duration or 0
+	local mapName = payload.MapName or payload.NextMapName or "Race Track"
+	self._currentState = state
+	self._currentMapName = mapName
+
+	if payload.IsJoined ~= nil then
+		self._isJoined = payload.IsJoined
+	end
+
+	print(`[RaceController] Processing State -> {state}, Duration: {duration}s, Map: {mapName}, IsJoined: {self._isJoined}`)
+
+	if state == "Idle" then
+		self._isJoined = false
+		self.IdleCountdownStarted:Fire(duration, mapName)
+	elseif state == "Invite" then
+		self._isJoined = false
+		self.InviteStarted:Fire(duration, mapName)
+	elseif state == "Countdown" then
+		self.CountdownStarted:Fire(duration, mapName)
+	elseif state == "ActiveRace" then
+		self.RaceStarted:Fire(duration, mapName)
+	elseif state == "Ended" or state == "Podium" then
+		self.RaceEnded:Fire()
+	end
 end
 
 function RaceController:JoinRace(): (boolean, string)
+	print("[RaceController] Invoking JoinRace on server...")
 	local result = RaceRemotes.JoinRace:InvokeServer()
+	print("[RaceController] JoinRace response:", result)
 	if typeof(result) == "table" then
 		if result.success == true then
 			self._isJoined = true
@@ -87,11 +126,12 @@ function RaceController:IsJoined(): boolean
 end
 
 function RaceController:Destroy(): ()
-	self.JoinWindowStarted:Destroy()
-	self.LobbyCountdownStarted:Destroy()
+	self.IdleCountdownStarted:Destroy()
+	self.InviteStarted:Destroy()
+	self.CountdownStarted:Destroy()
 	self.RaceStarted:Destroy()
 	self.RaceEnded:Destroy()
-	self.PodiumResultsReceived:Destroy()
+	self.PodiumReceived:Destroy()
 end
 
 return RaceController

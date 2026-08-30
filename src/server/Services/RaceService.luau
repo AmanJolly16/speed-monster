@@ -1,25 +1,60 @@
 --!strict
 --[[
     RaceService.luau
-    Authoritative server state machine for the Multiplayer Race Minigame:
-    automated matchmaking, join countdown, start barrier, checkpoint anti-cheat,
-    instant finisher returns, DNF teleports, and tiered gem payouts.
+    Authoritative server engine for the Multiplayer Race Minigame:
+    - Runs automated 60-second race cycles
+    - Round-robin map rotation across DesertRaceMap, GrasslandRaceMap, MagmaRaceMap
+    - Synchronized countdowns (Idle countdown for spectators, Invite window, Pre-race countdown, Active race)
+    - Automatically binds to custom StartBarrier, CheckeredFlagStart, and FinishLine parts in workspace maps
+    - Instant return teleport upon crossing finish line so finished racers cannot roam the course
+    - Preserves exact author transparency (invisible StartBarriers remain 100% invisible)
+    - Full deterministic reset of barrier collision and visibility between every race cycle
+    - 30-second active race (or until first 3 racers cross the finish line)
+    - Tiered gem payouts for winners (1st: 500, 2nd: 250, 3rd: 125, Participation: 50)
+    - 5-second celebration winners podium broadcast
 ]]
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 
 local RaceConfig = require(ReplicatedStorage.Shared.Config.RaceConfig)
 local RaceRemotes = require(ReplicatedStorage.Shared.Utility.Network.RaceRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
 
-local BARRIER_TAG = "RaceBarrier"
-local CHECKPOINT_TAG = "RaceCheckpoint"
-local FINISH_TAG = "RaceFinish"
+export type PodiumResult = {
+	PlayerName: string,
+	DisplayName: string,
+	UserId: number,
+	Placing: number,
+	Gems: number,
+}
 
-type RaceState = "Idle" | "JoinWindow" | "LobbyCountdown" | "ActiveRace" | "Ended"
+type RaceState = "Idle" | "Invite" | "Countdown" | "ActiveRace" | "Podium" | "Ended"
+
+local CHECKERED_TEXTURE_ID = "rbxassetid://9068037389" -- Black & white checkered pattern
+
+local function applyCheckeredTexture(part: BasePart, studsPerTile: number?)
+	local tile = studsPerTile or 2
+	local faces = {
+		Enum.NormalId.Front,
+		Enum.NormalId.Back,
+		Enum.NormalId.Top,
+		Enum.NormalId.Bottom,
+		Enum.NormalId.Left,
+		Enum.NormalId.Right,
+	}
+	for _, face in faces do
+		local tex = Instance.new("Texture")
+		tex.Name = "CheckeredPattern"
+		tex.Texture = CHECKERED_TEXTURE_ID
+		tex.Face = face
+		tex.StudsPerTileU = tile
+		tex.StudsPerTileV = tile
+		tex.Parent = part
+	end
+end
 
 local RaceService = {}
 RaceService.__index = RaceService
@@ -28,15 +63,19 @@ function RaceService.new(playerDataService: any)
 	local self = setmetatable({}, RaceService)
 	self._playerDataService = playerDataService
 	self._state = "Idle" :: RaceState
-	self._participants = {} :: { [Player]: boolean }
-	self._preJoinPositions = {} :: { [Player]: Vector3 }
-	self._checkpoints = {} :: { [Player]: number }
-	self._finishers = {} :: { Player }
-	self._totalCheckpoints = 0
-	self._barrier = nil :: BasePart?
-	self._connections = {} :: { RBXScriptConnection }
+	self._currentMapIndex = 1
+	self._currentMapName = ""
+	self._stateStartTime = os.clock()
+	self._stateDuration = RaceConfig.RACE_INTERVAL_SECONDS
 
-	self.RaceCompleted = Signal.new() :: Signal.Signal<{ { PlayerName: string, Placing: number, Gems: number } }>
+	self._participants = {} :: { [Player]: boolean }
+	self._savedPositions = {} :: { [Player]: CFrame }
+	self._finishers = {} :: { Player }
+	self._connections = {} :: { RBXScriptConnection }
+	self._activeRaceConns = {} :: { RBXScriptConnection }
+	self._activeBarrierParts = {} :: { BasePart }
+
+	self.RaceCompleted = Signal.new() :: Signal.Signal<{ PodiumResult }>
 
 	return self
 end
@@ -46,44 +85,55 @@ function RaceService:Init(): ()
 		return self:JoinRace(player)
 	end
 
-	table.insert(
-		self._connections,
-		CollectionService:GetInstanceAddedSignal(BARRIER_TAG):Connect(function(part)
-			if part:IsA("BasePart") then
-				self._barrier = part
-			end
-		end)
-	)
-	for _, part in CollectionService:GetTagged(BARRIER_TAG) do
-		if part:IsA("BasePart") then
-			self._barrier = part
-		end
+	RaceRemotes.GetRaceState.OnServerInvoke = function(player: Player)
+		local elapsed = os.clock() - self._stateStartTime
+		local remaining = math.max(0, math.ceil(self._stateDuration - elapsed))
+		print(`[RaceService] Player '{player.Name}' requested GetRaceState: State={self._state}, Remaining={remaining}s`)
+		return {
+			State = self._state,
+			Duration = remaining,
+			MapName = self._currentMapName,
+			IsJoined = self._participants[player] == true,
+		}
 	end
 
-	self:_setupTrackElements()
-end
-
-function RaceService:Start(): ()
 	table.insert(
 		self._connections,
 		Players.PlayerRemoving:Connect(function(player)
 			self._participants[player] = nil
-			self._preJoinPositions[player] = nil
-			self._checkpoints[player] = nil
+			self._savedPositions[player] = nil
 		end)
 	)
+end
 
-	-- Main Race Matchmaking Loop
+function RaceService:Start(): ()
+	-- Initial barrier reset across all maps
+	self:_resetAllMapBarriers()
+
+	-- Automated Matchmaking Scheduler
 	task.spawn(function()
+		task.wait(2)
 		while true do
-			task.wait(RaceConfig.RACE_INTERVAL_SECONDS)
+			-- 1. Idle Cooldown Phase between races (60s countdown on spectators' screens)
+			local nextMap = RaceConfig.MAPS[self._currentMapIndex]
+			print(`[RaceService] Starting 60s Idle Cooldown for next map: {nextMap.Name}`)
+			self:_broadcastState("Idle", RaceConfig.RACE_INTERVAL_SECONDS, nextMap.Name, nextMap.Id)
+
+			local idleStart = os.clock()
+			while (os.clock() - idleStart) < RaceConfig.RACE_INTERVAL_SECONDS do
+				task.wait(0.5)
+			end
+
+			-- 2. Run the Race Cycle
 			self:_runRaceCycle()
 		end
 	end)
+
+	print("[RaceService] Initialized automated multiplayer race scheduler with CheckeredFlagStart & StartBarrier support.")
 end
 
 function RaceService:JoinRace(player: Player): { success: boolean, message: string }
-	if self._state ~= "JoinWindow" then
+	if self._state ~= "Invite" then
 		return { success = false, message = "No race is currently accepting participants." }
 	end
 
@@ -92,94 +142,404 @@ function RaceService:JoinRace(player: Player): { success: boolean, message: stri
 	end
 
 	local character = player.Character
-	if not character or not character:FindFirstChild("HumanoidRootPart") then
+	local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not character or not rootPart then
 		return { success = false, message = "Character not available." }
 	end
 
-	self._preJoinPositions[player] = character.HumanoidRootPart.Position
+	-- Save exact pre-race position so player can be teleported back at the end
+	self._savedPositions[player] = rootPart.CFrame
 	self._participants[player] = true
-	self._checkpoints[player] = 0
+	print(`[RaceService] Player '{player.Name}' successfully joined race!`)
 
 	return { success = true, message = "You joined the race! Get ready for teleport." }
 end
 
-function RaceService:_runRaceCycle(): ()
-	-- 1. Join Window Phase (30s)
-	self._state = "JoinWindow"
-	table.clear(self._participants)
-	table.clear(self._preJoinPositions)
-	table.clear(self._checkpoints)
-	table.clear(self._finishers)
+function RaceService:_broadcastState(state: RaceState, duration: number, mapName: string, mapId: string?): ()
+	self._state = state
+	self._currentMapName = mapName
+	self._stateStartTime = os.clock()
+	self._stateDuration = duration
+
+	print(`[RaceService] State broadcast -> State: {state}, Duration: {duration}s, Map: {mapName}`)
 
 	RaceRemotes.RaceStateChanged:FireAllClients({
-		State = "JoinWindow",
-		Duration = RaceConfig.JOIN_WINDOW_SECONDS,
+		State = state,
+		Duration = duration,
+		MapName = mapName,
+		MapId = mapId,
 	})
+end
 
-	task.wait(RaceConfig.JOIN_WINDOW_SECONDS)
+function RaceService:_runRaceCycle(): ()
+	-- 1. Select Round-Robin Map
+	local mapInfo = RaceConfig.MAPS[self._currentMapIndex]
+	self._currentMapIndex = (self._currentMapIndex % #RaceConfig.MAPS) + 1
 
-	-- Check participant count
-	local activeRacers: { Player } = {}
-	for player, isJoined in self._participants do
-		if isJoined and player.Parent == Players and player.Character then
-			table.insert(activeRacers, player)
-		end
-	end
-
-	if #activeRacers < RaceConfig.MIN_PARTICIPANTS then
-		self._state = "Idle"
-		RaceRemotes.RaceStateChanged:FireAllClients({ State = "Idle" })
+	local mapModel = self:_findRaceMap(mapInfo.Id)
+	if not mapModel then
+		warn(`[RaceService] Race map model '{mapInfo.Id}' not found in Workspace! Skipping cycle.`)
 		return
 	end
 
-	-- 2. Lobby Countdown Phase (10s)
-	self._state = "LobbyCountdown"
-	self:_setBarrier(true)
+	local startCFrame, finishTriggers, barrierParts = self:_setupTrackBarriers(mapModel)
+	self._activeBarrierParts = barrierParts
 
-	-- Teleport racers to starting grid
+	-- Ensure barriers are active & ready
+	self:_setBarrierActive(true)
+
+	-- 2. Phase 1: Invite Window (10 seconds)
+	table.clear(self._participants)
+	table.clear(self._savedPositions)
+	table.clear(self._finishers)
+
+	self:_broadcastState("Invite", RaceConfig.INVITE_DURATION_SECONDS, mapInfo.Name, mapInfo.Id)
+
+	local inviteStart = os.clock()
+	while (os.clock() - inviteStart) < RaceConfig.INVITE_DURATION_SECONDS do
+		task.wait(0.2)
+	end
+
+	-- Collect confirmed active participants
+	local activeRacers: { Player } = {}
+	for player, isJoined in pairs(self._participants) do
+		if isJoined and player.Parent == Players and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+			table.insert(activeRacers, player)
+			if not self._savedPositions[player] then
+				local root = player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if root then
+					self._savedPositions[player] = root.CFrame
+				end
+			end
+		end
+	end
+
+	print(`[RaceService] Invite phase ended. Active racers count: {#activeRacers}`)
+
+	if #activeRacers < RaceConfig.MIN_PARTICIPANTS then
+		print("[RaceService] No participants joined this race cycle. Returning to Idle.")
+		self:_resetAllMapBarriers()
+		return
+	end
+
+	-- 3. Phase 2: Starting Grid Teleport (5 seconds countdown)
+	self:_setBarrierActive(true)
+
 	for i, player in ipairs(activeRacers) do
 		local character = player.Character
-		if character and character:FindFirstChild("HumanoidRootPart") then
+		if character then
 			local offsetIndex = ((i - 1) % #RaceConfig.START_GRID_OFFSETS) + 1
-			local spawnOffset = RaceConfig.START_GRID_OFFSETS[offsetIndex]
-			character.HumanoidRootPart.CFrame = CFrame.new(RaceConfig.RACE_LOBBY_SPAWN + spawnOffset)
+			local gridOffset = RaceConfig.START_GRID_OFFSETS[offsetIndex]
+			local spawnCFrame = startCFrame * CFrame.new(gridOffset.X, 2.5, 6 + gridOffset.Z)
+
+			character:PivotTo(spawnCFrame)
+			self:_restorePlayerSpeed(player)
 		end
 	end
 
-	RaceRemotes.RaceStateChanged:FireAllClients({
-		State = "LobbyCountdown",
-		Duration = RaceConfig.LOBBY_COUNTDOWN_SECONDS,
-	})
+	self:_broadcastState("Countdown", RaceConfig.COUNTDOWN_DURATION_SECONDS, mapInfo.Name, mapInfo.Id)
 
-	task.wait(RaceConfig.LOBBY_COUNTDOWN_SECONDS)
+	local countdownStart = os.clock()
+	while (os.clock() - countdownStart) < RaceConfig.COUNTDOWN_DURATION_SECONDS do
+		task.wait(0.1)
+	end
 
-	-- 3. Active Race Phase (60s)
-	self._state = "ActiveRace"
-	self:_setBarrier(false)
+	-- 4. Phase 3: Active Race (30 seconds or until top 3 finish)
+	-- Drop physical barrier and make CheckeredFlagStart invisible on GO!
+	self:_setBarrierActive(false)
+	for _, player in ipairs(activeRacers) do
+		self:_restorePlayerSpeed(player)
+	end
 
-	RaceRemotes.RaceStateChanged:FireAllClients({
-		State = "ActiveRace",
-		Duration = RaceConfig.RACE_DURATION_SECONDS,
-	})
+	self:_broadcastState("ActiveRace", RaceConfig.RACE_MAX_DURATION_SECONDS, mapInfo.Name, mapInfo.Id)
 
-	local raceStartTime = os.clock()
-	while (os.clock() - raceStartTime) < RaceConfig.RACE_DURATION_SECONDS do
-		if #self._finishers >= #activeRacers then
+	-- Wire touch finish triggers (with instant return teleport upon finishing)
+	self:_wireFinishLine(finishTriggers, activeRacers)
+
+	local maxFinishers = math.min(RaceConfig.MAX_FINISHERS, #activeRacers)
+	local raceStart = os.clock()
+
+	while (os.clock() - raceStart) < RaceConfig.RACE_MAX_DURATION_SECONDS do
+		if #self._finishers >= maxFinishers then
 			break
 		end
-		task.wait(0.5)
+		task.wait(0.2)
 	end
 
-	-- 4. Cleanup & Payouts
-	self:_endRace(activeRacers)
+	-- Clean up active finish line connections
+	for _, conn in self._activeRaceConns do
+		conn:Disconnect()
+	end
+	table.clear(self._activeRaceConns)
+
+	-- 5. Phase 4: Winners Podium & Rewards (5 seconds)
+	self:_handlePodiumAndRewards(mapInfo.Name, activeRacers)
+
+	-- 6. Phase 5: Teleport Any Remaining Non-Finishers Back & Reset Barriers
+	self:_returnRacers(activeRacers)
+	self:_resetAllMapBarriers()
 end
 
-function RaceService:_endRace(activeRacers: { Player }): ()
-	self._state = "Ended"
+function RaceService:_findRaceMap(mapId: string): Instance?
+	local direct = Workspace:FindFirstChild(mapId)
+	if direct then
+		return direct
+	end
 
-	local podiumResults: { { PlayerName: string, Placing: number, Gems: number } } = {}
+	for _, child in Workspace:GetChildren() do
+		if string.lower(child.Name) == string.lower(mapId) then
+			return child
+		end
+	end
 
-	-- Process Finishers
+	return nil
+end
+
+function RaceService:_setupTrackBarriers(mapModel: Instance): (CFrame, { BasePart }, { BasePart })
+	local startPole1: BasePart?
+	local startPole2: BasePart?
+	local endPole1: BasePart?
+	local endPole2: BasePart?
+
+	local userStartBarriers: { BasePart } = {}
+	local userFinishLines: { BasePart } = {}
+
+	-- Search for poles and user custom barrier, checkered flag, and finish parts
+	for _, desc in mapModel:GetDescendants() do
+		if desc:IsA("BasePart") then
+			local name = string.lower(desc.Name)
+			if name == "startpole1" then
+				startPole1 = desc
+			elseif name == "startpole2" then
+				startPole2 = desc
+			elseif name == "endpole1" or name == "finishpole1" then
+				endPole1 = desc
+			elseif name == "endpole2" or name == "finishpole2" then
+				endPole2 = desc
+			elseif string.find(name, "startbarrier") or string.find(name, "checkeredflagstart") or string.find(name, "startflag") then
+				if not desc:GetAttribute("DefaultTransparency") then
+					desc:SetAttribute("DefaultTransparency", desc.Transparency)
+				end
+				table.insert(userStartBarriers, desc)
+			elseif string.find(name, "finishline") or string.find(name, "finishpart") then
+				table.insert(userFinishLines, desc)
+			end
+		end
+	end
+
+	-- Fallback bounding box calculations if explicit poles are absent
+	local cf: CFrame
+	local size: Vector3
+
+	if mapModel:IsA("Model") then
+		local mcf, msize = (mapModel :: Model):GetBoundingBox()
+		cf = mcf
+		size = msize
+	else
+		cf = CFrame.new(0, 5, 0)
+		size = Vector3.new(50, 10, 200)
+	end
+
+	local barrierFolder = mapModel:FindFirstChild("ProceduralTrackBarriers") :: Folder?
+	if not barrierFolder then
+		barrierFolder = Instance.new("Folder")
+		barrierFolder.Name = "ProceduralTrackBarriers"
+		barrierFolder.Parent = mapModel
+	end
+
+	-- Calculate track direction and Start / Finish CFrames
+	local startCenter: Vector3
+	local endCenter: Vector3
+	local startWidth: number
+	local endWidth: number
+	local startHeight: number
+	local endHeight: number
+
+	if startPole1 and startPole2 then
+		local pA = startPole1.Position
+		local pB = startPole2.Position
+		startCenter = (pA + pB) * 0.5
+		startWidth = (pB - pA).Magnitude
+		startHeight = math.max(startPole1.Size.Y, startPole2.Size.Y, 14)
+	else
+		startCenter = (cf * CFrame.new(0, 0, (size.Z * 0.45))).Position
+		startWidth = math.clamp(size.X, 35, 120)
+		startHeight = 14
+	end
+
+	if endPole1 and endPole2 then
+		local pA = endPole1.Position
+		local pB = endPole2.Position
+		endCenter = (pA + pB) * 0.5
+		endWidth = (pB - pA).Magnitude
+		endHeight = math.max(endPole1.Size.Y, endPole2.Size.Y, 14)
+	else
+		endCenter = (cf * CFrame.new(0, 0, -(size.Z * 0.45))).Position
+		endWidth = math.clamp(size.X, 35, 120)
+		endHeight = 14
+	end
+
+	local trackDelta = endCenter - startCenter
+	local forwardDir: Vector3
+	if trackDelta.Magnitude > 1 then
+		forwardDir = Vector3.new(trackDelta.X, 0, trackDelta.Z).Unit
+	else
+		forwardDir = Vector3.new(0, 0, -1)
+	end
+
+	local startCFrame = CFrame.lookAt(startCenter, startCenter + forwardDir)
+	local finishCFrame = CFrame.lookAt(endCenter, endCenter + forwardDir)
+
+	local barrierParts: { BasePart } = {}
+	local finishTriggers: { BasePart } = {}
+
+	-- 1. Setup Start Barrier & Checkered Flag Parts
+	if #userStartBarriers > 0 then
+		for _, part in userStartBarriers do
+			part.Anchored = true
+			table.insert(barrierParts, part)
+		end
+		print(`[RaceService] Bound {#userStartBarriers} custom StartBarrier/CheckeredFlagStart part(s) in {mapModel.Name}`)
+	else
+		local barrierWall = barrierFolder:FindFirstChild("StartBarrierWall") :: BasePart?
+		if not barrierWall then
+			local wall = Instance.new("Part")
+			wall.Name = "StartBarrierWall"
+			wall.Size = Vector3.new(startWidth, startHeight + 12, 6)
+			wall.CFrame = startCFrame * CFrame.new(0, (startHeight + 12) * 0.5 - 2, 0)
+			wall.Material = Enum.Material.ForceField
+			wall.Color = Color3.fromRGB(0, 210, 255)
+			wall.Transparency = 0.45
+			wall.CanCollide = true
+			wall.Anchored = true
+			wall.Parent = barrierFolder
+			barrierWall = wall
+		else
+			barrierWall.Size = Vector3.new(startWidth, startHeight + 12, 6)
+			barrierWall.CFrame = startCFrame * CFrame.new(0, (startHeight + 12) * 0.5 - 2, 0)
+		end
+		table.insert(barrierParts, barrierWall)
+	end
+
+	-- 2. Setup Finish Line
+	if #userFinishLines > 0 then
+		for _, part in userFinishLines do
+			part.Anchored = true
+			part.CanCollide = false
+			table.insert(finishTriggers, part)
+		end
+		print(`[RaceService] Bound {#userFinishLines} custom FinishLine part(s) in {mapModel.Name}`)
+	else
+		local finishTrigger = barrierFolder:FindFirstChild("FinishTrigger") :: BasePart?
+		if not finishTrigger then
+			local trigger = Instance.new("Part")
+			trigger.Name = "FinishTrigger"
+			trigger.Size = Vector3.new(endWidth, endHeight + 6, 8)
+			trigger.CFrame = finishCFrame * CFrame.new(0, endHeight * 0.5, 0)
+			trigger.Transparency = 1
+			trigger.CanCollide = false
+			trigger.Anchored = true
+			trigger.Parent = barrierFolder
+			finishTrigger = trigger
+		else
+			finishTrigger.Size = Vector3.new(endWidth, endHeight + 6, 8)
+			finishTrigger.CFrame = finishCFrame * CFrame.new(0, endHeight * 0.5, 0)
+		end
+		table.insert(finishTriggers, finishTrigger)
+	end
+
+	return startCFrame, finishTriggers, barrierParts
+end
+
+function RaceService:_setBarrierActive(isActive: boolean): ()
+	for _, part in self._activeBarrierParts do
+		if part and part.Parent then
+			local isSolidBarrier = string.find(string.lower(part.Name), "barrier") ~= nil or string.find(string.lower(part.Name), "wall") ~= nil
+			part.CanCollide = isActive and isSolidBarrier
+			if isActive then
+				part.Transparency = part:GetAttribute("DefaultTransparency") or part.Transparency
+			else
+				part.Transparency = 1.0
+			end
+		end
+	end
+end
+
+-- Resets all start barriers, checkered flags, and finish lines across all race maps
+function RaceService:_resetAllMapBarriers(): ()
+	for _, mapInfo in ipairs(RaceConfig.MAPS) do
+		local mapModel = self:_findRaceMap(mapInfo.Id)
+		if mapModel then
+			for _, desc in mapModel:GetDescendants() do
+				if desc:IsA("BasePart") then
+					local name = string.lower(desc.Name)
+					if string.find(name, "startbarrier") or string.find(name, "checkeredflagstart") or string.find(name, "startflag") then
+						if not desc:GetAttribute("DefaultTransparency") then
+							desc:SetAttribute("DefaultTransparency", desc.Transparency)
+						end
+						local isSolidBarrier = string.find(name, "barrier") ~= nil
+						desc.CanCollide = isSolidBarrier
+						desc.Transparency = desc:GetAttribute("DefaultTransparency") or desc.Transparency
+						desc.Anchored = true
+					elseif string.find(name, "finishline") or string.find(name, "finishpart") or string.find(name, "finishtrigger") then
+						desc.CanCollide = false
+						desc.Anchored = true
+					end
+				end
+			end
+		end
+	end
+	print("[RaceService] All race map barriers and checkered flags successfully reset.")
+end
+
+function RaceService:_wireFinishLine(finishTriggers: { BasePart }, activeRacers: { Player }): ()
+	for _, trigger in finishTriggers do
+		table.insert(
+			self._activeRaceConns,
+			trigger.Touched:Connect(function(hit)
+				if self._state ~= "ActiveRace" then
+					return
+				end
+
+				local character = hit:FindFirstAncestorOfClass("Model")
+				if not character then
+					return
+				end
+
+				local player = Players:GetPlayerFromCharacter(character)
+				if not player or not self._participants[player] then
+					return
+				end
+
+				if table.find(self._finishers, player) then
+					return
+				end
+
+				local placing = #self._finishers + 1
+				table.insert(self._finishers, player)
+				print(`[RaceService] Racer '{player.Name}' crossed finish line! Placing: {placing}`)
+
+				-- Instant return teleport to saved pre-race coordinates so finished racer cannot roam the course
+				local savedPos = self._savedPositions[player]
+				if character and character.PrimaryPart then
+					if savedPos then
+						character:PivotTo(savedPos)
+					else
+						character:PivotTo(CFrame.new(0, 5, 0))
+					end
+				end
+				self:_restorePlayerSpeed(player)
+			end)
+		)
+	end
+end
+
+function RaceService:_handlePodiumAndRewards(mapName: string, activeRacers: { Player }): ()
+	self:_broadcastState("Podium", RaceConfig.PODIUM_DURATION_SECONDS, mapName)
+
+	local podiumResults: { PodiumResult } = {}
+
+	-- 1. Award Winners
 	for placing, player in ipairs(self._finishers) do
 		local reward = RaceConfig.PODIUM_REWARDS[placing]
 		local gemsAwarded = reward and reward.Gems or RaceConfig.PARTICIPATION_GEMS
@@ -190,152 +550,93 @@ function RaceService:_endRace(activeRacers: { Player }): ()
 
 		table.insert(podiumResults, {
 			PlayerName = player.Name,
+			DisplayName = player.DisplayName,
+			UserId = player.UserId,
 			Placing = placing,
 			Gems = gemsAwarded,
 		})
 	end
 
-	-- Process DNF Racers (teleport back to pre-join location)
+	-- 2. Award Non-Finishing Participants
 	for _, player in ipairs(activeRacers) do
 		if not table.find(self._finishers, player) then
-			-- Teleport back to where they were when they clicked Join
-			local returnPos = self._preJoinPositions[player] or RaceConfig.MAIN_ISLAND_RETURN
-			if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-				player.Character.HumanoidRootPart.CFrame = CFrame.new(returnPos)
-			end
-
-			-- Award participation gems
 			self._playerDataService:Mutate(player, function(p)
 				p.Gems += RaceConfig.PARTICIPATION_GEMS
 			end)
 
 			table.insert(podiumResults, {
 				PlayerName = player.Name,
-				Placing = 0, -- DNF
+				DisplayName = player.DisplayName,
+				UserId = player.UserId,
+				Placing = 0, -- DNF / Participant
 				Gems = RaceConfig.PARTICIPATION_GEMS,
 			})
 		end
 	end
 
-	RaceRemotes.RaceFinished:FireAllClients({ Podium = podiumResults })
+	-- Broadcast results to all clients for 5s podium celebration
+	RaceRemotes.RaceFinished:FireAllClients({
+		Podium = podiumResults,
+		MapName = mapName,
+	})
 	self.RaceCompleted:Fire(podiumResults)
 
-	task.wait(5.0)
-	self._state = "Idle"
-	RaceRemotes.RaceStateChanged:FireAllClients({ State = "Idle" })
+	local podiumStart = os.clock()
+	while (os.clock() - podiumStart) < RaceConfig.PODIUM_DURATION_SECONDS do
+		task.wait(0.2)
+	end
 end
 
-function RaceService:_setupTrackElements(): ()
-	-- Count checkpoints
-	local count = 0
-	for _, part in CollectionService:GetTagged(CHECKPOINT_TAG) do
-		if part:IsA("BasePart") then
-			count += 1
-			self:_setupCheckpoint(part)
-		end
-	end
-	self._totalCheckpoints = count
-
-	CollectionService:GetInstanceAddedSignal(CHECKPOINT_TAG):Connect(function(part)
-		if part:IsA("BasePart") then
-			self._totalCheckpoints += 1
-			self:_setupCheckpoint(part)
-		end
-	end)
-
-	-- Finish Line setup
-	for _, part in CollectionService:GetTagged(FINISH_TAG) do
-		if part:IsA("BasePart") then
-			self:_setupFinishLine(part)
-		end
-	end
-
-	CollectionService:GetInstanceAddedSignal(FINISH_TAG):Connect(function(part)
-		if part:IsA("BasePart") then
-			self:_setupFinishLine(part)
-		end
-	end)
-end
-
-function RaceService:_setupCheckpoint(part: BasePart): ()
-	table.insert(
-		self._connections,
-		part.Touched:Connect(function(hit)
-			if self._state ~= "ActiveRace" then
-				return
-			end
-			local character = hit.Parent
-			if not character then
-				return
-			end
-			local player = Players:GetPlayerFromCharacter(character)
-			if not player or not self._participants[player] then
-				return
-			end
-
-			local index = part:GetAttribute("Index")
-			if typeof(index) == "number" then
-				local currentIndex = self._checkpoints[player] or 0
-				if index == (currentIndex + 1) then
-					self._checkpoints[player] = index
+function RaceService:_returnRacers(activeRacers: { Player }): ()
+	for _, player in ipairs(activeRacers) do
+		-- Teleport any racers who have not yet been returned (e.g. DNF participants)
+		if not table.find(self._finishers, player) then
+			local character = player.Character
+			if character and character.PrimaryPart then
+				local savedPos = self._savedPositions[player]
+				if savedPos then
+					character:PivotTo(savedPos)
+				else
+					character:PivotTo(CFrame.new(0, 5, 0))
 				end
 			end
-		end)
-	)
-end
-
-function RaceService:_setupFinishLine(finishPart: BasePart): ()
-	table.insert(
-		self._connections,
-		finishPart.Touched:Connect(function(hit)
-			if self._state ~= "ActiveRace" then
-				return
-			end
-			local character = hit.Parent
-			if not character then
-				return
-			end
-			local player = Players:GetPlayerFromCharacter(character)
-			if not player or not self._participants[player] then
-				return
-			end
-
-			if table.find(self._finishers, player) then
-				return
-			end
-
-			-- Checkpoint verification (must hit at least total checkpoints - 1 if track has checkpoints)
-			local playerProgress = self._checkpoints[player] or 0
-			if self._totalCheckpoints > 0 and playerProgress < (self._totalCheckpoints - 1) then
-				return
-			end
-
-			table.insert(self._finishers, player)
-
-			-- Instant teleport back to Main Island for finisher
-			if character:FindFirstChild("HumanoidRootPart") then
-				character.HumanoidRootPart.CFrame = CFrame.new(RaceConfig.MAIN_ISLAND_RETURN)
-			end
-		end)
-	)
-end
-
-function RaceService:_setBarrier(isEnabled: boolean): ()
-	if self._barrier then
-		self._barrier.CanCollide = isEnabled
-		self._barrier.Transparency = isEnabled and 0.4 or 1.0
+			self:_restorePlayerSpeed(player)
+		end
 	end
+end
+
+function RaceService:_restorePlayerSpeed(player: Player): ()
+	local character = player.Character
+	if not character then
+		return
+	end
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
+		return
+	end
+
+	local profile = self._playerDataService:Get(player)
+	local speed = profile and profile.Speed or 10
+
+	-- Calculate normal walkspeed based on player's speed stat
+	humanoid.WalkSpeed = math.clamp(16 + (speed * 0.1), 16, 350)
+	humanoid.JumpHeight = 7.2
 end
 
 function RaceService:Destroy(): ()
-	for _, connection in self._connections do
-		connection:Disconnect()
+	for _, conn in self._connections do
+		conn:Disconnect()
+	end
+	for _, conn in self._activeRaceConns do
+		conn:Disconnect()
 	end
 	table.clear(self._connections)
+	table.clear(self._activeRaceConns)
 	table.clear(self._participants)
-	table.clear(self._preJoinPositions)
-	table.clear(self._checkpoints)
+	table.clear(self._savedPositions)
 	table.clear(self._finishers)
+	table.clear(self._activeBarrierParts)
 	self.RaceCompleted:Destroy()
 end
 

@@ -17,6 +17,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
+local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
 local WorldConfig = require(ReplicatedStorage.Shared.Config.WorldConfig)
 local WorldRemotes = require(ReplicatedStorage.Shared.Utility.Network.WorldRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
@@ -598,18 +599,8 @@ function RampAndHoopController:_startHoopCooldownCountdown(inst: Instance, prima
 end
 
 function RampAndHoopController:_onHoopCollected(position: Vector3, color: Color3?): ()
-	-- Pop sound effect
-	task.spawn(function()
-		local sound = Instance.new("Sound")
-		sound.SoundId = "rbxassetid://9114223170"
-		sound.Volume = 0.8
-		sound.PlaybackSpeed = 1.25
-		sound.Parent = SoundService
-		sound:Play()
-		sound.Ended:Once(function()
-			sound:Destroy()
-		end)
-	end)
+	-- Play ClaimingHoop sound effect from SoundService
+	SoundUtil.playSound("ClaimingHoop", 0.8)
 
 	-- Show floating toast on screen with matching hoop color
 	self:_showFloatingToast("+Speed! 🎯", color or Color3.fromRGB(255, 220, 50))

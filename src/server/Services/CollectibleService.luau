@@ -65,13 +65,19 @@ function CollectibleService:Init(): ()
 	end
 	self._activeFolder = activeFolder
 
-	-- 3. Remote handler for collection
+	-- 3. Remote handlers for collection
 	WorldRemotes.ClaimCollectible.OnServerInvoke = function(player: Player, orbId: unknown)
 		if typeof(orbId) ~= "string" then
 			return { success = false, message = "Invalid orb ID." }
 		end
 		return self:ClaimOrb(player, orbId :: string)
 	end
+
+	WorldRemotes.ClaimCollectibleEvent.OnServerEvent:Connect(function(player: Player, orbId: unknown)
+		if typeof(orbId) == "string" then
+			self:ClaimOrb(player, orbId :: string)
+		end
+	end)
 end
 
 function CollectibleService:Start(): ()
@@ -315,9 +321,13 @@ function CollectibleService:ClaimOrb(player: Player, orbId: string): { success: 
 		return { success = false }
 	end
 
-	-- Anti-cheat distance validation
+	-- Speed- and latency-tolerant distance validation
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local currentSpeed = humanoid and humanoid.WalkSpeed or 50
+	local maxAllowedDist = math.max(65, (currentSpeed * 1.2) + 30)
+
 	local distance = (rootPart.Position - orb.Position).Magnitude
-	if distance > OrbConfig.MAX_CLAIM_DISTANCE then
+	if distance > maxAllowedDist then
 		return { success = false }
 	end
 

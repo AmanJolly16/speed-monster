@@ -109,7 +109,7 @@ local OrbConfig = {
 	ORB_FLOAT_HEIGHT = 3.0, -- Height above ground surface (studs)
 	MAX_RAYCAST_HEIGHT = 400, -- Sky height from which to cast downwards
 	MIN_GROUND_Y = -50, -- Lowest acceptable ground Y
-	MAX_CLAIM_DISTANCE = 18, -- Max distance for touch claim validation (anti-cheat)
+	MAX_CLAIM_DISTANCE = 50, -- Max distance for touch/proximity claim validation (latency-tolerant)
 }
 
 function OrbConfig.getOrb(id: string): OrbDefinition?
