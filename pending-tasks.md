@@ -93,6 +93,10 @@ To make adding future multipliers (Temporary Boost Potions, Friend Boosts +10%/f
 ## 🛠️ 4. Studio Configuration & Creator Dashboard Checklist
 
 - [ ] **Monetization IDs**: Add real Gamepass and Developer Product IDs in [MonetizationConfig.luau](file:///Users/amanjolly/roblox_games/SpeedMonster/src/shared/Config/MonetizationConfig.luau#L16-L30).
+- [ ] **Robux Treadmill DevProduct IDs**: Create Developer Products in the Creator Dashboard / Studio Game Settings and paste their IDs into [TreadmillConfig.luau](file:///Users/amanjolly/roblox_games/SpeedMonster/src/shared/Config/TreadmillConfig.luau):
+  - `SilverTreadmillRobux`: Set `DevProductId = YOUR_ID` (99 R$)
+  - `GoldenTreadmillRobux`: Set `DevProductId = YOUR_ID` (249 R$)
+  - `MagentaTreadmillRobux`: Set `DevProductId = YOUR_ID` (499 R$)
 - [ ] **Workspace Tags & Attributes**:
   - `ShoePad` parts with attribute `ShoeId: string`.
   - `TreadmillPad` parts with attribute `Tier: number` (1–4).

@@ -1,14 +1,19 @@
 --!strict
 --[[
     ShoePadHandler.luau
-    Handles physical floor unlock pads in Workspace. When players step on a pad,
-    it validates speed requirements and equips the corresponding shoe.
+    Authoritative server handler discovering and registering all 10 shoe stations
+    under Workspace.TreadMillIsland["FULL SHOE AREA"]["Shoe Areas"].
+    Applies metadata attributes and tags ONLY to the center pad part.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
-local TAG = "ShoePad"
+local ShoeData = require(ReplicatedStorage.Shared.Config.ShoeData)
+
+local TAG = "ShoeAreaPad"
 
 local ShoePadHandler = {}
 ShoePadHandler.__index = ShoePadHandler
@@ -23,17 +28,18 @@ function ShoePadHandler.new(equipmentService: any)
 end
 
 function ShoePadHandler:Init(): ()
-	-- Hook into CollectionService
+	self:_discoverShoeAreas()
+
 	table.insert(
 		self._connections,
-		CollectionService:GetInstanceAddedSignal(TAG):Connect(function(instance)
-			self:_setupPad(instance)
+		Workspace.DescendantAdded:Connect(function(descendant)
+			if descendant.Name == "Shoe Areas" or descendant.Name == "FULL SHOE AREA" or descendant.Name == "TreadMillIsland" then
+				task.defer(function()
+					self:_discoverShoeAreas()
+				end)
+			end
 		end)
 	)
-
-	for _, instance in CollectionService:GetTagged(TAG) do
-		self:_setupPad(instance)
-	end
 end
 
 function ShoePadHandler:Start(): ()
@@ -45,37 +51,90 @@ function ShoePadHandler:Start(): ()
 	)
 end
 
-function ShoePadHandler:_setupPad(pad: Instance): ()
-	if not pad:IsA("BasePart") then
+local function findCenterPad(model: Instance): BasePart?
+	local parts: { BasePart } = {}
+	for _, desc in model:GetDescendants() do
+		if desc:IsA("BasePart") then
+			table.insert(parts, desc)
+		end
+	end
+
+	if #parts == 0 then
+		return nil
+	end
+	if #parts == 1 then
+		return parts[1]
+	end
+
+	-- Check explicit pad name
+	for _, part in parts do
+		local name = string.lower(part.Name)
+		if name == "pad" or name == "button" or name == "center" or name == "top" or name == "plate" then
+			return part
+		end
+	end
+
+	-- Check green dominant initial color
+	for _, part in parts do
+		local g = part.Color.G
+		local r = part.Color.R
+		local b = part.Color.B
+		if g > 0.45 and g > (r + 0.12) and g > (b + 0.12) then
+			return part
+		end
+	end
+
+	-- Topmost part in Y
+	local topPart = parts[1]
+	for i = 2, #parts do
+		if parts[i].Position.Y > topPart.Position.Y then
+			topPart = parts[i]
+		end
+	end
+
+	return topPart
+end
+
+function ShoePadHandler:_discoverShoeAreas(): ()
+	local island = Workspace:FindFirstChild("TreadMillIsland", true) or Workspace:FindFirstChild("TreadmillIsland", true)
+	if not island then
 		return
 	end
 
-	table.insert(
-		self._connections,
-		pad.Touched:Connect(function(hit)
-			local character = hit.Parent
-			if not character then
-				return
-			end
+	local fullShoeArea = island:FindFirstChild("FULL SHOE AREA", true) or island:FindFirstChild("FullShoeArea", true)
+	if not fullShoeArea then
+		return
+	end
 
-			local player = Players:GetPlayerFromCharacter(character)
-			if not player then
-				return
-			end
+	local shoeAreasFolder = fullShoeArea:FindFirstChild("Shoe Areas", true) or fullShoeArea:FindFirstChild("ShoeAreas", true)
+	if not shoeAreasFolder then
+		return
+	end
 
-			local now = os.clock()
-			local lastTouch = self._debounce[player] or 0
-			if (now - lastTouch) < 1.0 then
-				return
-			end
-			self._debounce[player] = now
+	local registeredCount = 0
+	for _, child in shoeAreasFolder:GetChildren() do
+		local shoeDef = ShoeData.getShoeByAreaName(child.Name)
+		if shoeDef then
+			child:SetAttribute("ShoeId", shoeDef.Id)
+			child:SetAttribute("ShoeIndex", shoeDef.Index)
+			child:SetAttribute("DisplayName", shoeDef.DisplayName)
+			child:SetAttribute("RequiredSpeed", shoeDef.RequiredSpeed)
+			child:SetAttribute("Multiplier", shoeDef.Multiplier)
 
-			local shoeId = pad:GetAttribute("ShoeId")
-			if typeof(shoeId) == "string" then
-				self._equipmentService:EquipShoe(player, shoeId)
+			local centerPad = findCenterPad(child)
+			if centerPad then
+				centerPad:SetAttribute("ShoeId", shoeDef.Id)
+				centerPad:SetAttribute("ShoeIndex", shoeDef.Index)
+				centerPad:SetAttribute("RequiredSpeed", shoeDef.RequiredSpeed)
+				CollectionService:AddTag(centerPad, TAG)
+				registeredCount += 1
 			end
-		end)
-	)
+		end
+	end
+
+	if registeredCount > 0 then
+		print(`[ShoePadHandler] Successfully registered {registeredCount} center shoe pads in '{shoeAreasFolder:GetFullName()}'.`)
+	end
 end
 
 function ShoePadHandler:Destroy(): ()

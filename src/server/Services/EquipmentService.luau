@@ -99,7 +99,7 @@ function EquipmentService:Start(): ()
 	end
 end
 
-function EquipmentService:EquipShoe(player: Player, shoeId: string): { success: boolean, message: string }
+function EquipmentService:EquipShoe(player: Player, shoeId: string): { success: boolean, action: string?, isLocked: boolean?, equippedShoe: string?, message: string }
 	local shoeDef = ShoeData.getShoe(shoeId)
 	if not shoeDef then
 		return { success = false, message = "Shoe does not exist." }
@@ -110,24 +110,37 @@ function EquipmentService:EquipShoe(player: Player, shoeId: string): { success: 
 		return { success = false, message = "Profile not loaded." }
 	end
 
-	local isOwned = profile.OwnedShoes[shoeId] == true
-	if not isOwned then
-		if profile.Speed < shoeDef.RequiredSpeed then
-			return {
-				success = false,
-				message = `Requires {shoeDef.RequiredSpeed} Speed to unlock! (You have {profile.Speed})`,
-			}
-		end
+	-- Speed requirement validation
+	if profile.Speed < shoeDef.RequiredSpeed then
+		return {
+			success = false,
+			isLocked = true,
+			message = `Requires {shoeDef.RequiredSpeed} Speed to unlock {shoeDef.DisplayName}! (You have {profile.Speed})`,
+		}
 	end
+
+	local isCurrentlyEquipped = profile.EquippedShoe == shoeId
+	local newEquippedShoe = if isCurrentlyEquipped then "Default" else shoeId
+	local action = if isCurrentlyEquipped then "unequip" else "equip"
 
 	self._playerDataService:Mutate(player, function(p)
 		p.OwnedShoes[shoeId] = true
-		p.EquippedShoe = shoeId
+		p.EquippedShoe = newEquippedShoe
 	end)
 
-	self.ShoeEquipped:Fire(player, shoeId)
-	EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Shoe", Id = shoeId })
-	return { success = true, message = `Equipped {shoeDef.DisplayName}!` }
+	self.ShoeEquipped:Fire(player, newEquippedShoe)
+	EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Shoe", Id = newEquippedShoe })
+
+	local returnMessage = if isCurrentlyEquipped
+		then `Unequipped {shoeDef.DisplayName} (Reverted to Default).`
+		else `Equipped {shoeDef.DisplayName} ({shoeDef.Multiplier}x Speed Multiplier)!`
+
+	return {
+		success = true,
+		action = action,
+		equippedShoe = newEquippedShoe,
+		message = returnMessage,
+	}
 end
 
 function EquipmentService:BuyTrail(player: Player, trailId: string): { success: boolean, message: string }

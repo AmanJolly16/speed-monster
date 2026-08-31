@@ -177,10 +177,29 @@ SpeedMonster/
 * **Concurrent Multi-Player Access**: Multiple players can now simultaneously grind on any treadmill without blocking each other.
 * **Walk-in-Place Mechanics**: Aligns player onto the belt, locks physical translation, and loops a walk/run animation with playback speed scaled to the treadmill tier.
 * **Dismount Detection**: Moving (WASD/thumbstick) or jumping immediately terminates the AFK loop, destroys the animation track, restores natural WalkSpeed, and frees the active state.
-* **Robux Treadmill Monetization**:
-  * Unlocked via one-time Developer Product purchase.
-  * Prompts `MarketplaceService:PromptProductPurchase` if not owned.
-  * Saved permanently in `profile.UnlockedTreadmills[treadmillId]`.
+### H. TreadmillIsland Shoe Selection System (`ShoeData.luau`, `ShoePadHandler.luau` & `ShoePadController.luau`)
+* **Hierarchy**: `Workspace.TreadMillIsland["FULL SHOE AREA"]["Shoe Areas"]` (`Shoe Area 1` to `Shoe Area 10`).
+* **10-Tier Speed Progression**:
+  1. `Shoe_1` (*Starter Sneakers*): $0\text{ Speed} \to 1.5\text{x}$ Multiplier ($+0.5\text{x}$)
+  2. `Shoe_2` (*Runner Spikes*): $250\text{ Speed} \to 2.0\text{x}$ Multiplier ($+1.0\text{x}$)
+  3. `Shoe_3` (*Turbo Striders*): $1,000\text{ Speed} \to 2.8\text{x}$ Multiplier ($+1.8\text{x}$)
+  4. `Shoe_4` (*Plasma Dashers*): $3,500\text{ Speed} \to 3.8\text{x}$ Multiplier ($+2.8\text{x}$)
+  5. `Shoe_5` (*Cyber Jets*): $10,000\text{ Speed} \to 5.0\text{x}$ Multiplier ($+4.0\text{x}$)
+  6. `Shoe_6` (*Inferno Kicks*): $30,000\text{ Speed} \to 6.5\text{x}$ Multiplier ($+5.5\text{x}$)
+  7. `Shoe_7` (*Lightning Boosters*): $100,000\text{ Speed} \to 8.5\text{x}$ Multiplier ($+7.5\text{x}$)
+  8. `Shoe_8` (*Quantum Striders*): $350,000\text{ Speed} \to 11.0\text{x}$ Multiplier ($+10.0\text{x}$)
+  9. `Shoe_9` (*Celestial Walkers*): $1,200,000\text{ Speed} \to 15.0\text{x}$ Multiplier ($+14.0\text{x}$)
+  10. `Shoe_10` (*Godspeed Boots*): $5,000,000\text{ Speed} \to 21.0\text{x}$ Multiplier ($+20.0\text{x}$)
+* **Dynamic 3-Tier Per-Player Pad Colors (Client-Only Rendering)**:
+  * **GOLDEN (`Color3.fromRGB(255, 215, 0)`)**: The shoe currently **EQUIPPED** by the local player.
+  * **LIME GREEN (`Color3.fromRGB(0, 255, 0)`)**: Shoes that are **UNLOCKED & EQUIPPABLE** ($\text{Player Speed} \ge \text{RequiredSpeed}$).
+  * **RED (`Color3.fromRGB(255, 50, 50)`)**: Shoes that are **LOCKED** ($\text{Player Speed} < \text{RequiredSpeed}$).
+  * **Per-Player Visibility**: Because colors are updated locally in `ShoePadController`, each player in the server sees their own progression and equipped shoe highlighted without overriding other players!
+  * **Real-Time Speed Transition**: As soon as a player earns enough speed to unlock the next shoe tier, that pad immediately transitions from Red $\to$ Lime Green.
+* **Unequip on Re-step**: Stepping on the currently equipped (Golden) shoe pad again unequips it back to Default sneakers and turns the pad Lime Green.
+* **Locked Speed Validation**: Stepping on a Red pad triggers a red gradient toast (`🔒 Requires X Speed!`) and does not equip.
+* **Auto-Unequip on Rebirth**: When a player performs a Rebirth (speed resets to 0), `RebirthService` automatically unequips their shoe back to `Default` and fires `EquipmentChanged` so all locked pads turn Red immediately.
+* **Persistent Saving**: `profile.EquippedShoe` is saved in `PlayerDataService` and restored on login.
 
 ---
 

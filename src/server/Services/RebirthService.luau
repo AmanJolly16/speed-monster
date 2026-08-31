@@ -72,6 +72,9 @@ function RebirthService:ExecuteRebirth(player: Player): { success: boolean, mess
 		end
 	end
 
+	local EquipmentRemotes = require(ReplicatedStorage.Shared.Utility.Network.EquipmentRemotes)
+	EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Shoe", Id = "Default" })
+
 	self.PlayerRebirthed:Fire(player, newRebirthCount)
 	RebirthRemotes.RebirthOccurred:FireClient(player, {
 		Rebirths = newRebirthCount,
