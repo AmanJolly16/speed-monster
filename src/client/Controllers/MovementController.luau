@@ -94,12 +94,21 @@ function MovementController:_onHeartbeat(): ()
 	end
 
 	local currentPos = self._rootPart.Position
-	local lastPos = self._lastPosition or currentPos
-	local distance = (currentPos - lastPos).Magnitude
-	local now = os.clock()
+	if not self._lastPosition then
+		self._lastPosition = currentPos
+		self._lastTickTime = os.clock()
+		return
+	end
 
-	-- Step Heartbeat Dispatch
-	if distance > 0.25 and (now - self._lastTickTime) >= GameConfig.TICK_INTERVAL_MIN then
+	local isMoving = self._humanoid.MoveDirection.Magnitude > 0.05
+	local distance = (currentPos - self._lastPosition).Magnitude
+	local now = os.clock()
+	local timeSinceTick = now - self._lastTickTime
+
+	-- Step threshold scaled dynamically to WalkSpeed (calibrated for slow WalkSpeed 6 up to high sprint)
+	local minDistanceForStep = math.clamp(self._humanoid.WalkSpeed * 0.08, 0.30, 2.5)
+
+	if isMoving and (distance >= minDistanceForStep or (distance >= 0.20 and timeSinceTick >= 0.20)) and timeSinceTick >= GameConfig.TICK_INTERVAL_MIN then
 		self._lastTickTime = now
 		self._lastPosition = currentPos
 
@@ -107,7 +116,7 @@ function MovementController:_onHeartbeat(): ()
 			Position = currentPos,
 			ClientTimestamp = now,
 		})
-	elseif (now - self._lastTickTime) >= 0.5 then
+	elseif not isMoving and timeSinceTick >= 1.0 then
 		self._lastPosition = currentPos
 	end
 end

@@ -17,6 +17,7 @@ local WorldRemotes = {
 	TreadmillStep = Remotes.getOrCreate("RemoteEvent", "TreadmillStep") :: RemoteEvent,
 	TreadmillOccupancyChanged = Remotes.getOrCreate("RemoteEvent", "TreadmillOccupancyChanged") :: RemoteEvent,
 	HoopPassed = Remotes.getOrCreate("RemoteEvent", "HoopPassed") :: RemoteEvent,
+	RampLaunched = Remotes.getOrCreate("RemoteEvent", "RampLaunched") :: RemoteEvent,
 	CollectibleSpawned = Remotes.getOrCreate("RemoteEvent", "CollectibleSpawned") :: RemoteEvent,
 	CollectibleCollected = Remotes.getOrCreate("RemoteEvent", "CollectibleCollected") :: RemoteEvent,
 }

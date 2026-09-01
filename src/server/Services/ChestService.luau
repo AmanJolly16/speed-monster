@@ -22,10 +22,11 @@ local HOOP_TAG = "AerialHoop"
 local ChestService = {}
 ChestService.__index = ChestService
 
-function ChestService.new(playerDataService: any, equipmentService: any?)
+function ChestService.new(playerDataService: any, equipmentService: any?, monetizationService: any?)
 	local self = setmetatable({}, ChestService)
 	self._playerDataService = playerDataService
 	self._equipmentService = equipmentService
+	self._monetizationService = monetizationService
 	self._checkpoints = {} :: { [Player]: { [string]: number } } -- [Player][ObbyId] = highestCheckpoint
 	self._hoopCooldowns = {} :: { [Player]: { [Instance]: number } }
 	self._connections = {} :: { RBXScriptConnection }
@@ -45,8 +46,8 @@ function ChestService:Init(): ()
 	end
 
 	WorldRemotes.HoopPassed.OnServerEvent:Connect(function(player: Player, hoopInstance: unknown)
-		if typeof(hoopInstance) == "Instance" and (hoopInstance :: Instance):IsA("BasePart") then
-			self:_handleHoopPassed(player, hoopInstance :: BasePart)
+		if typeof(hoopInstance) == "Instance" then
+			self:_handleHoopPassed(player, hoopInstance :: Instance)
 		end
 	end)
 
@@ -104,14 +105,26 @@ function ChestService:ClaimChest(player: Player, obbyId: string): { success: boo
 	}
 end
 
-function ChestService:_handleHoopPassed(player: Player, hoop: BasePart): ()
+function ChestService:_handleHoopPassed(player: Player, hoop: Instance): ()
 	local character = player.Character
 	if not character or not character:FindFirstChild("HumanoidRootPart") then
 		return
 	end
 
 	local rootPart = character.HumanoidRootPart :: BasePart
-	if (rootPart.Position - hoop.Position).Magnitude > 30 then
+	local hoopPos: Vector3
+	if hoop:IsA("BasePart") then
+		hoopPos = hoop.Position
+	elseif hoop:IsA("Model") then
+		hoopPos = hoop.PrimaryPart and hoop.PrimaryPart.Position or hoop:GetPivot().Position
+	else
+		return
+	end
+
+	local dist = (rootPart.Position - hoopPos).Magnitude
+	-- Generous distance threshold (120 studs) to account for high-velocity ramp launches + network latency
+	if dist > 120 then
+		print(`[ChestService] Hoop claim rejected: distance too far ({string.format("%.1f", dist)} > 120 studs) for {player.Name}`)
 		return
 	end
 
@@ -134,11 +147,13 @@ function ChestService:_handleHoopPassed(player: Player, hoop: BasePart): ()
 	end
 
 	local baseReward, _ = WorldConfig.getHoopBaseRewardAndTheme(hoop.Parent or hoop, hoop)
-	local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player) or { ShoeMultiplier = 1.0, TrailMultiplier = 0.0 }
+	local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player) or { ShoeMultiplier = 1.0, TrailMultiplier = 1.0 }
+	local speedPassMult = self._monetizationService and self._monetizationService:GetSpeedMultiplier(player) or 1.0
 	local speedGain = MultiplierUtil.calculateSpeedGain(baseReward, {
 		Rebirths = profile.Rebirths,
 		ShoeMultiplier = equipMults.ShoeMultiplier,
 		TrailMultiplier = equipMults.TrailMultiplier,
+		GamepassMultiplier = speedPassMult,
 	})
 	local gemReward = WorldConfig.HOOP_BASE_GEM_REWARD
 

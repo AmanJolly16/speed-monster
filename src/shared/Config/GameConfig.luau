@@ -10,9 +10,9 @@ export type PlayerProfile = Types.PlayerProfile
 
 local GameConfig = {
 	-- Speed & Movement Formula Constants
-	BASE_WALKSPEED = 16,
-	MAX_WALKSPEED = 350,
-	SPEED_SCALING_FACTOR = 0.75, -- Calibrated for smooth, controllable progression
+	BASE_WALKSPEED = 6, -- Extra slow initial starting speed (slow deliberate walk at 0 speed)
+	MAX_WALKSPEED = 1000, -- Maximum physical walkspeed cap
+	SPEED_SCALING_FACTOR = 0.45, -- Scaling factor for early-game progression
 	BASE_SPEED_PER_STEP = 1,
 
 	-- Jump Scaling Constants (gradual progression with high max cap)
@@ -27,7 +27,7 @@ local GameConfig = {
 	MAX_FOV = 105,
 	FOV_TWEEN_TIME = 0.35,
 
-	-- Leveling Formula Constants (1.15x requirement per level)
+	-- Leveling Formula Constants (1.15x requirement per level, rebirth every 25 levels)
 	BASE_LEVEL_XP = 100,
 	LEVEL_MULTIPLIER = 1.15,
 	BASE_LEVEL_CAP = 25,

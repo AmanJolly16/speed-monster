@@ -107,25 +107,28 @@ function TrailsViewBinder:Start(): ()
 	end
 end
 
-function TrailsViewBinder:_findTrailForContainer(container: Instance, index: number): TrailData.TrailDefinition?
+--[[
+    Robustly resolves which TrailDefinition belongs to a given container.
+]]
+function TrailsViewBinder:_findTrailForContainer(container: Instance, fallbackIndex: number): TrailData.TrailDefinition?
 	-- 1. Check attribute "TrailId"
 	local attrId = container:GetAttribute("TrailId")
-	if typeof(attrId) == "string" then
+	if typeof(attrId) == "string" and attrId ~= "None" then
 		local def = TrailData.getTrail(attrId)
-		if def then
+		if def and def.Id ~= "None" then
 			return def
 		end
 	end
 
-	-- 2. Check container Name
+	-- 2. Check container Name exact match
 	local byName = TrailData.getTrail(container.Name)
-	if byName then
+	if byName and byName.Id ~= "None" then
 		return byName
 	end
 
-	-- 3. Check TrailName label inside
+	-- 3. Check TrailName label inside for keywords (green, blue, red, black, purple, rainbow)
 	local trailNameLabel = container:FindFirstChild("TrailName", true)
-	if trailNameLabel and trailNameLabel:IsA("TextLabel") then
+	if trailNameLabel and trailNameLabel:IsA("TextLabel") and trailNameLabel.Text ~= "" and trailNameLabel.Text ~= "None" then
 		local text = string.lower(string.gsub(trailNameLabel.Text, "%s+", ""))
 		for id, def in pairs(TrailData.Catalog) do
 			if id ~= "None" then
@@ -138,7 +141,10 @@ function TrailsViewBinder:_findTrailForContainer(container: Instance, index: num
 		end
 	end
 
-	-- 4. Fallback: Map by index in OrderedList (skipping "None")
+	-- 4. Check numeric suffix in container name (e.g. "TrailContainer1" -> 1, "TrailContainer2" -> 2)
+	local numStr = string.match(container.Name, "%d+")
+	local targetIndex = (numStr and tonumber(numStr)) or fallbackIndex
+
 	local nonDefaultList = {}
 	for _, def in ipairs(TrailData.OrderedList) do
 		if def.Id ~= "None" then
@@ -146,7 +152,7 @@ function TrailsViewBinder:_findTrailForContainer(container: Instance, index: num
 		end
 	end
 
-	return nonDefaultList[index]
+	return nonDefaultList[targetIndex] or nonDefaultList[fallbackIndex]
 end
 
 function TrailsViewBinder:_attemptBind(): ()
@@ -201,17 +207,25 @@ function TrailsViewBinder:_attemptBind(): ()
 			table.clear(self._cardConns)
 			table.clear(self._cards)
 
-			-- 3. Discover and bind all TrailContainers
+			-- 3. Discover and bind all TrailContainers in deterministic order
 			local scrollingFrame = frame:FindFirstChild("ScrollingFrame", true)
 			if scrollingFrame then
-				local containerIndex = 0
+				local containerList: { GuiObject } = {}
 				for _, child in scrollingFrame:GetChildren() do
 					if child:IsA("GuiObject") and string.find(child.Name, "TrailContainer") then
-						containerIndex += 1
-						local trailDef = self:_findTrailForContainer(child, containerIndex)
-						if trailDef then
-							self:_bindCard(child, trailDef)
-						end
+						table.insert(containerList, child)
+					end
+				end
+
+				-- Sort deterministically by name
+				table.sort(containerList, function(a, b)
+					return a.Name < b.Name
+				end)
+
+				for i, container in ipairs(containerList) do
+					local trailDef = self:_findTrailForContainer(container, i)
+					if trailDef then
+						self:_bindCard(container, trailDef)
 					end
 				end
 			end
@@ -321,13 +335,6 @@ local function setButtonColor(btn: GuiButton, color: Color3, stroke: UIStroke?, 
 	end
 	if stroke then
 		stroke.Color = strokeColor
-	end
-	for _, child in btn:GetChildren() do
-		if child:IsA("ImageLabel") and child.Name ~= "Icon" and child.Name ~= "GemIcon" then
-			child.ImageColor3 = color
-		elseif child:IsA("Frame") then
-			child.BackgroundColor3 = color
-		end
 	end
 end
 

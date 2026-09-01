@@ -76,6 +76,7 @@ function RaceService.new(playerDataService: any)
 	self._activeBarrierParts = {} :: { BasePart }
 
 	self.RaceCompleted = Signal.new() :: Signal.Signal<{ PodiumResult }>
+	self.PlayerParticipatedInRace = Signal.new() :: Signal.Signal<Player>
 
 	return self
 end
@@ -249,6 +250,7 @@ function RaceService:_runRaceCycle(): ()
 	self:_setBarrierActive(false)
 	for _, player in ipairs(activeRacers) do
 		self:_restorePlayerSpeed(player)
+		self.PlayerParticipatedInRace:Fire(player)
 	end
 
 	self:_broadcastState("ActiveRace", RaceConfig.RACE_MAX_DURATION_SECONDS, mapInfo.Name, mapInfo.Id)

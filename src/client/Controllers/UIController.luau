@@ -19,6 +19,7 @@ local UIFolder = ClientFolder:WaitForChild("UI")
 local HUDViewBinderModule = require(UIFolder:WaitForChild("HUDViewBinder") :: ModuleScript)
 local RebirthViewBinderModule = require(UIFolder:WaitForChild("RebirthViewBinder") :: ModuleScript)
 local TrailsViewBinderModule = require(UIFolder:WaitForChild("TrailsViewBinder") :: ModuleScript)
+local QuestsViewBinderModule = require(UIFolder:WaitForChild("QuestsViewBinder") :: ModuleScript)
 local StepFeedbackViewBinderModule = require(UIFolder:WaitForChild("StepFeedbackViewBinder") :: ModuleScript)
 local RaceUIViewBinderModule = require(UIFolder:WaitForChild("RaceUIViewBinder") :: ModuleScript)
 local RacePodiumViewBinderModule = require(UIFolder:WaitForChild("RacePodiumViewBinder") :: ModuleScript)
@@ -26,16 +27,24 @@ local RacePodiumViewBinderModule = require(UIFolder:WaitForChild("RacePodiumView
 local UIController = {}
 UIController.__index = UIController
 
-function UIController.new(dataController: any, rebirthController: any, equipmentController: any, raceController: any)
+function UIController.new(
+	dataController: any,
+	rebirthController: any,
+	equipmentController: any,
+	raceController: any,
+	questController: any
+)
 	local self = setmetatable({}, UIController)
 	self._dataController = dataController
 	self._rebirthController = rebirthController
 	self._equipmentController = equipmentController
 	self._raceController = raceController
+	self._questController = questController
 
 	self._hudBinder = HUDViewBinderModule.new(dataController)
 	self._rebirthBinder = RebirthViewBinderModule.new(dataController, rebirthController)
 	self._trailsBinder = TrailsViewBinderModule.new(dataController, equipmentController)
+	self._questsBinder = QuestsViewBinderModule.new(dataController, questController)
 	self._stepFeedbackBinder = StepFeedbackViewBinderModule.new(dataController)
 	self._raceUiBinder = RaceUIViewBinderModule.new(raceController)
 	self._racePodiumBinder = RacePodiumViewBinderModule.new(raceController)
@@ -49,6 +58,7 @@ function UIController:Init(): ()
 	self._hudBinder:Init()
 	self._rebirthBinder:Init()
 	self._trailsBinder:Init()
+	self._questsBinder:Init()
 	self._stepFeedbackBinder:Init()
 	self._raceUiBinder:Init()
 	self._racePodiumBinder:Init()
@@ -61,10 +71,11 @@ function UIController:Start(): ()
 	self._hudBinder:Start()
 	self._rebirthBinder:Start()
 	self._trailsBinder:Start()
+	self._questsBinder:Start()
 	self._stepFeedbackBinder:Start()
 	self._raceUiBinder:Start()
 	self._racePodiumBinder:Start()
-	print("[UIController] Initialized HUD, Rebirth, Trails, Step Feedback, and Race view binders.")
+	print("[UIController] Initialized HUD, Rebirth, Trails, Quests, Step Feedback, and Race view binders.")
 end
 
 function UIController:_setupGlobalButtonClickSounds(): ()

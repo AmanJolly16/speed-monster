@@ -1,43 +1,30 @@
 --!strict
 --[[
     ShoeData.luau
-    Centralized configuration for all 10 shoe stations on TreadMillIsland (FULL SHOE AREA -> Shoe Areas).
-    Multipliers and speed requirements:
-    1. 1x - Free (0 Speed)
-    2. 2x - 100 Speed
-    3. 2.5x - Robux
-    4. 3x - 500 Speed
-    5. 4x - 2,000 Speed (2k)
-    6. 6x - 10,000 Speed (10k)
-    7. 8x - 25,000 Speed (25k)
-    8. 10x - 50,000 Speed (50k)
-    9. 15x - 250,000 Speed (250k)
-    10. 20x - 1,000,000 Speed (1m)
-    Shoes auto-equip as soon as a higher-tier shoe becomes available.
-    Upon Rebirth (when Speed resets to 0), equipped shoes automatically revert to Default.
+    Centralized configuration for all 20 Shoe Progression Tiers.
+    Defines RequiredSpeed thresholds, Multipliers, Robux flags, and pad colors.
 ]]
 
 export type ShoeDefinition = {
 	Id: string,
-	Index: number, -- 1 to 10 matching "Shoe Area 1" through "Shoe Area 10"
+	Index: number,
 	DisplayName: string,
-	RequiredSpeed: number, -- Minimum Speed stat needed to equip
-	Multiplier: number, -- Speed multiplier applied in MultiplierUtil (e.g. 2.0 = 2x speed per step)
-	IsRobux: boolean?,
-	RobuxPrice: number?,
-	DevProductId: number?,
+	RequiredSpeed: number,
+	Multiplier: number,
+	IsRobux: boolean,
+	RobuxProductId: number?,
 	Description: string,
 }
 
 local ShoeCatalog: { [string]: ShoeDefinition } = {
 	["Default"] = {
 		Id = "Default",
-		Index = 0,
-		DisplayName = "Default Shoes",
+		Index = 1,
+		DisplayName = "Starter Sneakers",
 		RequiredSpeed = 0,
-		Multiplier = 1.0,
+		Multiplier = 1.0, -- 1x (Free Starter)
 		IsRobux = false,
-		Description = "Standard everyday shoes.",
+		Description = "Standard beginner sneakers granting a 1.0x base multiplier.",
 	},
 	["Shoe_1"] = {
 		Id = "Shoe_1",
@@ -46,7 +33,7 @@ local ShoeCatalog: { [string]: ShoeDefinition } = {
 		RequiredSpeed = 0,
 		Multiplier = 1.0, -- 1x (Free)
 		IsRobux = false,
-		Description = "Free starter shoes with base 1.0x speed.",
+		Description = "Standard beginner sneakers granting a 1.0x base multiplier.",
 	},
 	["Shoe_2"] = {
 		Id = "Shoe_2",
@@ -55,85 +42,174 @@ local ShoeCatalog: { [string]: ShoeDefinition } = {
 		RequiredSpeed = 100,
 		Multiplier = 2.0, -- 2x (100 Speed)
 		IsRobux = false,
-		Description = "Aerodynamic track spikes granting 2.0x speed multiplier.",
+		Description = "Lightweight track spikes granting 2.0x speed multiplier.",
 	},
 	["Shoe_3"] = {
 		Id = "Shoe_3",
 		Index = 3,
 		DisplayName = "VIP Turbo Striders",
 		RequiredSpeed = 0,
-		Multiplier = 2.5, -- 2.5x (Robux)
+		Multiplier = 4.0, -- 4x (Robux Exclusive)
 		IsRobux = true,
-		RobuxPrice = 99,
-		DevProductId = 0,
-		Description = "Exclusive VIP running shoes delivering 2.5x speed multiplier.",
+		RobuxProductId = 0, -- Set your DevProduct / GamePass ID
+		Description = "Premium turbo runners granting 4.0x speed multiplier permanently.",
 	},
 	["Shoe_4"] = {
 		Id = "Shoe_4",
 		Index = 4,
 		DisplayName = "Plasma Dashers",
 		RequiredSpeed = 500,
-		Multiplier = 3.0, -- 3x (500 Speed)
+		Multiplier = 5.0, -- 5x (500 Speed)
 		IsRobux = false,
-		Description = "Plasma-infused sneakers granting 3.0x speed multiplier.",
+		Description = "High-energy plasma runners granting 5.0x speed multiplier.",
 	},
 	["Shoe_5"] = {
 		Id = "Shoe_5",
 		Index = 5,
 		DisplayName = "Cyber Jets",
 		RequiredSpeed = 2000,
-		Multiplier = 4.0, -- 4x (2k Speed)
+		Multiplier = 10.0, -- 10x (2k Speed)
 		IsRobux = false,
-		Description = "Rocket-assisted futuristic boots delivering 4.0x speed multiplier.",
+		Description = "Jet-assisted cybernetic sneakers granting 10.0x speed multiplier.",
 	},
 	["Shoe_6"] = {
 		Id = "Shoe_6",
 		Index = 6,
 		DisplayName = "Inferno Kicks",
 		RequiredSpeed = 10000,
-		Multiplier = 6.0, -- 6x (10k Speed)
+		Multiplier = 25.0, -- 25x (10k Speed)
 		IsRobux = false,
-		Description = "Blazing flame runners granting 6.0x speed multiplier.",
+		Description = "Flaming inferno speed boots granting 25.0x speed multiplier.",
 	},
 	["Shoe_7"] = {
 		Id = "Shoe_7",
 		Index = 7,
 		DisplayName = "Lightning Boosters",
 		RequiredSpeed = 25000,
-		Multiplier = 8.0, -- 8x (25k Speed)
+		Multiplier = 50.0, -- 50x (25k Speed)
 		IsRobux = false,
-		Description = "Electrified storm shoes granting 8.0x speed multiplier.",
+		Description = "Electrified storm shoes granting 50.0x speed multiplier.",
 	},
 	["Shoe_8"] = {
 		Id = "Shoe_8",
 		Index = 8,
 		DisplayName = "Quantum Striders",
 		RequiredSpeed = 50000,
-		Multiplier = 10.0, -- 10x (50k Speed)
+		Multiplier = 100.0, -- 100x (50k Speed)
 		IsRobux = false,
-		Description = "Subatomic warp boots granting 10.0x speed multiplier.",
+		Description = "Subatomic warp boots granting 100.0x speed multiplier.",
 	},
 	["Shoe_9"] = {
 		Id = "Shoe_9",
 		Index = 9,
 		DisplayName = "Celestial Walkers",
 		RequiredSpeed = 250000,
-		Multiplier = 15.0, -- 15x (250k Speed)
+		Multiplier = 250.0, -- 250x (250k Speed)
 		IsRobux = false,
-		Description = "Cosmic anti-gravity boots delivering 15.0x speed multiplier.",
+		Description = "Cosmic anti-gravity boots delivering 250.0x speed multiplier.",
 	},
 	["Shoe_10"] = {
 		Id = "Shoe_10",
 		Index = 10,
 		DisplayName = "Godspeed Boots",
-		RequiredSpeed = 1000000,
-		Multiplier = 20.0, -- 20x (1m Speed)
+		RequiredSpeed = 1000000, -- 1M Speed
+		Multiplier = 500.0, -- 500x
 		IsRobux = false,
-		Description = "Divine velocity boots granting a massive 20.0x speed multiplier!",
+		Description = "Divine velocity boots granting a massive 500.0x speed multiplier!",
+	},
+	["Shoe_11"] = {
+		Id = "Shoe_11",
+		Index = 11,
+		DisplayName = "Sonic Striders",
+		RequiredSpeed = 10000000, -- 10M Speed
+		Multiplier = 800.0, -- 800x
+		IsRobux = false,
+		Description = "Supersonic sound-barrier boots granting an 800.0x speed multiplier!",
+	},
+	["Shoe_12"] = {
+		Id = "Shoe_12",
+		Index = 12,
+		DisplayName = "Hyper Voiders",
+		RequiredSpeed = 100000000, -- 100M Speed
+		Multiplier = 1500.0, -- 1,500x
+		IsRobux = false,
+		Description = "Dimensional void walkers granting a 1,500.0x speed multiplier!",
+	},
+	["Shoe_13"] = {
+		Id = "Shoe_13",
+		Index = 13,
+		DisplayName = "Galaxy Runners",
+		RequiredSpeed = 1000000000, -- 1B Speed
+		Multiplier = 3000.0, -- 3,000x
+		IsRobux = false,
+		Description = "Galactic velocity boots delivering a 3,000.0x speed multiplier!",
+	},
+	["Shoe_14"] = {
+		Id = "Shoe_14",
+		Index = 14,
+		DisplayName = "Solar Jets",
+		RequiredSpeed = 10000000000, -- 10B Speed
+		Multiplier = 7500.0, -- 7,500x
+		IsRobux = false,
+		Description = "Blazing solar propulsion boots granting a 7,500.0x speed multiplier!",
+	},
+	["Shoe_15"] = {
+		Id = "Shoe_15",
+		Index = 15,
+		DisplayName = "Supernova Boosters",
+		RequiredSpeed = 100000000000, -- 100B Speed
+		Multiplier = 20000.0, -- 20,000x
+		IsRobux = false,
+		Description = "Cosmic cataclysmic boots delivering a 20,000.0x speed multiplier!",
+	},
+	["Shoe_16"] = {
+		Id = "Shoe_16",
+		Index = 16,
+		DisplayName = "Chronos Walkers",
+		RequiredSpeed = 1000000000000, -- 1T Speed
+		Multiplier = 70000.0, -- 70,000x
+		IsRobux = false,
+		Description = "Time-bending relativistic boots granting a 70,000.0x speed multiplier!",
+	},
+	["Shoe_17"] = {
+		Id = "Shoe_17",
+		Index = 17,
+		DisplayName = "Infinity Kicks",
+		RequiredSpeed = 10000000000000, -- 10T Speed
+		Multiplier = 250000.0, -- 250,000x
+		IsRobux = false,
+		Description = "Infinite boundless velocity shoes delivering a 250,000.0x speed multiplier!",
+	},
+	["Shoe_18"] = {
+		Id = "Shoe_18",
+		Index = 18,
+		DisplayName = "Overlord Striders",
+		RequiredSpeed = 100000000000000, -- 100T Speed
+		Multiplier = 1000000.0, -- 1,000,000x
+		IsRobux = false,
+		Description = "Dominion supreme shoes granting an astronomical 1,000,000.0x speed multiplier!",
+	},
+	["Shoe_19"] = {
+		Id = "Shoe_19",
+		Index = 19,
+		DisplayName = "Omni Dashers",
+		RequiredSpeed = 1000000000000000, -- 1Q Speed
+		Multiplier = 4500000.0, -- 4,500,000x
+		IsRobux = false,
+		Description = "Omnipresent lightspeed dashers granting a 4,500,000.0x speed multiplier!",
+	},
+	["Shoe_20"] = {
+		Id = "Shoe_20",
+		Index = 20,
+		DisplayName = "Titanium God Boots",
+		RequiredSpeed = 10000000000000000, -- 10Q Speed
+		Multiplier = 20000000.0, -- 20,000,000x
+		IsRobux = false,
+		Description = "Supreme cosmic deity boots delivering an unprecedented 20,000,000.0x speed multiplier!",
 	},
 }
 
--- Ordered 1 to 10 for convenient iteration
+-- Ordered 1 to 20 for iteration and automatic eligibility upgrades
 local OrderedShoes: { ShoeDefinition } = {
 	ShoeCatalog["Shoe_1"],
 	ShoeCatalog["Shoe_2"],
@@ -145,6 +221,16 @@ local OrderedShoes: { ShoeDefinition } = {
 	ShoeCatalog["Shoe_8"],
 	ShoeCatalog["Shoe_9"],
 	ShoeCatalog["Shoe_10"],
+	ShoeCatalog["Shoe_11"],
+	ShoeCatalog["Shoe_12"],
+	ShoeCatalog["Shoe_13"],
+	ShoeCatalog["Shoe_14"],
+	ShoeCatalog["Shoe_15"],
+	ShoeCatalog["Shoe_16"],
+	ShoeCatalog["Shoe_17"],
+	ShoeCatalog["Shoe_18"],
+	ShoeCatalog["Shoe_19"],
+	ShoeCatalog["Shoe_20"],
 }
 
 local ShoeData = {

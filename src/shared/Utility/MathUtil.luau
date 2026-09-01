@@ -29,7 +29,20 @@ function MathUtil.calculateWalkSpeed(speedStat: number, dampingPercent: number?)
 	local damping = dampingPercent or 100
 	damping = MathUtil.clamp(damping, 1, 100) / 100
 
-	local uncappedSpeed = GameConfig.BASE_WALKSPEED + (math.sqrt(math.max(0, speedStat)) * GameConfig.SPEED_SCALING_FACTOR)
+	local s = math.max(0, speedStat)
+	local uncappedSpeed: number
+
+	-- Multi-tier progression:
+	-- 1. Early game (0 - 50,000 Speed): Starts very slow at BASE_WALKSPEED (6) and accelerates smoothly via sqrt
+	-- 2. Late game (50,000 - 1B+ Speed): Logarithmic scaling giving distinct +130 WalkSpeed jumps between 1M, 10M, 100M, and 1B
+	if s <= 50000 then
+		uncappedSpeed = GameConfig.BASE_WALKSPEED + (math.sqrt(s) * GameConfig.SPEED_SCALING_FACTOR)
+	else
+		local baseAt50k = GameConfig.BASE_WALKSPEED + (math.sqrt(50000) * GameConfig.SPEED_SCALING_FACTOR)
+		local logTier = math.log10(s / 50000)
+		uncappedSpeed = baseAt50k + (logTier * 130)
+	end
+
 	local effectiveSpeed = MathUtil.clamp(uncappedSpeed, GameConfig.BASE_WALKSPEED, GameConfig.MAX_WALKSPEED)
 
 	-- Apply damping to speed above base walkspeed

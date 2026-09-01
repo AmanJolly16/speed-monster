@@ -2,7 +2,8 @@
 --[[
     QuestService.luau
     Authoritative server service managing Daily (24h) and Weekly (7-day) quests,
-    event listeners for automated progress tracking, and reward claims.
+    automated progress tracking across Hoops, Speed, Ramps, Races, and Playtime,
+    automated self-healing reconciliation and timestamp-based rollovers, and atomic reward claims.
 ]]
 
 local Players = game:GetService("Players")
@@ -11,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local QuestData = require(ReplicatedStorage.Shared.Config.QuestData)
 local Types = require(ReplicatedStorage.Shared.Types.PlayerTypes)
 local RetentionRemotes = require(ReplicatedStorage.Shared.Utility.Network.RetentionRemotes)
+local WorldRemotes = require(ReplicatedStorage.Shared.Utility.Network.WorldRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
 
 type QuestItem = Types.QuestItem
@@ -35,6 +37,7 @@ function QuestService.new(
 	self._rebirthService = rebirthService
 	self._chestService = chestService
 	self._connections = {} :: { RBXScriptConnection }
+	self._rampDebounces = {} :: { [Player]: number }
 
 	self.QuestCompleted = Signal.new() :: Signal.Signal<Player, string>
 
@@ -42,6 +45,7 @@ function QuestService.new(
 end
 
 function QuestService:Init(): ()
+	-- 1. Network Handlers
 	RetentionRemotes.ClaimQuest.OnServerInvoke = function(player: Player, questId: unknown)
 		if typeof(questId) ~= "string" then
 			return { success = false, message = "Invalid quest ID." }
@@ -49,39 +53,79 @@ function QuestService:Init(): ()
 		return self:ClaimQuest(player, questId :: string)
 	end
 
+	-- 2. Player Profile Loaded Listener
 	self._playerDataService.ProfileLoaded:Connect(function(player: Player, profile: PlayerProfile)
 		self:_checkAndRefreshQuests(player, profile)
 	end)
 
-	-- Event listeners for quest progress
-	self._speedService.SpeedGained:Connect(function(player: Player, amount: number)
-		self:_incrementProgress(player, "Steps", amount)
-	end)
+	-- 3. Speed Gained (Walking, Orbs, Treadmills, Hoops)
+	if self._playerDataService.SpeedGained then
+		self._playerDataService.SpeedGained:Connect(function(player: Player, amount: number)
+			self:_incrementProgress(player, "Speed", amount)
+		end)
+	elseif self._speedService.SpeedGained then
+		self._speedService.SpeedGained:Connect(function(player: Player, amount: number)
+			self:_incrementProgress(player, "Speed", amount)
+		end)
+	end
 
-	self._collectibleService.CollectibleClaimed:Connect(function(player: Player)
-		self:_incrementProgress(player, "Collectibles", 1)
-	end)
-
-	self._rebirthService.PlayerRebirthed:Connect(function(player: Player)
-		self:_incrementProgress(player, "Rebirths", 1)
-	end)
-
+	-- 4. Aerial Hoops Passed
 	self._chestService.HoopPassed:Connect(function(player: Player)
 		self:_incrementProgress(player, "Hoops", 1)
 	end)
 
-	self._raceService.RaceCompleted:Connect(function(results: { { PlayerName: string } })
-		for _, r in results do
-			local p = Players:FindFirstChild(r.PlayerName)
-			if p and p:IsA("Player") then
-				self:_incrementProgress(p, "Races", 1)
-			end
+	-- 5. Speed Ramps Launched
+	WorldRemotes.RampLaunched.OnServerEvent:Connect(function(player: Player)
+		local now = os.clock()
+		local lastLaunch = self._rampDebounces[player] or 0
+		if (now - lastLaunch) >= 0.4 then
+			self._rampDebounces[player] = now
+			self:_incrementProgress(player, "Ramps", 1)
 		end
 	end)
+
+	-- 6. Race Participation
+	if self._raceService.PlayerParticipatedInRace then
+		self._raceService.PlayerParticipatedInRace:Connect(function(player: Player)
+			self:_incrementProgress(player, "Races", 1)
+		end)
+	end
+
+	-- Cleanup on disconnect
+	table.insert(
+		self._connections,
+		Players.PlayerRemoving:Connect(function(player)
+			self._rampDebounces[player] = nil
+		end)
+	)
 end
 
 function QuestService:Start(): ()
-	-- Lifecycle setup
+	-- Reconcile quests for any players already loaded
+	for _, player in ipairs(Players:GetPlayers()) do
+		local profile = self._playerDataService:Get(player)
+		if profile then
+			self:_checkAndRefreshQuests(player, profile)
+		end
+	end
+
+	-- 7. Playtime tracking loop & Rollover check (every 60 seconds)
+	task.spawn(function()
+		while true do
+			task.wait(60)
+			for _, player in ipairs(Players:GetPlayers()) do
+				local profile = self._playerDataService:Get(player)
+				if profile then
+					-- Check daily/weekly expiration
+					self:_checkAndRefreshQuests(player, profile)
+					-- Increment 1 minute of playtime
+					self:_incrementProgress(player, "Playtime", 1)
+				end
+			end
+		end
+	end)
+
+	print("[QuestService] Initialized automated Daily and Weekly Quests tracker with live event listeners.")
 end
 
 function QuestService:ClaimQuest(player: Player, questId: string): { success: boolean, message: string, gemReward: number? }
@@ -98,7 +142,7 @@ function QuestService:ClaimQuest(player: Player, questId: string): { success: bo
 	local targetList = (questDef.Category == "Daily") and profile.Quests.Daily.List or profile.Quests.Weekly.List
 	local questItem: QuestItem? = nil
 
-	for _, item in targetList do
+	for _, item in ipairs(targetList) do
 		if item.Id == questId then
 			questItem = item
 			break
@@ -118,12 +162,20 @@ function QuestService:ClaimQuest(player: Player, questId: string): { success: bo
 	end
 
 	self._playerDataService:Mutate(player, function(p)
-		questItem.Claimed = true
+		local list = (questDef.Category == "Daily") and p.Quests.Daily.List or p.Quests.Weekly.List
+		for _, itm in ipairs(list) do
+			if itm.Id == questId then
+				itm.Claimed = true
+				break
+			end
+		end
 		p.Gems += questDef.RewardGems
 	end)
 
 	self.QuestCompleted:Fire(player, questId)
 	RetentionRemotes.QuestsUpdated:FireClient(player)
+
+	print(`[QuestService] Player '{player.Name}' claimed quest '{questDef.Title}'! (+{questDef.RewardGems} Gems)`)
 
 	return {
 		success = true,
@@ -134,27 +186,37 @@ end
 
 function QuestService:_incrementProgress(player: Player, eventType: string, amount: number): ()
 	local profile = self._playerDataService:Get(player)
-	if not profile then
+	if not profile or not profile.Quests then
 		return
 	end
+
+	-- Self-heal and refresh if list is outdated
+	self:_checkAndRefreshQuests(player, profile)
 
 	local updated = false
 
 	local function processCategory(list: { QuestItem })
-		for _, item in list do
+		for _, item in ipairs(list) do
 			if not item.Claimed and item.Progress < item.Target then
 				local def = QuestData.getQuest(item.Id)
 				if def and def.EventType == eventType then
+					local oldProgress = item.Progress
 					item.Progress = math.min(item.Target, item.Progress + amount)
-					updated = true
+					if item.Progress ~= oldProgress then
+						updated = true
+					end
 				end
 			end
 		end
 	end
 
 	self._playerDataService:Mutate(player, function(p)
-		processCategory(p.Quests.Daily.List)
-		processCategory(p.Quests.Weekly.List)
+		if p.Quests and p.Quests.Daily and p.Quests.Daily.List then
+			processCategory(p.Quests.Daily.List)
+		end
+		if p.Quests and p.Quests.Weekly and p.Quests.Weekly.List then
+			processCategory(p.Quests.Weekly.List)
+		end
 	end)
 
 	if updated then
@@ -162,42 +224,104 @@ function QuestService:_incrementProgress(player: Player, eventType: string, amou
 	end
 end
 
+--[[
+    Reconciles quest lists with current QuestData catalogs and handles daily/weekly expirations.
+]]
 function QuestService:_checkAndRefreshQuests(player: Player, profile: PlayerProfile): ()
 	local now = os.time()
-	local dailyReset = profile.Quests.Daily.LastResetTimestamp or 0
-	local weeklyReset = profile.Quests.Weekly.LastResetTimestamp or 0
+	local daily = profile.Quests and profile.Quests.Daily
+	local weekly = profile.Quests and profile.Quests.Weekly
 
-	local shouldResetDaily = (now - dailyReset) >= QuestData.DAILY_RESET_INTERVAL or #profile.Quests.Daily.List == 0
-	local shouldResetWeekly = (now - weeklyReset) >= QuestData.WEEKLY_RESET_INTERVAL or #profile.Quests.Weekly.List == 0
+	local dailyReset = daily and daily.LastResetTimestamp or 0
+	local weeklyReset = weekly and weekly.LastResetTimestamp or 0
 
-	if shouldResetDaily or shouldResetWeekly then
+	local isDailyExpired = (now - dailyReset) >= QuestData.DAILY_RESET_SECONDS
+	local isWeeklyExpired = (now - weeklyReset) >= QuestData.WEEKLY_RESET_SECONDS
+
+	-- Check if daily list matches current QuestData.DailyQuests
+	local dailyNeedsReconcile = isDailyExpired or (not daily) or (not daily.List) or (#daily.List ~= #QuestData.DailyQuests)
+	if not dailyNeedsReconcile and daily and daily.List then
+		local currentDailyIds = {}
+		for _, item in ipairs(daily.List) do
+			currentDailyIds[item.Id] = true
+		end
+		for _, q in ipairs(QuestData.DailyQuests) do
+			if not currentDailyIds[q.Id] then
+				dailyNeedsReconcile = true
+				break
+			end
+		end
+	end
+
+	-- Check if weekly list matches current QuestData.WeeklyQuests
+	local weeklyNeedsReconcile = isWeeklyExpired or (not weekly) or (not weekly.List) or (#weekly.List ~= #QuestData.WeeklyQuests)
+	if not weeklyNeedsReconcile and weekly and weekly.List then
+		local currentWeeklyIds = {}
+		for _, item in ipairs(weekly.List) do
+			currentWeeklyIds[item.Id] = true
+		end
+		for _, q in ipairs(QuestData.WeeklyQuests) do
+			if not currentWeeklyIds[q.Id] then
+				weeklyNeedsReconcile = true
+				break
+			end
+		end
+	end
+
+	if dailyNeedsReconcile or weeklyNeedsReconcile then
 		self._playerDataService:Mutate(player, function(p)
-			if shouldResetDaily then
-				p.Quests.Daily.LastResetTimestamp = now
+			if not p.Quests then
+				p.Quests = {
+					Daily = { LastResetTimestamp = now, List = {} },
+					Weekly = { LastResetTimestamp = now, List = {} },
+				}
+			end
+
+			if dailyNeedsReconcile then
+				local oldProgress = {}
+				if not isDailyExpired and p.Quests.Daily and p.Quests.Daily.List then
+					for _, item in ipairs(p.Quests.Daily.List) do
+						oldProgress[item.Id] = item
+					end
+				end
+
+				p.Quests.Daily.LastResetTimestamp = (isDailyExpired or p.Quests.Daily.LastResetTimestamp == 0) and now or p.Quests.Daily.LastResetTimestamp
 				p.Quests.Daily.List = {}
-				for _, q in QuestData.DailyQuests do
+				for _, q in ipairs(QuestData.DailyQuests) do
+					local existing = oldProgress[q.Id]
 					table.insert(p.Quests.Daily.List, {
 						Id = q.Id,
-						Progress = 0,
+						Progress = existing and existing.Progress or 0,
 						Target = q.TargetCount,
-						Claimed = false,
+						Claimed = existing and existing.Claimed or false,
 					})
 				end
 			end
 
-			if shouldResetWeekly then
-				p.Quests.Weekly.LastResetTimestamp = now
+			if weeklyNeedsReconcile then
+				local oldProgress = {}
+				if not isWeeklyExpired and p.Quests.Weekly and p.Quests.Weekly.List then
+					for _, item in ipairs(p.Quests.Weekly.List) do
+						oldProgress[item.Id] = item
+					end
+				end
+
+				p.Quests.Weekly.LastResetTimestamp = (isWeeklyExpired or p.Quests.Weekly.LastResetTimestamp == 0) and now or p.Quests.Weekly.LastResetTimestamp
 				p.Quests.Weekly.List = {}
-				for _, q in QuestData.WeeklyQuests do
+				for _, q in ipairs(QuestData.WeeklyQuests) do
+					local existing = oldProgress[q.Id]
 					table.insert(p.Quests.Weekly.List, {
 						Id = q.Id,
-						Progress = 0,
+						Progress = existing and existing.Progress or 0,
 						Target = q.TargetCount,
-						Claimed = false,
+						Claimed = existing and existing.Claimed or false,
 					})
 				end
 			end
 		end)
+
+		RetentionRemotes.QuestsUpdated:FireClient(player)
+		print(`[QuestService] Reconciled and updated quest catalog for {player.Name}!`)
 	end
 end
 
@@ -206,6 +330,7 @@ function QuestService:Destroy(): ()
 		connection:Disconnect()
 	end
 	table.clear(self._connections)
+	table.clear(self._rampDebounces)
 	self.QuestCompleted:Destroy()
 end
 

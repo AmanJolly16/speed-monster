@@ -140,14 +140,24 @@ SpeedMonster/
   * 🟠 **Orange Orb**: **15 Speed** (scaled by player multiplier)
   * 🟡 **Yellow / Gold Orb**: **10 Speed** (scaled by player multiplier)
   * 🔵 **Blue Orb**: **5 Speed** (scaled by player multiplier)
-  * 💎 **Gem**: **3 Gems** (scaled by player multiplier)
+  * 💎 **Gem**: **3 Gems** (scaled ONLY by 2x Gems gamepass, unaffected by speed multipliers!)
   * Visual orbs hide client-side in $0\text{ms}$ with full predictive feedback and matching multiplier calculations.
 * **Level to Speed Progression ($1.15\text{x}$ per Level)** (`GameConfig.luau` & `MathUtil.luau`):
   * **Level 1**: Requires **$100\text{ Speed}$** (Speed $0 \to 100$)
   * **Level 2**: Requires **$115\text{ Speed}$** (Total speed to reach Level 3: $215$)
   * **Level 3**: Requires **$132\text{ Speed}$** (Total speed to reach Level 4: $347$)
+  * **Rebirth Frequency**: Every **25 Levels** (`BASE_LEVEL_CAP = 25`, `LEVEL_CAP_PER_REBIRTH = 25`).
   * **General Formula**: $\text{SpeedForLevel}(L) = \lfloor 100 \times 1.15^{L-1} \rfloor$
   * **Total Speed Formula**: $\text{TotalSpeed}(L) = \lfloor 100 \times \frac{1.15^{L-1} - 1}{0.15} \rfloor$
+* **Physical WalkSpeed Progression (`MathUtil.calculateWalkSpeed`)**:
+  * **Initial Speed**: **$6\text{ WalkSpeed}$** (Starts off slow and deliberate).
+  * **Early Game ($< 50\text{k Speed}$)**: $\text{Base} + \sqrt{\text{Speed}} \times 0.45$.
+  * **High Tier ($1\text{M} \to 1\text{B+ Speed}$)**: Smooth logarithmic expansion with distinct **$+130\text{ WalkSpeed}$** steps per $10\text{x}$ order of magnitude:
+    * $1\text{M Speed} \to \mathbf{275\text{ WalkSpeed}}$
+    * $10\text{M Speed} \to \mathbf{405\text{ WalkSpeed}}$
+    * $100\text{M Speed} \to \mathbf{535\text{ WalkSpeed}}$
+    * $1\text{B Speed} \to \mathbf{665\text{ WalkSpeed}}$
+  * **Max WalkSpeed Cap**: $\mathbf{1,000\text{ WalkSpeed}}$.
 
 ### D. Day & Night Lighting Cycle (`DayNightService.luau`)
 * **Timing**: **3 minutes Day / 3 minutes Night** ($360\text{s}$ full cycle).
@@ -169,24 +179,25 @@ SpeedMonster/
 ### F. Multiplier Stacking Engine (`MultiplierUtil.luau`)
 * **Multiplicative Stacking Mode (`USE_MULTIPLICATIVE_STACKING = true`)**:
   $$\text{TotalSpeedMultiplier} = \text{RebirthMult} \times \text{ShoeMult} \times \text{TrailMult} \times \text{GamepassMult} \times \text{PotionMult} \times \text{FriendMult} \times \text{EventMult}$$
-  * *Example*: $2.0\text{x}$ (Rebirth) $\times 3.0\text{x}$ (Shoe) $\times 2.0\text{x}$ (Trail) = $\mathbf{12.0\text{x}\text{ Total}}$!
+  * *Example*: $2.0\text{x}$ (Rebirth) $\times 5.0\text{x}$ (Shoe) $\times 3.0\text{x}$ (Trail) = $\mathbf{30.0\text{x}\text{ Total}}$!
 * **Where Multipliers Apply**:
   1. **Step Walking** (`SpeedService.luau` & `MovementController.luau`): Base speed per step multiplied by total multiplier.
-  2. **Speed & Gem Orbs** (`CollectibleService.luau` & `CollectibleController.luau`): Base orb value multiplied by total multiplier with 0ms client prediction matching server payouts.
-  3. **Aerial Hoops** (`ChestService.luau`): Base hoop speed reward multiplied by total multiplier.
-  4. **Treadmills** (`TreadmillService.luau`): AFK speed ticks multiplied by total multiplier.
+  2. **Speed Orbs** (`CollectibleService.luau` & `CollectibleController.luau`): Base orb value multiplied by total multiplier with 0ms client prediction matching server payouts.
+  3. **Gem Orbs** (`CollectibleService.luau` & `CollectibleController.luau`): Base gem value ($\times 2$ if 2x Gems gamepass owned).
+  4. **Aerial Hoops** (`ChestService.luau`): Base hoop speed reward multiplied by total multiplier.
+  5. **Treadmills** (`TreadmillService.luau`): AFK speed ticks multiplied by total multiplier.
 
 ### G. TreadmillIsland AFK Speed Grind System (`TreadmillService.luau` & `TreadmillController.luau`)
 * **Hierarchy**: `Workspace.TreadMillIsland.FullTreadMillArea.AllTreadmills`
-* **Exact Treadmill Models in Studio**:
-  1. `BlackTreadmill` (Free Starter — $2\text{ steps/sec}$, 0 Rebirths)
-  2. `BlueTreadmill` (Free — $4\text{ steps/sec}$, 1 Rebirth)
-  3. `GreenTreadmill` (Free — $7\text{ steps/sec}$, 3 Rebirths)
-  4. `RedTreadmill` (Free — $10\text{ steps/sec}$, 6 Rebirths)
-  5. `PurpleTreadmill` (Free — $15\text{ steps/sec}$, 10 Rebirths)
-  6. `SilverTreadmillRobux` (Robux DevProduct — $15\text{ steps/sec}$, $2\text{x}$ efficiency)
-  7. `GoldenTreadmillRobux` (Robux DevProduct — $25\text{ steps/sec}$, $2\text{x}$ efficiency)
-  8. `MagentaTreadmillRobux` (Robux DevProduct — $40\text{ steps/sec}$, $3\text{x}$ efficiency)
+* **Exact Treadmill Models in Studio (Left to Right)**:
+  1. `GreenTreadmill` (Free Starter — **$1\text{x}$ Multiplier**, $2\text{ steps/sec}$, 0 Rebirths)
+  2. `BlueTreadmill` (Free — **$2\text{x}$ Multiplier**, $4\text{ steps/sec}$, 1 Rebirth)
+  3. `RedTreadmill` (Free — **$4\text{x}$ Multiplier**, $6\text{ steps/sec}$, 3 Rebirths)
+  4. `BlackTreadmill` (Free — **$6\text{x}$ Multiplier**, $8\text{ steps/sec}$, 6 Rebirths)
+  5. `PurpleTreadmill` (Free — **$10\text{x}$ Multiplier**, $12\text{ steps/sec}$, 10 Rebirths)
+  6. `SilverTreadmillRobux` (Robux DevProduct — **$5\text{x}$ Multiplier**, $15\text{ steps/sec}$, 99 R$)
+  7. `MagentaTreadmillRobux` / Pink (Robux DevProduct — **$20\text{x}$ Multiplier**, $25\text{ steps/sec}$, 249 R$)
+  8. `GoldenTreadmillRobux` (Robux DevProduct — **$50\text{x}$ Multiplier**, $40\text{ steps/sec}$, 499 R$)
 * **Conveyor Belts**: Named `ConveyorBelt` on each treadmill model.
 * **Concurrent Multi-Player Access**: Multiple players can now simultaneously grind on any treadmill without blocking each other.
 * **Walk-in-Place Mechanics**: Aligns player onto the belt, locks physical translation and velocity damping, and loops a walk/run animation with playback speed scaled to the treadmill tier.
@@ -194,18 +205,35 @@ SpeedMonster/
 * **2-Way State Synchronization**: Server-initiated dismounts immediately fire `RequestTreadmillDismount` to the client so client and server states never drift or desync.
 * **Dismount Detection**: Moving (WASD/thumbstick) or jumping immediately terminates the AFK loop, destroys the animation track, restores natural WalkSpeed, and frees the active state.
 ### H. TreadmillIsland Shoe Selection System (`ShoeData.luau`, `ShoePadHandler.luau` & `ShoePadController.luau`)
-* **Hierarchy**: `Workspace.TreadMillIsland["FULL SHOE AREA"]["Shoe Areas"]` (`Shoe Area 1` to `Shoe Area 10`).
-* **10-Tier Multiplier & Speed Progression**:
+* **Hierarchy**: `Workspace.TreadMillIsland["FULL SHOE AREA"]["Shoe Areas"]` (`Shoe Area 1` to `Shoe Area 10` for physical pads + Auto-Equip tiers 11 to 20).
+* **20-Tier Multiplier & Speed Progression**:
   1. `Shoe_1` (*Starter Sneakers*): **$1\text{x}$ Multiplier** — Free ($0\text{ Speed}$)
   2. `Shoe_2` (*Runner Spikes*): **$2\text{x}$ Multiplier** — $100\text{ Speed}$
-  3. `Shoe_3` (*VIP Turbo Striders*): **$2.5\text{x}$ Multiplier** — Robux
-  4. `Shoe_4` (*Plasma Dashers*): **$3\text{x}$ Multiplier** — $500\text{ Speed}$
-  5. `Shoe_5` (*Cyber Jets*): **$4\text{x}$ Multiplier** — $2,000\text{ Speed}$ ($2\text{k}$)
-  6. `Shoe_6` (*Inferno Kicks*): **$6\text{x}$ Multiplier** — $10,000\text{ Speed}$ ($10\text{k}$)
-  7. `Shoe_7` (*Lightning Boosters*): **$8\text{x}$ Multiplier** — $25,000\text{ Speed}$ ($25\text{k}$)
-  8. `Shoe_8` (*Quantum Striders*): **$10\text{x}$ Multiplier** — $50,000\text{ Speed}$ ($50\text{k}$)
-  9. `Shoe_9` (*Celestial Walkers*): **$15\text{x}$ Multiplier** — $250,000\text{ Speed}$ ($250\text{k}$)
-  10. `Shoe_10` (*Godspeed Boots*): **$20\text{x}$ Multiplier** — $1,000,000\text{ Speed}$ ($1\text{m}$)
+  3. `Shoe_3` (*VIP Turbo Striders*): **$4\text{x}$ Multiplier** — Robux
+  4. `Shoe_4` (*Plasma Dashers*): **$5\text{x}$ Multiplier** — $500\text{ Speed}$
+  5. `Shoe_5` (*Cyber Jets*): **$10\text{x}$ Multiplier** — $2,000\text{ Speed}$ ($2\text{k}$)
+  6. `Shoe_6` (*Inferno Kicks*): **$25\text{x}$ Multiplier** — $10,000\text{ Speed}$ ($10\text{k}$)
+  7. `Shoe_7` (*Lightning Boosters*): **$50\text{x}$ Multiplier** — $25,000\text{ Speed}$ ($25\text{k}$)
+  8. `Shoe_8` (*Quantum Striders*): **$100\text{x}$ Multiplier** — $50,000\text{ Speed}$ ($50\text{k}$)
+  9. `Shoe_9` (*Celestial Walkers*): **$250\text{x}$ Multiplier** — $250,000\text{ Speed}$ ($250\text{k}$)
+  10. `Shoe_10` (*Godspeed Boots*): **$500\text{x}$ Multiplier** — $1,000,000\text{ Speed}$ ($1\text{M}$)
+  11. `Shoe_11` (*Sonic Striders*): **$800\text{x}$ Multiplier** — $10,000,000\text{ Speed}$ ($10\text{M}$)
+  12. `Shoe_12` (*Hyper Voiders*): **$1,500\text{x}$ Multiplier** — $100,000,000\text{ Speed}$ ($100\text{M}$)
+  13. `Shoe_13` (*Galaxy Runners*): **$3,000\text{x}$ Multiplier** — $1,000,000,000\text{ Speed}$ ($1\text{B}$)
+  14. `Shoe_14` (*Solar Jets*): **$7,500\text{x}$ Multiplier** — $10,000,000,000\text{ Speed}$ ($10\text{B}$)
+  15. `Shoe_15` (*Supernova Boosters*): **$20,000\text{x}$ Multiplier** — $100,000,000,000\text{ Speed}$ ($100\text{B}$)
+  16. `Shoe_16` (*Chronos Walkers*): **$70,000\text{x}$ Multiplier** — $1,000,000,000,000\text{ Speed}$ ($1\text{T}$)
+  17. `Shoe_17` (*Infinity Kicks*): **$250,000\text{x}$ Multiplier** — $10,000,000,000,000\text{ Speed}$ ($10\text{T}$)
+  18. `Shoe_18` (*Overlord Striders*): **$1,000,000\text{x}$ Multiplier** — $100,000,000,000,000\text{ Speed}$ ($100\text{T}$)
+  19. `Shoe_19` (*Omni Dashers*): **$4,500,000\text{x}$ Multiplier** — $1,000,000,000,000,000\text{ Speed}$ ($1\text{Q}$)
+  20. `Shoe_20` (*Titanium God Boots*): **$20,000,000\text{x}$ Multiplier** — $10,000,000,000,000,000\text{ Speed}$ ($10\text{Q}$)
+* **Trails Progression (`TrailData.luau` & `TrailsViewBinder.luau`)**:
+  1. `GreenTrail`: **$2\text{x}$ Multiplier** — $100\text{ Gems}$
+  2. `BlueTrail`: **$3\text{x}$ Multiplier** — $500\text{ Gems}$
+  3. `RedTrail`: **$5\text{x}$ Multiplier** — $1,000\text{ Gems}$ ($1\text{k}$)
+  4. `BlackTrail`: **$8\text{x}$ Multiplier** — $5,000\text{ Gems}$ ($5\text{k}$)
+  5. `PurpleTrail`: **$12\text{x}$ Multiplier** — $15,000\text{ Gems}$ ($15\text{k}$)
+  6. `RainbowTrail`: **$25\text{x}$ Multiplier** — $50,000\text{ Gems}$ ($50\text{k}$)
 * **Auto-Equip Best Shoe Mechanic**:
   * As soon as a player earns enough speed to unlock a higher-tier shoe (or purchases a Robux shoe), `EquipmentService` immediately auto-equips the best available shoe and notifies the client with an **`⚡ AUTO-EQUIPPED BEST SHOE`** toast notification!
 * **Dynamic 3-Tier Per-Player Pad Colors (Client-Only Rendering)**:
@@ -230,6 +258,29 @@ SpeedMonster/
 * **Calibrated Jump Physics**:
   * `MAX_JUMP_HEIGHT` maintained at $\mathbf{120\text{ studs}}$ with `JUMP_SCALING_FACTOR = 0.20` and `MAX_JUMP_POWER = 280` so jump increases moderately and steadily per speed gain while preserving the high max ceiling.
   * Ramp lip jump impulse calibrated to $\max 140\text{ studs}$.
+
+### J. Daily & Weekly Quests System (`QuestData.luau`, `QuestService.luau` & `QuestsViewBinder.luau`)
+* **Hierarchy**: `PlayerGui.ScreenGui.QuestsPanel` with `QuestContainer` and `RewardCotainer` under `ScrollingFrame`.
+* **Dynamic Instantiation**: Clones `ReplicatedStorage.UiElements.Quest` and `UiElements.Reward` (with fallback to Studio panel templates).
+* **Categories & Specifications**:
+  * **Daily Quests (24-Hour Expiration)**:
+    1. `daily_hoops_30` (*Ring Collector*): **30 Hoops** $\to$ **750 Gems**
+    2. `daily_speed_50k` (*Speed Runner*): **50k Speed** $\to$ **750 Gems**
+    3. `daily_ramps_30` (*Ramp Jumper*): **30 Speed Ramps** $\to$ **500 Gems**
+    4. `daily_races_3` (*Race Competitor*): **3 Races** $\to$ **250 Gems**
+    5. `daily_playtime_20m` (*Dedicated Runner*): **20 Mins** $\to$ **1,000 Gems**
+  * **Weekly Quests (7-Day Expiration)**:
+    1. `weekly_hoops_250` (*Master Ring Collector*): **250 Hoops** $\to$ **5,000 Gems**
+    2. `weekly_speed_500k` (*Supersonic Sprinter*): **500k Speed** $\to$ **5,000 Gems**
+    3. `weekly_ramps_250` (*Master Ramp Jumper*): **250 Speed Ramps** $\to$ **3,000 Gems**
+    4. `weekly_races_25` (*Champion Racer*): **25 Races** $\to$ **1,500 Gems**
+    5. `weekly_playtime_120m` (*Marathon Legend*): **120 Mins** $\to$ **8,000 Gems**
+* **Automated Event Tracking**:
+  * Tracks Speed Gained (`SpeedService.SpeedGained`), Hoops (`ChestService.HoopPassed`), Ramps (`WorldRemotes.RampLaunched`), Races (`RaceService.PlayerParticipatedInRace`), and Playtime (server 60s ticker).
+* **Interactive UI**:
+  * Orange `Daily` and Purple `Weekly` toggle tabs with live `23:59:59` / `6d 23h 59m` countdown timers.
+  * 3-state `Collect` buttons: *Disabled* (Muted), *Ready to Claim* (Vibrant Green with bounce animation), and *Claimed* (Gray).
+  * Plays celebration sound and triggers `StepFeedbackViewBinder:DisplayGradientPillToast` upon reward claim.
 
 ---
 

@@ -6,7 +6,7 @@
     
     Mode: MULTIPLICATIVE STACKING (Active for progression testing)
     Formula: TotalSpeedMultiplier = RebirthMult * ShoeMult * TrailMult * GamepassMult * PotionMult * FriendMult * EventMult
-    Example: 2.0x (Rebirth) * 3.0x (Shoe) * 2.0x (Trail) = 12.0x Total!
+    Example: 2.0x (Rebirth) * 5.0x (Shoe) * 3.0x (Trail) = 30.0x Total!
 ]]
 
 local GameConfig = require(script.Parent.Parent.Config.GameConfig)
@@ -30,11 +30,37 @@ local MultiplierUtil = {
 
 --[[
     Calculates permanent speed multiplier granted by rebirths.
-    Formula: 1 + (Rebirths * REBIRTH_MULTIPLIER_STEP)
+    - Rebirths 0 - 4: Linear growth (+1x per rebirth: 1x, 2x, 3x, 4x, 5x)
+    - Rebirths 5 - 10: Accelerated growth (8x, 15x, 30x, 60x, 90x, 120x)
 ]]
 function MultiplierUtil.getRebirthMultiplier(rebirths: number?): number
 	local r = rebirths or 0
-	return 1 + (r * GameConfig.REBIRTH_MULTIPLIER_STEP)
+	if r <= 0 then
+		return 1.0
+	elseif r == 1 then
+		return 2.0
+	elseif r == 2 then
+		return 3.0
+	elseif r == 3 then
+		return 4.0
+	elseif r == 4 then
+		return 5.0
+	elseif r == 5 then
+		return 8.0
+	elseif r == 6 then
+		return 15.0
+	elseif r == 7 then
+		return 30.0
+	elseif r == 8 then
+		return 60.0
+	elseif r == 9 then
+		return 90.0
+	elseif r == 10 then
+		return 120.0
+	else
+		-- Beyond Rebirth 10: +30x per additional rebirth
+		return 120.0 + ((r - 10) * 30.0)
+	end
 end
 
 --[[
@@ -46,7 +72,7 @@ function MultiplierUtil.calculateTotalSpeedMultiplier(ctx: MultiplierContext): n
 	if USE_MULTIPLICATIVE_STACKING then
 		-- Multiplicative Stacking Mode
 		local shoeMult = math.max(1.0, ctx.ShoeMultiplier or 1.0)
-		local trailMult = 1.0 + math.max(0, ctx.TrailMultiplier or 0.0)
+		local trailMult = math.max(1.0, ctx.TrailMultiplier or 1.0)
 		local gamepassMult = math.max(1.0, ctx.GamepassMultiplier or 1.0)
 		local potionMult = math.max(1.0, ctx.PotionMultiplier or 1.0)
 		local friendMult = 1.0 + math.max(0, ctx.FriendMultiplier or 0.0)
@@ -56,7 +82,7 @@ function MultiplierUtil.calculateTotalSpeedMultiplier(ctx: MultiplierContext): n
 		return math.max(1.0, totalMultiplier)
 	else
 		-- Additive Stacking Mode (Fallback)
-		local trailBoost = ctx.TrailMultiplier or 0
+		local trailBoost = (ctx.TrailMultiplier and ctx.TrailMultiplier > 1) and (ctx.TrailMultiplier - 1) or 0
 		local shoeBoost = (ctx.ShoeMultiplier and ctx.ShoeMultiplier > 1) and (ctx.ShoeMultiplier - 1) or 0
 		local gamepassBoost = (ctx.GamepassMultiplier and ctx.GamepassMultiplier > 1) and (ctx.GamepassMultiplier - 1) or 0
 		local potionBoost = (ctx.PotionMultiplier and ctx.PotionMultiplier > 1) and (ctx.PotionMultiplier - 1) or 0
@@ -69,7 +95,7 @@ function MultiplierUtil.calculateTotalSpeedMultiplier(ctx: MultiplierContext): n
 end
 
 --[[
-    Calculates final speed/gem gain per step/action given base amount and context.
+    Calculates final speed gain per step/action given base amount and context.
 ]]
 function MultiplierUtil.calculateSpeedGain(baseAmount: number, ctx: MultiplierContext): number
 	local totalMult = MultiplierUtil.calculateTotalSpeedMultiplier(ctx)

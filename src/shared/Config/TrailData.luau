@@ -2,7 +2,14 @@
 --[[
     TrailData.luau
     Catalog of all cosmetic speed trails, Gem costs, Robux IDs, additive multipliers, and visual properties.
-    Configured for rich, elongated 2.0s ribbon trails.
+    Configured for 2.0s ribbon trails.
+    Multipliers and Gem Costs:
+    - Green Trail: x2 Multiplier (100 Gems)
+    - Blue Trail: x3 Multiplier (500 Gems)
+    - Red Trail: x5 Multiplier (1,000 Gems)
+    - Black Trail: x8 Multiplier (5,000 Gems)
+    - Purple Trail: x12 Multiplier (15,000 Gems)
+    - Rainbow Trail: x25 Multiplier (50,000 Gems)
 ]]
 
 export type TrailDefinition = {
@@ -10,7 +17,7 @@ export type TrailDefinition = {
 	DisplayName: string,
 	GemCost: number,
 	RobuxProductId: number?, -- Optional DevProduct ID for purchasing with Robux
-	Multiplier: number, -- Additive speed boost (e.g. +1.0 = +1x, +2.0 = +2x)
+	Multiplier: number, -- Speed multiplier applied in MultiplierUtil (e.g. 2.0 = 2x, 25.0 = 25x)
 	Color: ColorSequence,
 	Lifetime: number,
 	LightEmission: number?, -- 0.0 for opaque dark trails, 0.8 for vibrant glow trails
@@ -24,7 +31,7 @@ local TrailCatalog: { [string]: TrailDefinition } = {
 		DisplayName = "None",
 		GemCost = 0,
 		RobuxProductId = nil,
-		Multiplier = 0.0,
+		Multiplier = 1.0, -- Base 1x
 		Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)),
 		Lifetime = 2.0,
 		LightEmission = 0.0,
@@ -33,51 +40,51 @@ local TrailCatalog: { [string]: TrailDefinition } = {
 	["GreenTrail"] = {
 		Id = "GreenTrail",
 		DisplayName = "Green Trail",
-		GemCost = 250,
+		GemCost = 100, -- 100 Gems
 		RobuxProductId = 0,
-		Multiplier = 1.0, -- +1x Speed
+		Multiplier = 2.0, -- x2 Speed
 		Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(50, 255, 50)),
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 255, 150)),
 		}),
 		Lifetime = 2.0,
 		LightEmission = 0.8,
-		Description = "Emerald green trail granting +1.0x Speed Boost.",
+		Description = "Emerald green trail granting x2 Speed Multiplier.",
 	},
 	["BlueTrail"] = {
 		Id = "BlueTrail",
 		DisplayName = "Blue Trail",
-		GemCost = 750,
+		GemCost = 500, -- 500 Gems
 		RobuxProductId = 0,
-		Multiplier = 2.0, -- +2x Speed
+		Multiplier = 3.0, -- x3 Speed
 		Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 170, 255)),
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(180, 240, 255)),
 		}),
 		Lifetime = 2.0,
 		LightEmission = 0.8,
-		Description = "Radiant ocean blue trail granting +2.0x Speed Boost.",
+		Description = "Radiant ocean blue trail granting x3 Speed Multiplier.",
 	},
 	["RedTrail"] = {
 		Id = "RedTrail",
 		DisplayName = "Red Trail",
-		GemCost = 2000,
+		GemCost = 1000, -- 1k Gems
 		RobuxProductId = 0,
-		Multiplier = 3.0, -- +3x Speed
+		Multiplier = 5.0, -- x5 Speed
 		Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 30, 30)),
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 120, 0)),
 		}),
 		Lifetime = 2.0,
 		LightEmission = 0.8,
-		Description = "Blazing crimson trail granting +3.0x Speed Boost.",
+		Description = "Blazing crimson trail granting x5 Speed Multiplier.",
 	},
 	["BlackTrail"] = {
 		Id = "BlackTrail",
 		DisplayName = "Black Trail",
-		GemCost = 5000,
+		GemCost = 5000, -- 5k Gems
 		RobuxProductId = 0,
-		Multiplier = 4.0, -- +4x Speed
+		Multiplier = 8.0, -- x8 Speed
 		Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(10, 10, 10)),
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(25, 25, 25)),
@@ -89,28 +96,28 @@ local TrailCatalog: { [string]: TrailDefinition } = {
 			NumberSequenceKeypoint.new(0.8, 0.2),
 			NumberSequenceKeypoint.new(1, 1.0),
 		}),
-		Description = "Dense shadow jet-black trail granting +4.0x Speed Boost.",
+		Description = "Dense shadow jet-black trail granting x8 Speed Multiplier.",
 	},
 	["PurpleTrail"] = {
 		Id = "PurpleTrail",
 		DisplayName = "Purple Trail",
-		GemCost = 10000,
+		GemCost = 15000, -- 15k Gems
 		RobuxProductId = 0,
-		Multiplier = 5.0, -- +5x Speed
+		Multiplier = 12.0, -- x12 Speed
 		Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(170, 0, 255)),
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(230, 120, 255)),
 		}),
 		Lifetime = 2.0,
 		LightEmission = 0.8,
-		Description = "Cosmic void purple trail granting +5.0x Speed Boost.",
+		Description = "Cosmic void purple trail granting x12 Speed Multiplier.",
 	},
 	["RainbowTrail"] = {
 		Id = "RainbowTrail",
 		DisplayName = "Rainbow Trail",
-		GemCost = 25000,
+		GemCost = 50000, -- 50k Gems
 		RobuxProductId = 0,
-		Multiplier = 8.0, -- +8x Speed
+		Multiplier = 25.0, -- x25 Speed
 		Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 0, 0)),
 			ColorSequenceKeypoint.new(0.2, Color3.fromRGB(255, 165, 0)),
@@ -121,7 +128,7 @@ local TrailCatalog: { [string]: TrailDefinition } = {
 		}),
 		Lifetime = 2.0,
 		LightEmission = 0.8,
-		Description = "Legendary prismatic rainbow trail granting +8.0x Speed Boost.",
+		Description = "Legendary prismatic rainbow trail granting x25 Speed Multiplier.",
 	},
 }
 

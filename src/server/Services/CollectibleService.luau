@@ -30,10 +30,11 @@ type ActiveOrb = {
 local CollectibleService = {}
 CollectibleService.__index = CollectibleService
 
-function CollectibleService.new(playerDataService: any, equipmentService: any)
+function CollectibleService.new(playerDataService: any, equipmentService: any, monetizationService: any?)
 	local self = setmetatable({}, CollectibleService)
 	self._playerDataService = playerDataService
 	self._equipmentService = equipmentService
+	self._monetizationService = monetizationService
 	self._activeOrbs = {} :: { [string]: ActiveOrb }
 	self._activeCount = 0
 	self._connections = {} :: { RBXScriptConnection }
@@ -191,6 +192,36 @@ function CollectibleService:_replenishPool(count: number): ()
 	end
 end
 
+local function findOrbTemplate(folder: Folder?, name: string): Instance?
+	if not folder then
+		return nil
+	end
+	local exact = folder:FindFirstChild(name)
+	if exact then
+		return exact
+	end
+
+	-- Check aliases (e.g. YellowOrb <-> GoldOrb <-> Yellow <-> Gold)
+	if name == "YellowOrb" or name == "GoldOrb" then
+		local fallback = folder:FindFirstChild("YellowOrb")
+			or folder:FindFirstChild("GoldOrb")
+			or folder:FindFirstChild("Yellow")
+			or folder:FindFirstChild("Gold")
+		if fallback then
+			return fallback
+		end
+	end
+
+	local clean = string.lower(string.gsub(name, "%s+", ""))
+	for _, child in folder:GetChildren() do
+		local childClean = string.lower(string.gsub(child.Name, "%s+", ""))
+		if childClean == clean or string.find(childClean, clean, 1, true) or string.find(clean, childClean, 1, true) then
+			return child
+		end
+	end
+	return nil
+end
+
 function CollectibleService:_spawnSingleOrb(): ()
 	local spawnPos = self:_findGroundPosition()
 	if not spawnPos then
@@ -198,7 +229,7 @@ function CollectibleService:_spawnSingleOrb(): ()
 	end
 
 	local orbDef = OrbConfig.pickRandomOrb()
-	local template = self._orbsFolder and self._orbsFolder:FindFirstChild(orbDef.ModelName)
+	local template = findOrbTemplate(self._orbsFolder, orbDef.ModelName)
 
 	local orbInstance: Instance
 	local primaryPart: BasePart
@@ -222,7 +253,8 @@ function CollectibleService:_spawnSingleOrb(): ()
 		local part = Instance.new("Part")
 		part.Shape = Enum.PartType.Ball
 		part.Size = Vector3.new(2.5, 2.5, 2.5)
-		part.Material = Enum.Material.Neon
+		part.Material = Enum.Material.SmoothPlastic
+		part.Transparency = 0.15
 		part.Color = orbDef.LightColor
 		primaryPart = part
 		orbInstance = part
@@ -234,14 +266,13 @@ function CollectibleService:_spawnSingleOrb(): ()
 
 	local uniqueId = `Orb_{orbDef.Id}_{math.random(100000, 999999)}`
 
-	-- Configure physics, material & collisions
+	-- Configure physics & collisions (preserve original materials on Studio models)
 	for _, desc in orbInstance:GetDescendants() do
 		if desc:IsA("BasePart") then
 			desc.Anchored = true
 			desc.CanCollide = false
 			desc.CanTouch = true
 			desc.CastShadow = false
-			desc.Material = Enum.Material.Neon
 		end
 	end
 
@@ -250,7 +281,6 @@ function CollectibleService:_spawnSingleOrb(): ()
 		orbInstance.CanCollide = false
 		orbInstance.CanTouch = true
 		orbInstance.CastShadow = false
-		orbInstance.Material = Enum.Material.Neon
 	end
 
 	-- Position the orb
@@ -260,7 +290,7 @@ function CollectibleService:_spawnSingleOrb(): ()
 		primaryPart.CFrame = CFrame.new(spawnPos)
 	end
 
-	-- Attach glowing PointLight
+	-- Attach soft glowing PointLight (soft ambient ground illumination without blinding glare)
 	local light = primaryPart:FindFirstChildOfClass("PointLight")
 	if not light then
 		light = Instance.new("PointLight")
@@ -271,19 +301,6 @@ function CollectibleService:_spawnSingleOrb(): ()
 	light.Range = orbDef.LightRange
 	light.Brightness = orbDef.LightBrightness
 	light.Shadows = false
-
-	-- Attach glowing aura Highlight
-	local highlight = orbInstance:FindFirstChildOfClass("Highlight")
-	if not highlight then
-		highlight = Instance.new("Highlight")
-		highlight.Name = "OrbGlow"
-		highlight.FillColor = orbDef.LightColor
-		highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
-		highlight.FillTransparency = 0.4
-		highlight.OutlineTransparency = 0.2
-		highlight.Adornee = orbInstance
-		highlight.Parent = orbInstance
-	end
 
 	-- Tags and attributes
 	orbInstance.Name = uniqueId
@@ -342,15 +359,19 @@ function CollectibleService:ClaimOrb(player: Player, orbId: string): { success: 
 	self._activeCount = math.max(0, self._activeCount - 1)
 
 	local orbDef = orb.OrbDef
-	local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player)
-		or { ShoeMultiplier = 1.0, TrailMultiplier = 0.0 }
-	local rewardAmount = MultiplierUtil.calculateSpeedGain(orbDef.BaseReward, {
-		Rebirths = profile.Rebirths,
-		ShoeMultiplier = equipMults.ShoeMultiplier,
-		TrailMultiplier = equipMults.TrailMultiplier,
-	})
+	local rewardAmount = orbDef.BaseReward
 
 	if orbDef.Type == "Speed" then
+		local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player)
+			or { ShoeMultiplier = 1.0, TrailMultiplier = 1.0 }
+		local speedPassMult = self._monetizationService and self._monetizationService:GetSpeedMultiplier(player) or 1.0
+		rewardAmount = MultiplierUtil.calculateSpeedGain(orbDef.BaseReward, {
+			Rebirths = profile.Rebirths,
+			ShoeMultiplier = equipMults.ShoeMultiplier,
+			TrailMultiplier = equipMults.TrailMultiplier,
+			GamepassMultiplier = speedPassMult,
+		})
+
 		self._playerDataService:Mutate(player, function(p)
 			p.Speed += rewardAmount
 			local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
@@ -360,6 +381,9 @@ function CollectibleService:ClaimOrb(player: Player, orbId: string): { success: 
 			end
 		end)
 	elseif orbDef.Type == "Gem" then
+		local gemPassMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
+		rewardAmount = math.floor(orbDef.BaseReward * gemPassMult)
+
 		self._playerDataService:Mutate(player, function(p)
 			p.Gems += rewardAmount
 		end)

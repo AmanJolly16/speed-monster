@@ -17,6 +17,9 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
+local MultiplierUtil = require(ReplicatedStorage.Shared.Utility.MultiplierUtil)
+local ShoeData = require(ReplicatedStorage.Shared.Config.ShoeData)
+local TrailData = require(ReplicatedStorage.Shared.Config.TrailData)
 local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
 local WorldConfig = require(ReplicatedStorage.Shared.Config.WorldConfig)
 local WorldRemotes = require(ReplicatedStorage.Shared.Utility.Network.WorldRemotes)
@@ -70,8 +73,10 @@ local function extractHoopColor(inst: Instance, primaryPart: BasePart?): Color3
 	return primaryPart and primaryPart.Color or Color3.fromRGB(255, 200, 40)
 end
 
-function RampAndHoopController.new()
+function RampAndHoopController.new(dataController: any?, monetizationController: any?)
 	local self = setmetatable({}, RampAndHoopController)
+	self._dataController = dataController
+	self._monetizationController = monetizationController
 	self._connections = {} :: { RBXScriptConnection }
 	self._lastJumpTime = 0
 	self._rampDebounce = 0
@@ -298,6 +303,7 @@ function RampAndHoopController:_setupRamp(ramp: Instance): ()
 			end)
 
 			self.RampLaunched:Fire(isSuperBoost)
+			WorldRemotes.RampLaunched:FireServer(isSuperBoost)
 		end)
 	)
 end
@@ -469,8 +475,9 @@ end
 
 function RampAndHoopController:_triggerHoopSuccess(inst: Instance, primaryPart: BasePart, character: Model, center: Vector3, color: Color3): ()
 	-- Notify Server to award scaled speed
-	WorldRemotes.HoopPassed:FireServer(primaryPart)
-	self.HoopPassed:Fire(primaryPart)
+	local targetToSend = (primaryPart and primaryPart:IsA("BasePart") and primaryPart) or inst
+	WorldRemotes.HoopPassed:FireServer(targetToSend)
+	self.HoopPassed:Fire(targetToSend)
 
 	-- Trigger 360-degree front flip acrobatic somersault
 	self:_triggerAcrobaticFlip(character)
@@ -606,12 +613,32 @@ function RampAndHoopController:_startHoopCooldownCountdown(inst: Instance, prima
 end
 
 function RampAndHoopController:_onHoopCollected(position: Vector3, color: Color3?, baseReward: number?): ()
-	-- Play ClaimingHoop sound effect from SoundService
-	SoundUtil.playSound("ClaimingHoop", 0.8)
+	-- Play ClaimingHoop sound effect from SoundService with high-energy punchy volume
+	SoundUtil.playSound("ClaimingHoop", 5.0, 1.10)
 
-	-- Show floating toast on screen with matching hoop color
-	local reward = baseReward or 150
-	self:_showFloatingToast(`+{FormatUtil.formatNumber(reward)} Speed! 🎯`, color or Color3.fromRGB(255, 140, 0))
+	local base = baseReward or 150
+	local finalSpeedReward = base
+
+	if self._dataController then
+		local profile = self._dataController:GetProfile()
+		if profile then
+			local shoeDef = ShoeData.getShoe(profile.EquippedShoe or "Default")
+			local trailDef = TrailData.getTrail(profile.EquippedTrail or "None")
+			local shoeMult = shoeDef and shoeDef.Multiplier or 1.0
+			local trailMult = trailDef and trailDef.Multiplier or 1.0
+			local speedPassMult = self._monetizationController and self._monetizationController:GetSpeedMultiplier() or 1.0
+
+			finalSpeedReward = MultiplierUtil.calculateSpeedGain(base, {
+				Rebirths = profile.Rebirths,
+				ShoeMultiplier = shoeMult,
+				TrailMultiplier = trailMult,
+				GamepassMultiplier = speedPassMult,
+			})
+		end
+	end
+
+	-- Show floating toast on screen with exact multiplier-scaled Speed and matching hoop color
+	self:_showFloatingToast(`+{FormatUtil.formatNumber(finalSpeedReward)} Speed! 🎯`, color or Color3.fromRGB(255, 140, 0))
 end
 
 function RampAndHoopController:_showFloatingToast(text: string, color: Color3): ()

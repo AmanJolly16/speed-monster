@@ -51,9 +51,10 @@ end
 local CollectibleController = {}
 CollectibleController.__index = CollectibleController
 
-function CollectibleController.new(dataController: any?)
+function CollectibleController.new(dataController: any?, monetizationController: any?)
 	local self = setmetatable({}, CollectibleController)
 	self._dataController = dataController
+	self._monetizationController = monetizationController
 	self._orbs = {} :: { [string]: TrackedOrb }
 	self._connections = {} :: { RBXScriptConnection }
 	self._claimDebounce = {} :: { [string]: number }
@@ -206,22 +207,27 @@ function CollectibleController:_claimOrb(orb: TrackedOrb): ()
 
 	local orbDef = orb.OrbDef
 
-	-- Calculate Multiplier-Scaled Reward
+	-- Calculate Reward (Speed scaled by speed multipliers, Gems scaled ONLY by 2x Gems gamepass)
 	local finalReward = orbDef.BaseReward
-	if self._dataController then
+	if orbDef.Type == "Speed" and self._dataController then
 		local profile = self._dataController:GetProfile()
 		if profile then
 			local shoeDef = ShoeData.getShoe(profile.EquippedShoe or "Default")
 			local trailDef = TrailData.getTrail(profile.EquippedTrail or "None")
 			local shoeMult = shoeDef and shoeDef.Multiplier or 1.0
-			local trailMult = trailDef and trailDef.Multiplier or 0.0
+			local trailMult = trailDef and trailDef.Multiplier or 1.0
+			local speedPassMult = self._monetizationController and self._monetizationController:GetSpeedMultiplier() or 1.0
 
 			finalReward = MultiplierUtil.calculateSpeedGain(orbDef.BaseReward, {
 				Rebirths = profile.Rebirths,
 				ShoeMultiplier = shoeMult,
 				TrailMultiplier = trailMult,
+				GamepassMultiplier = speedPassMult,
 			})
 		end
+	elseif orbDef.Type == "Gem" then
+		local gemPassMult = self._monetizationController and self._monetizationController:GetGemsMultiplier() or 1.0
+		finalReward = math.floor(orbDef.BaseReward * gemPassMult)
 	end
 
 	-- 1. 0ms Instant Client Feedback: Play SFX & animate disappearance immediately

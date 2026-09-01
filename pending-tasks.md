@@ -19,14 +19,14 @@ The TopBar and Bottom LevelBar are live. The remaining UI modules are queued for
 - [ ] **Right Sidebar**:
   - `PacksButton` $\to$ Opens developer product bundles.
   - `FortuneButton` $\to$ Opens `FortuneModal` (Spin the Wheel).
-  - `QuestsButton` $\to$ Opens `QuestsModal` (Daily & Weekly tabs).
+  - [x] `QuestsButton` $\to$ Opens `QuestsPanel` (Daily & Weekly tabs).
   - `RewardsButton` $\to$ Opens `RewardsModal` (7-Day Login & Playtime tiers).
 
 ### B. Modals & Popup View Binders
 - [x] **RebirthPanel**: Dynamic level requirements (`LevelsNeededForRebirth`), gem payouts (`AmountOfGemsYouGet`), multiplier previews, confirm locking/execution, and smooth `ModalUtil` animations.
 - [x] **TrailsPanel**: ScrollingFrame cards with Gem & Robux purchases, persistent equipping, dynamic `EQUIP` (Green) and `UNEQUIP` (Red) states, and character color particle beams.
+- [x] **QuestsPanel**: Daily & Weekly quest cards dynamically cloned from `ReplicatedStorage.UiElements`, live 24h / 7d countdown timers, automated progress tracking across Hoops, Speed, Ramps, Races, and Playtime, and animated Collect reward claims.
 - [ ] **StoreModal / PacksModal**: Displays gamepass cards (2x Speed, 2x Gems, Auto-Rebirth, VIP) and gem pack DevProducts wired to `MonetizationController`.
-- [ ] **QuestsModal**: Daily and Weekly quest cards with dynamic progress bars, target counts, and "Claim" gem buttons.
 - [ ] **FortuneModal**: Interactive spinning wheel visual tween, 4-hour cooldown timer label, and free/Robux spin buttons.
 - [ ] **RewardsModal**: 7-Day login calendar grid highlights + Session playtime milestone claims.
 - [ ] **SettingsModal**: 1%–100% Speed damping slider and Dynamic FOV toggle switch.

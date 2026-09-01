@@ -2,14 +2,15 @@
 --[[
     TreadmillConfig.luau
     Exact catalog and balancing for all TreadmillIsland models:
-    - BlackTreadmill (Starter / 0 Rebirths)
-    - BlueTreadmill (1 Rebirth)
-    - GreenTreadmill (3 Rebirths)
-    - RedTreadmill (6 Rebirths)
-    - PurpleTreadmill (10 Rebirths)
-    - SilverTreadmillRobux (Robux Tier 1 DevProduct)
-    - GoldenTreadmillRobux (Robux Tier 2 DevProduct)
-    - MagentaTreadmillRobux (Robux Tier 3 DevProduct)
+    From Left to Right (as per Island Layout):
+    1. GreenTreadmill: 1x Multiplier (Starter / 0 Rebirths, 2 steps/sec)
+    2. BlueTreadmill: 2x Multiplier (1 Rebirth, 4 steps/sec)
+    3. RedTreadmill: 4x Multiplier (3 Rebirths, 6 steps/sec)
+    4. BlackTreadmill: 6x Multiplier (6 Rebirths, 8 steps/sec)
+    5. PurpleTreadmill: 10x Multiplier (10 Rebirths, 12 steps/sec)
+    6. SilverTreadmillRobux: 5x Multiplier (Robux Tier 1 DevProduct, 15 steps/sec)
+    7. MagentaTreadmillRobux / Pink: 20x Multiplier (Robux Tier 2 DevProduct, 25 steps/sec)
+    8. GoldenTreadmillRobux: 50x Multiplier (Robux Tier 3 DevProduct, 40 steps/sec)
 ]]
 
 export type TreadmillDefinition = {
@@ -17,7 +18,7 @@ export type TreadmillDefinition = {
 	DisplayName: string,
 	Aliases: { string },
 	StepsPerSecond: number, -- How many steps awarded per second (e.g. 5 = 5 steps/sec)
-	BaseSpeedPerStep: number, -- Base speed granted per step before player multipliers
+	BaseSpeedPerStep: number, -- Multiplier granted per step before player multipliers (1x, 2x, 4x, 6x, 10x, 5x, 20x, 50x)
 	RequiredRebirths: number, -- Minimum rebirths required to use (for free progression treadmills)
 	IsRobux: boolean, -- Whether this treadmill requires a one-time DevProduct purchase
 	DevProductId: number, -- Roblox Developer Product ID (paste your Product ID from Studio/Dashboard)
@@ -26,103 +27,111 @@ export type TreadmillDefinition = {
 }
 
 local TREADMILL_CATALOG: { [string]: TreadmillDefinition } = {
-	-- 1. Free Progression Treadmills
-	["BlackTreadmill"] = {
-		Id = "BlackTreadmill",
-		DisplayName = "Black Treadmill",
-		Aliases = { "BlackTreadmill", "Black Treadmill", "Starter", "Basic" },
+	-- 1. Free Progression Treadmills (Left-to-Right in Island Area)
+	["GreenTreadmill"] = {
+		Id = "GreenTreadmill",
+		DisplayName = "Green Treadmill",
+		Aliases = { "GreenTreadmill", "Green Treadmill", "Green", "Starter", "Basic" },
 		StepsPerSecond = 2, -- 1 step every 500ms
-		BaseSpeedPerStep = 1,
+		BaseSpeedPerStep = 1, -- 1x Multiplier
 		RequiredRebirths = 0,
 		IsRobux = false,
 		DevProductId = 0,
-		Description = "Starter treadmill granting 2 steps per second.",
+		Description = "Starter emerald treadmill granting 1x speed multiplier (2 steps/sec).",
 	},
 	["BlueTreadmill"] = {
 		Id = "BlueTreadmill",
 		DisplayName = "Blue Treadmill",
-		Aliases = { "BlueTreadmill", "Blue Treadmill" },
+		Aliases = { "BlueTreadmill", "Blue Treadmill", "Blue", "CyanTreadmill" },
 		StepsPerSecond = 4, -- 1 step every 250ms
-		BaseSpeedPerStep = 1,
-		RequiredRebirths = 1,
+		BaseSpeedPerStep = 2, -- 2x Multiplier
+		RequiredRebirths = 2,
 		IsRobux = false,
 		DevProductId = 0,
-		Description = "Rapid blue treadmill granting 4 steps per second (Requires 1 Rebirth).",
-	},
-	["GreenTreadmill"] = {
-		Id = "GreenTreadmill",
-		DisplayName = "Green Treadmill",
-		Aliases = { "GreenTreadmill", "Green Treadmill" },
-		StepsPerSecond = 7, -- ~1 step every 142ms
-		BaseSpeedPerStep = 1,
-		RequiredRebirths = 3,
-		IsRobux = false,
-		DevProductId = 0,
-		Description = "Emerald treadmill granting 7 steps per second (Requires 3 Rebirths).",
+		Description = "Rapid blue treadmill granting 2x speed multiplier (Requires 2 Rebirths).",
 	},
 	["RedTreadmill"] = {
 		Id = "RedTreadmill",
 		DisplayName = "Red Treadmill",
-		Aliases = { "RedTreadmill", "Red Treadmill" },
-		StepsPerSecond = 10, -- 1 step every 100ms
-		BaseSpeedPerStep = 1,
+		Aliases = { "RedTreadmill", "Red Treadmill", "Red" },
+		StepsPerSecond = 6, -- 1 step every 166ms
+		BaseSpeedPerStep = 4, -- 4x Multiplier
+		RequiredRebirths = 4,
+		IsRobux = false,
+		DevProductId = 0,
+		Description = "Blazing red treadmill granting 4x speed multiplier (Requires 4 Rebirths).",
+	},
+	["BlackTreadmill"] = {
+		Id = "BlackTreadmill",
+		DisplayName = "Black Treadmill",
+		Aliases = { "BlackTreadmill", "Black Treadmill", "Black" },
+		StepsPerSecond = 8, -- 1 step every 125ms
+		BaseSpeedPerStep = 6, -- 6x Multiplier
 		RequiredRebirths = 6,
 		IsRobux = false,
 		DevProductId = 0,
-		Description = "High-speed red treadmill granting 10 steps per second (Requires 6 Rebirths).",
+		Description = "Shadow black treadmill granting 6x speed multiplier (Requires 6 Rebirths).",
 	},
 	["PurpleTreadmill"] = {
 		Id = "PurpleTreadmill",
 		DisplayName = "Purple Treadmill",
-		Aliases = { "PurpleTreadmill", "Purple Treadmill" },
-		StepsPerSecond = 15, -- 1 step every 66ms
-		BaseSpeedPerStep = 1,
+		Aliases = { "PurpleTreadmill", "Purple Treadmill", "Purple" },
+		StepsPerSecond = 12, -- 1 step every 83ms
+		BaseSpeedPerStep = 10, -- 10x Multiplier
 		RequiredRebirths = 10,
 		IsRobux = false,
 		DevProductId = 0,
-		Description = "Plasma purple treadmill granting 15 steps per second (Requires 10 Rebirths).",
+		Description = "Cosmic purple treadmill granting 10x speed multiplier (Requires 10 Rebirths).",
 	},
 
 	-- 2. Premium Robux DevProduct Treadmills
 	["SilverTreadmillRobux"] = {
 		Id = "SilverTreadmillRobux",
 		DisplayName = "Silver Treadmill (Robux)",
-		Aliases = { "SilverTreadmillRobux", "Silver Treadmill", "Silver" },
+		Aliases = { "SilverTreadmillRobux", "Silver Treadmill", "Silver", "SilverTreadmill" },
 		StepsPerSecond = 15,
-		BaseSpeedPerStep = 2,
+		BaseSpeedPerStep = 5, -- 5x Multiplier
 		RequiredRebirths = 0,
 		IsRobux = true,
 		DevProductId = 0, -- Set your DevProduct ID here
 		RobuxPrice = 99,
-		Description = "Silver VIP Treadmill granting 15 steps/sec with 2x base efficiency!",
+		Description = "Silver VIP Treadmill granting 15 steps/sec with 5x speed multiplier!",
 	},
-	["GoldenTreadmillRobux"] = {
-		Id = "GoldenTreadmillRobux",
-		DisplayName = "Golden Treadmill (Robux)",
-		Aliases = { "GoldenTreadmillRobux", "Golden Treadmill", "Gold Treadmill" },
+	["MagentaTreadmillRobux"] = {
+		Id = "MagentaTreadmillRobux",
+		DisplayName = "Magenta / Pink Treadmill (Robux)",
+		Aliases = {
+			"MagentaTreadmillRobux",
+			"Magenta Treadmill",
+			"Magenta",
+			"PinkTreadmillRobux",
+			"Pink Treadmill",
+			"Pink",
+			"PurpleRobuxTreadmill",
+		},
 		StepsPerSecond = 25,
-		BaseSpeedPerStep = 2,
+		BaseSpeedPerStep = 20, -- 20x Multiplier
 		RequiredRebirths = 0,
 		IsRobux = true,
 		DevProductId = 0, -- Set your DevProduct ID here
 		RobuxPrice = 249,
-		Description = "Golden VIP Treadmill granting 25 steps/sec with 2x base efficiency!",
+		Description = "Neon Pink/Magenta VIP Treadmill granting 25 steps/sec with 20x speed multiplier!",
 	},
-	["MagentaTreadmillRobux"] = {
-		Id = "MagentaTreadmillRobux",
-		DisplayName = "Magenta Treadmill (Robux)",
-		Aliases = { "MagentaTreadmillRobux", "Magenta Treadmill", "Magenta" },
+	["GoldenTreadmillRobux"] = {
+		Id = "GoldenTreadmillRobux",
+		DisplayName = "Golden Treadmill (Robux)",
+		Aliases = { "GoldenTreadmillRobux", "Golden Treadmill", "Gold Treadmill", "Gold", "Golden" },
 		StepsPerSecond = 40,
-		BaseSpeedPerStep = 3,
+		BaseSpeedPerStep = 50, -- 50x Multiplier
 		RequiredRebirths = 0,
 		IsRobux = true,
 		DevProductId = 0, -- Set your DevProduct ID here
 		RobuxPrice = 499,
-		Description = "Ultimate Magenta Treadmill granting 40 steps/sec with 3x base efficiency!",
+		Description = "Supreme Golden VIP Treadmill granting 40 steps/sec with 50x speed multiplier!",
 	},
 }
 
-local DEFAULT_TREADMILL: TreadmillDefinition = TREADMILL_CATALOG["BlackTreadmill"]
+local DEFAULT_TREADMILL: TreadmillDefinition = TREADMILL_CATALOG["GreenTreadmill"]
 
 local TreadmillConfig = {
 	TREADMILLS = TREADMILL_CATALOG,
@@ -133,7 +142,6 @@ local TreadmillConfig = {
 
 --[[
     Finds matching TreadmillDefinition by model name or keyword pattern.
-    Example: "GoldenTreadmillRobux" -> GoldenTreadmillRobux definition
 ]]
 function TreadmillConfig.getTreadmillConfig(modelName: string): TreadmillDefinition
 	local cleanName = string.lower(string.gsub(modelName, "%s+", ""))
@@ -156,8 +164,8 @@ function TreadmillConfig.getTreadmillConfig(modelName: string): TreadmillDefinit
 		end
 	end
 
-	-- Keyword fallbacks
-	if string.find(cleanName, "magenta") then
+	-- Keyword fallbacks (order matters: check Robux prefixes first)
+	if string.find(cleanName, "magenta") or string.find(cleanName, "pink") then
 		return TREADMILL_CATALOG["MagentaTreadmillRobux"]
 	elseif string.find(cleanName, "gold") then
 		return TREADMILL_CATALOG["GoldenTreadmillRobux"]
@@ -165,14 +173,14 @@ function TreadmillConfig.getTreadmillConfig(modelName: string): TreadmillDefinit
 		return TREADMILL_CATALOG["SilverTreadmillRobux"]
 	elseif string.find(cleanName, "purple") then
 		return TREADMILL_CATALOG["PurpleTreadmill"]
-	elseif string.find(cleanName, "red") then
-		return TREADMILL_CATALOG["RedTreadmill"]
-	elseif string.find(cleanName, "green") then
-		return TREADMILL_CATALOG["GreenTreadmill"]
-	elseif string.find(cleanName, "blue") then
-		return TREADMILL_CATALOG["BlueTreadmill"]
 	elseif string.find(cleanName, "black") then
 		return TREADMILL_CATALOG["BlackTreadmill"]
+	elseif string.find(cleanName, "red") then
+		return TREADMILL_CATALOG["RedTreadmill"]
+	elseif string.find(cleanName, "blue") or string.find(cleanName, "cyan") then
+		return TREADMILL_CATALOG["BlueTreadmill"]
+	elseif string.find(cleanName, "green") then
+		return TREADMILL_CATALOG["GreenTreadmill"]
 	end
 
 	return DEFAULT_TREADMILL

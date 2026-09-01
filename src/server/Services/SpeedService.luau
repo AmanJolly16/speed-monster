@@ -137,9 +137,9 @@ function SpeedService:_handleSpeedTick(player: Player, payload: unknown): ()
 		return
 	end
 
-	-- Must have moved at least a small threshold to qualify as a step
-	if distance < 0.25 then
-		if (now - track.LastTickTime) > 0.5 then
+	-- Must have moved at least a small threshold to qualify as a step (calibrated for slow starting speeds)
+	if distance < 0.10 then
+		if (now - track.LastTickTime) > 0.6 then
 			track.LastPosition = currentPos
 			track.LastTickTime = now
 		end

@@ -66,4 +66,11 @@ function SoundUtil.playSound(soundName: string, customVolume: number?, customPit
 	return sound
 end
 
+--[[
+    Plays standard UI click sound.
+]]
+function SoundUtil.playClick(customVolume: number?): Sound?
+	return SoundUtil.playSound("ClickOnUi", customVolume or 0.6)
+end
+
 return SoundUtil

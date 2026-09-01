@@ -53,7 +53,7 @@ function DataController:Init(): ()
 				self.GemsChanged:Fire(newData.Gems)
 			end
 			if oldData.Level ~= newData.Level then
-				self.LevelChanged:Fire(newData.Level)
+				self.LevelChanged:Fire(newData.Level, oldData.Level)
 			end
 			if oldData.Rebirths ~= newData.Rebirths then
 				self.RebirthsChanged:Fire(newData.Rebirths)

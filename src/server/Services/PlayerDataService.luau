@@ -63,6 +63,7 @@ function PlayerDataService.new()
 
 	self.ProfileLoaded = Signal.new() :: Signal.Signal<Player, PlayerProfile>
 	self.ProfileRemoving = Signal.new() :: Signal.Signal<Player>
+	self.SpeedGained = Signal.new() :: Signal.Signal<Player, number>
 
 	return self
 end
@@ -241,7 +242,15 @@ function PlayerDataService:Mutate(player: Player, mutator: (profile: PlayerProfi
 		return false
 	end
 
+	local oldSpeed = data.Speed or 0
+
 	mutator(data)
+
+	local newSpeed = data.Speed or 0
+	if newSpeed > oldSpeed then
+		self.SpeedGained:Fire(player, newSpeed - oldSpeed)
+	end
+
 	PlayerRemotes.SyncData:FireClient(player, { Data = data })
 	return true
 end
@@ -275,6 +284,7 @@ function PlayerDataService:Destroy(): ()
 	table.clear(self._connections)
 	self.ProfileLoaded:Destroy()
 	self.ProfileRemoving:Destroy()
+	self.SpeedGained:Destroy()
 end
 
 return PlayerDataService

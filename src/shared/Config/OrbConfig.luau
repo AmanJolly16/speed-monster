@@ -28,9 +28,9 @@ local Orbs: { [string]: OrbDefinition } = {
 		Rarity = "Rare",
 		SpawnWeight = 15,
 		BaseReward = 20, -- Red -> 20 Speed
-		LightColor = Color3.fromRGB(255, 35, 35),
-		LightRange = 15,
-		LightBrightness = 4.5,
+		LightColor = Color3.fromRGB(255, 45, 45),
+		LightRange = 9,
+		LightBrightness = 1.2,
 		LevitationSpeed = 3.0,
 		BobHeight = 0.7,
 		RotationSpeed = 2.5,
@@ -42,25 +42,11 @@ local Orbs: { [string]: OrbDefinition } = {
 		Rarity = "Uncommon",
 		SpawnWeight = 25,
 		BaseReward = 15, -- Orange -> 15 Speed
-		LightColor = Color3.fromRGB(255, 125, 0),
-		LightRange = 14,
-		LightBrightness = 4.0,
+		LightColor = Color3.fromRGB(255, 135, 20),
+		LightRange = 9,
+		LightBrightness = 1.2,
 		LevitationSpeed = 2.8,
 		BobHeight = 0.6,
-		RotationSpeed = 2.0,
-	},
-	["GoldOrb"] = {
-		Id = "GoldOrb",
-		ModelName = "GoldOrb",
-		Type = "Speed",
-		Rarity = "Common",
-		SpawnWeight = 30,
-		BaseReward = 10, -- Yellow / Gold -> 10 Speed
-		LightColor = Color3.fromRGB(255, 215, 0),
-		LightRange = 13,
-		LightBrightness = 4.0,
-		LevitationSpeed = 2.6,
-		BobHeight = 0.55,
 		RotationSpeed = 2.0,
 	},
 	["YellowOrb"] = {
@@ -69,10 +55,24 @@ local Orbs: { [string]: OrbDefinition } = {
 		Type = "Speed",
 		Rarity = "Common",
 		SpawnWeight = 30,
-		BaseReward = 10, -- Yellow -> 10 Speed
-		LightColor = Color3.fromRGB(255, 215, 0),
-		LightRange = 13,
-		LightBrightness = 4.0,
+		BaseReward = 10, -- Yellow / Gold -> 10 Speed
+		LightColor = Color3.fromRGB(255, 220, 50),
+		LightRange = 8,
+		LightBrightness = 1.0,
+		LevitationSpeed = 2.6,
+		BobHeight = 0.55,
+		RotationSpeed = 2.0,
+	},
+	["GoldOrb"] = {
+		Id = "GoldOrb",
+		ModelName = "YellowOrb", -- Fallback alias to YellowOrb in Studio
+		Type = "Speed",
+		Rarity = "Common",
+		SpawnWeight = 0, -- Replaced by YellowOrb
+		BaseReward = 10,
+		LightColor = Color3.fromRGB(255, 220, 50),
+		LightRange = 8,
+		LightBrightness = 1.0,
 		LevitationSpeed = 2.6,
 		BobHeight = 0.55,
 		RotationSpeed = 2.0,
@@ -84,9 +84,9 @@ local Orbs: { [string]: OrbDefinition } = {
 		Rarity = "Common",
 		SpawnWeight = 40,
 		BaseReward = 5, -- Blue -> 5 Speed
-		LightColor = Color3.fromRGB(0, 180, 255),
-		LightRange = 12,
-		LightBrightness = 3.5,
+		LightColor = Color3.fromRGB(40, 185, 255),
+		LightRange = 8,
+		LightBrightness = 1.0,
 		LevitationSpeed = 2.5,
 		BobHeight = 0.5,
 		RotationSpeed = 1.5,
@@ -99,8 +99,8 @@ local Orbs: { [string]: OrbDefinition } = {
 		SpawnWeight = 15,
 		BaseReward = 3, -- Gem -> 3 Gems
 		LightColor = Color3.fromRGB(0, 255, 200),
-		LightRange = 12,
-		LightBrightness = 4.0,
+		LightRange = 8,
+		LightBrightness = 1.2,
 		LevitationSpeed = 2.2,
 		BobHeight = 0.5,
 		RotationSpeed = 1.8,
@@ -113,7 +113,7 @@ local OrbConfig = {
 		Orbs["BlueOrb"],
 		Orbs["OrangeOrb"],
 		Orbs["RedOrb"],
-		Orbs["GoldOrb"],
+		Orbs["YellowOrb"],
 		Orbs["Gem"],
 	},
 
@@ -127,6 +127,9 @@ local OrbConfig = {
 }
 
 function OrbConfig.getOrb(id: string): OrbDefinition?
+	if id == "GoldOrb" then
+		return Orbs["YellowOrb"]
+	end
 	return Orbs[id] or Orbs["BlueOrb"]
 end
 

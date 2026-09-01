@@ -70,18 +70,21 @@ function AudioController:Init(): ()
 		self._windSound.Volume = 0
 	end
 
-	-- Level up audio listener (plays user's LevelUp sound in SoundService)
-	self._dataController.LevelChanged:Connect(function()
-		SoundUtil.playSound("LevelUp", 0.75)
+	local lastRebirthTime = 0
+
+	-- Level up audio listener (plays LevelUp sound ONLY on actual level increases, never on rebirth reset)
+	self._dataController.LevelChanged:Connect(function(newLevel: number, oldLevel: number?)
+		local isRebirthing = (os.clock() - lastRebirthTime) < 2.5
+		local isActualLevelUp = (oldLevel ~= nil) and (newLevel > oldLevel)
+		if isActualLevelUp and not isRebirthing and newLevel > 1 then
+			SoundUtil.playSound("LevelUp", 0.75)
+		end
 	end)
 
-	-- Rebirth audio listener (plays user's RebirthAudio sound in SoundService)
-	self._dataController.RebirthsChanged:Connect(function()
-		SoundUtil.playSound("RebirthAudio", 0.85)
-	end)
-
+	-- Rebirth audio listener (plays RebirthAudio sound ONCE on RebirthOccurred event)
 	RebirthRemotes.RebirthOccurred.OnClientEvent:Connect(function()
-		SoundUtil.playSound("RebirthAudio", 0.85)
+		lastRebirthTime = os.clock()
+		SoundUtil.playSound("RebirthAudio", 0.90)
 	end)
 end
 
