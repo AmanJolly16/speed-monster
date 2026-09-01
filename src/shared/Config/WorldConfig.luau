@@ -2,7 +2,7 @@
 --[[
     WorldConfig.luau
     Centralized configuration for worlds, portals, rebirth requirements,
-    treadmill tiers, and collectible definitions.
+    treadmill tiers, collectible definitions, and color-tiered aerial hoops.
 ]]
 
 export type TreadmillStation = {
@@ -81,7 +81,6 @@ local Worlds: { [string]: WorldDefinition } = {
 		},
 		Description = "An AFK sanctuary where you can stand on treadmills to passively gain speed.",
 	},
-	-- Future Extensible World Example
 	["CyberCity"] = {
 		Id = "CyberCity",
 		DisplayName = "Cyber City",
@@ -134,14 +133,14 @@ local WorldConfig = {
 	RAMP_BASE_LAUNCH_SPEED = 95,
 	RAMP_UPWARD_LAUNCH_SPEED = 42,
 	RAMP_SUPER_BOOST_MULTIPLIER = 1.3,
-	RAMP_MAX_SPEED_THRESHOLD = 110, -- Players above this velocity won't get boosted to prevent overshooting map
-	RAMP_JUMP_BOOST_DURATION = 0.8, -- Temporary extra jump lift (seconds)
-	HOOP_BASE_SPEED_REWARD = 50,    -- Base speed reward (scaled by total multiplier)
+	RAMP_MAX_SPEED_THRESHOLD = 110,
+	RAMP_JUMP_BOOST_DURATION = 0.8,
+	HOOP_BASE_SPEED_REWARD = 150,
 	HOOP_BASE_GEM_REWARD = 2,
-	HOOP_COOLDOWN_PER_PLAYER = 5.0, -- 5-second cooldown per player
+	HOOP_COOLDOWN_PER_PLAYER = 5.0,
 
 	-- Obby Chests
-	CHEST_COOLDOWN_SECONDS = 12 * 3600, -- 12 hours
+	CHEST_COOLDOWN_SECONDS = 12 * 3600,
 	DEFAULT_CHEST_GEM_REWARD = 500,
 }
 
@@ -151,6 +150,77 @@ end
 
 function WorldConfig.getCollectible(id: string): CollectibleType?
 	return Collectibles[id]
+end
+
+--[[
+    Extracts base speed reward and theme color for Aerial Hoops based on color/name:
+    - Purple: 600 Base Speed
+    - Green: 400 Base Speed
+    - Light Blue / Blue: 200 Base Speed
+    - Orange: 150 Base Speed
+]]
+function WorldConfig.getHoopBaseRewardAndTheme(inst: Instance, primaryPart: BasePart?): (number, Color3)
+	local attr = inst:GetAttribute("Reward") or inst:GetAttribute("SpeedReward") or inst:GetAttribute("BaseReward")
+	if typeof(attr) == "number" then
+		local c = primaryPart and primaryPart.Color or Color3.fromRGB(255, 140, 0)
+		return attr, c
+	end
+
+	local nameLower = string.lower(inst.Name)
+	if primaryPart then
+		nameLower ..= " " .. string.lower(primaryPart.Name)
+	end
+	if inst.Parent then
+		nameLower ..= " " .. string.lower(inst.Parent.Name)
+	end
+
+	if string.find(nameLower, "purple") or string.find(nameLower, "violet") or string.find(nameLower, "magenta") then
+		return 600, Color3.fromRGB(185, 60, 255)
+	elseif string.find(nameLower, "green") or string.find(nameLower, "lime") then
+		return 400, Color3.fromRGB(0, 255, 100)
+	elseif string.find(nameLower, "blue") or string.find(nameLower, "cyan") or string.find(nameLower, "teal") or string.find(nameLower, "aqua") then
+		return 200, Color3.fromRGB(0, 190, 255)
+	elseif string.find(nameLower, "orange") or string.find(nameLower, "yellow") or string.find(nameLower, "gold") or string.find(nameLower, "amber") then
+		return 150, Color3.fromRGB(255, 140, 0)
+	end
+
+	-- Extract color from Part
+	local color: Color3? = nil
+	if primaryPart and primaryPart.Color ~= Color3.fromRGB(163, 162, 165) and primaryPart.Color ~= Color3.fromRGB(255, 255, 255) then
+		color = primaryPart.Color
+	end
+
+	if not color and inst:IsA("Model") then
+		for _, desc in inst:GetDescendants() do
+			if desc:IsA("BasePart") and desc.Name ~= "HoopCenterTrigger" then
+				local c = desc.Color
+				if not (math.abs(c.R - c.G) < 0.05 and math.abs(c.G - c.B) < 0.05) then
+					color = c
+					break
+				end
+			end
+		end
+	end
+
+	if color then
+		local h, s, v = color:ToHSV()
+		-- Purple: hue ~ 0.68 to 0.88 (245° to 316°)
+		if (h >= 0.68 and h <= 0.88) or (color.R > 0.4 and color.B > 0.4 and color.G < 0.4) then
+			return 600, color
+		-- Green: hue ~ 0.22 to 0.48 (80° to 172°)
+		elseif (h >= 0.22 and h < 0.48) or (color.G > color.R and color.G > color.B) then
+			return 400, color
+		-- Blue / Cyan: hue ~ 0.48 to 0.68 (172° to 245°)
+		elseif (h >= 0.48 and h < 0.68) or (color.B > color.R and color.B > 0.35) then
+			return 200, color
+		-- Orange / Yellow: hue < 0.18 or hue > 0.94
+		elseif (h <= 0.18 or h >= 0.94) or (color.R > 0.6 and color.G > 0.2 and color.B < 0.3) then
+			return 150, color
+		end
+		return 150, color
+	end
+
+	return 150, Color3.fromRGB(255, 140, 0)
 end
 
 return WorldConfig

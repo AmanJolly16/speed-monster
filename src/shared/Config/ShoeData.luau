@@ -2,7 +2,18 @@
 --[[
     ShoeData.luau
     Centralized configuration for all 10 shoe stations on TreadMillIsland (FULL SHOE AREA -> Shoe Areas).
-    Shoes unlock and equip based on the player's active Speed stat.
+    Multipliers and speed requirements:
+    1. 1x - Free (0 Speed)
+    2. 2x - 100 Speed
+    3. 2.5x - Robux
+    4. 3x - 500 Speed
+    5. 4x - 2,000 Speed (2k)
+    6. 6x - 10,000 Speed (10k)
+    7. 8x - 25,000 Speed (25k)
+    8. 10x - 50,000 Speed (50k)
+    9. 15x - 250,000 Speed (250k)
+    10. 20x - 1,000,000 Speed (1m)
+    Shoes auto-equip as soon as a higher-tier shoe becomes available.
     Upon Rebirth (when Speed resets to 0), equipped shoes automatically revert to Default.
 ]]
 
@@ -12,6 +23,9 @@ export type ShoeDefinition = {
 	DisplayName: string,
 	RequiredSpeed: number, -- Minimum Speed stat needed to equip
 	Multiplier: number, -- Speed multiplier applied in MultiplierUtil (e.g. 2.0 = 2x speed per step)
+	IsRobux: boolean?,
+	RobuxPrice: number?,
+	DevProductId: number?,
 	Description: string,
 }
 
@@ -22,6 +36,7 @@ local ShoeCatalog: { [string]: ShoeDefinition } = {
 		DisplayName = "Default Shoes",
 		RequiredSpeed = 0,
 		Multiplier = 1.0,
+		IsRobux = false,
 		Description = "Standard everyday shoes.",
 	},
 	["Shoe_1"] = {
@@ -29,80 +44,92 @@ local ShoeCatalog: { [string]: ShoeDefinition } = {
 		Index = 1,
 		DisplayName = "Starter Sneakers",
 		RequiredSpeed = 0,
-		Multiplier = 1.5, -- +0.5x Speed
-		Description = "Lightweight starter sneakers granting a +50% speed boost.",
+		Multiplier = 1.0, -- 1x (Free)
+		IsRobux = false,
+		Description = "Free starter shoes with base 1.0x speed.",
 	},
 	["Shoe_2"] = {
 		Id = "Shoe_2",
 		Index = 2,
 		DisplayName = "Runner Spikes",
-		RequiredSpeed = 250,
-		Multiplier = 2.0, -- +1.0x Speed
-		Description = "Aerodynamic track spikes granting 2.0x speed.",
+		RequiredSpeed = 100,
+		Multiplier = 2.0, -- 2x (100 Speed)
+		IsRobux = false,
+		Description = "Aerodynamic track spikes granting 2.0x speed multiplier.",
 	},
 	["Shoe_3"] = {
 		Id = "Shoe_3",
 		Index = 3,
-		DisplayName = "Turbo Striders",
-		RequiredSpeed = 1000,
-		Multiplier = 2.8, -- +1.8x Speed
-		Description = "Turbocharged running shoes granting 2.8x speed.",
+		DisplayName = "VIP Turbo Striders",
+		RequiredSpeed = 0,
+		Multiplier = 2.5, -- 2.5x (Robux)
+		IsRobux = true,
+		RobuxPrice = 99,
+		DevProductId = 0,
+		Description = "Exclusive VIP running shoes delivering 2.5x speed multiplier.",
 	},
 	["Shoe_4"] = {
 		Id = "Shoe_4",
 		Index = 4,
 		DisplayName = "Plasma Dashers",
-		RequiredSpeed = 3500,
-		Multiplier = 3.8, -- +2.8x Speed
-		Description = "Plasma-infused sneakers granting 3.8x speed.",
+		RequiredSpeed = 500,
+		Multiplier = 3.0, -- 3x (500 Speed)
+		IsRobux = false,
+		Description = "Plasma-infused sneakers granting 3.0x speed multiplier.",
 	},
 	["Shoe_5"] = {
 		Id = "Shoe_5",
 		Index = 5,
 		DisplayName = "Cyber Jets",
-		RequiredSpeed = 10000,
-		Multiplier = 5.0, -- +4.0x Speed
-		Description = "Rocket-assisted futuristic boots delivering 5.0x speed.",
+		RequiredSpeed = 2000,
+		Multiplier = 4.0, -- 4x (2k Speed)
+		IsRobux = false,
+		Description = "Rocket-assisted futuristic boots delivering 4.0x speed multiplier.",
 	},
 	["Shoe_6"] = {
 		Id = "Shoe_6",
 		Index = 6,
 		DisplayName = "Inferno Kicks",
-		RequiredSpeed = 30000,
-		Multiplier = 6.5, -- +5.5x Speed
-		Description = "Blazing flame runners granting 6.5x speed.",
+		RequiredSpeed = 10000,
+		Multiplier = 6.0, -- 6x (10k Speed)
+		IsRobux = false,
+		Description = "Blazing flame runners granting 6.0x speed multiplier.",
 	},
 	["Shoe_7"] = {
 		Id = "Shoe_7",
 		Index = 7,
 		DisplayName = "Lightning Boosters",
-		RequiredSpeed = 100000,
-		Multiplier = 8.5, -- +7.5x Speed
-		Description = "Electrified storm shoes granting 8.5x speed.",
+		RequiredSpeed = 25000,
+		Multiplier = 8.0, -- 8x (25k Speed)
+		IsRobux = false,
+		Description = "Electrified storm shoes granting 8.0x speed multiplier.",
 	},
 	["Shoe_8"] = {
 		Id = "Shoe_8",
 		Index = 8,
 		DisplayName = "Quantum Striders",
-		RequiredSpeed = 350000,
-		Multiplier = 11.0, -- +10.0x Speed
-		Description = "Subatomic warp boots granting 11.0x speed.",
+		RequiredSpeed = 50000,
+		Multiplier = 10.0, -- 10x (50k Speed)
+		IsRobux = false,
+		Description = "Subatomic warp boots granting 10.0x speed multiplier.",
 	},
 	["Shoe_9"] = {
 		Id = "Shoe_9",
 		Index = 9,
 		DisplayName = "Celestial Walkers",
-		RequiredSpeed = 1200000,
-		Multiplier = 15.0, -- +14.0x Speed
-		Description = "Cosmic anti-gravity boots delivering 15.0x speed.",
+		RequiredSpeed = 250000,
+		Multiplier = 15.0, -- 15x (250k Speed)
+		IsRobux = false,
+		Description = "Cosmic anti-gravity boots delivering 15.0x speed multiplier.",
 	},
 	["Shoe_10"] = {
 		Id = "Shoe_10",
 		Index = 10,
 		DisplayName = "Godspeed Boots",
-		RequiredSpeed = 5000000,
-		Multiplier = 21.0, -- +20.0x Speed
-		Description = "Divine velocity boots granting a massive 21.0x speed!",
+		RequiredSpeed = 1000000,
+		Multiplier = 20.0, -- 20x (1m Speed)
+		IsRobux = false,
+		Description = "Divine velocity boots granting a massive 20.0x speed multiplier!",
 	},
 }
 
@@ -145,7 +172,6 @@ end
     Parses model names like "Shoe Area 5" or "Shoe Area 10" and returns matching config
 ]]
 function ShoeData.getShoeByAreaName(areaName: string): ShoeDefinition?
-	-- Extract digits from name
 	local numStr = string.match(areaName, "%d+")
 	if numStr then
 		local index = tonumber(numStr)
@@ -154,6 +180,29 @@ function ShoeData.getShoeByAreaName(areaName: string): ShoeDefinition?
 		end
 	end
 	return nil
+end
+
+--[[
+    Finds the highest-multiplier shoe that a player is currently eligible to equip.
+]]
+function ShoeData.getBestEligibleShoe(speedStat: number, ownedShoes: { [string]: boolean }?): ShoeDefinition
+	local bestShoe = ShoeCatalog["Shoe_1"] or ShoeCatalog["Default"]
+	local owned = ownedShoes or {}
+
+	for _, shoe in ipairs(OrderedShoes) do
+		local isEligible = false
+		if shoe.IsRobux == true then
+			isEligible = owned[shoe.Id] == true
+		else
+			isEligible = speedStat >= shoe.RequiredSpeed
+		end
+
+		if isEligible and shoe.Multiplier > bestShoe.Multiplier then
+			bestShoe = shoe
+		end
+	end
+
+	return bestShoe
 end
 
 return ShoeData

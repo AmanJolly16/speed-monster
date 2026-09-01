@@ -6,9 +6,10 @@
     - Requests authoritative server mount with occupancy and Robux verification
     - Directly triggers native MarketplaceService:PromptProductPurchase when stepping on Robux treadmills
     - Aligns player onto the conveyor belt facing North (+X axis) and plays realistic walk-in-place animation (Action4 priority)
-    - Locks physical position on the belt during AFK grind
+    - Locks physical position on the belt during AFK grind with velocity damping
     - Detects player movement input (WASD / Thumbstick / Jump) to seamlessly dismount and resume normal gameplay
-    - Displays beautiful, colorful vibrant gradient pill notifications (no black background)
+    - Listens for server-initiated dismount events to stay 100% in sync
+    - Displays beautiful, colorful vibrant gradient pill notifications
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -56,10 +57,11 @@ function TreadmillController.new(dataController: any, settingsController: any?)
 end
 
 function TreadmillController:Init(): ()
-	-- Listen for step audio/feedback events from server
-	WorldRemotes.TreadmillStep.OnClientEvent:Connect(function(speedGain: number, treadmillName: string)
-		if self._mountedTreadmillId then
-			SoundUtil.playSound("ClickOnUi", 0.15)
+	-- Server-initiated dismount synchronization
+	WorldRemotes.RequestTreadmillDismount.OnClientEvent:Connect(function()
+		if self._mountedTreadmillId ~= nil then
+			print("[TreadmillController] Received server dismount event. Synchronizing dismount...")
+			self:Dismount()
 		end
 	end)
 
@@ -104,7 +106,7 @@ function TreadmillController:Start(): ()
 		end)
 	)
 
-	-- 3. Movement & Dismount input listener
+	-- 3. Movement & Dismount input listener running on RenderStepped
 	table.insert(
 		self._connections,
 		RunService.RenderStepped:Connect(function()
@@ -295,6 +297,10 @@ function TreadmillController:_checkDismountInput(): ()
 		return
 	end
 
+	-- Lock physical velocity while mounted to prevent accidental drift/pushing
+	rootPart.AssemblyLinearVelocity = Vector3.zero
+	rootPart.AssemblyAngularVelocity = Vector3.zero
+
 	-- Check for player movement input (WASD / Thumbstick or Jump)
 	local isMoving = humanoid.MoveDirection.Magnitude > 0.05
 	local isJumping = humanoid.Jump or UserInputService:IsKeyDown(Enum.KeyCode.Space)
@@ -352,7 +358,7 @@ type ColorfulToastConfig = {
 }
 
 --[[
-    Displays a vibrant, colorful, game-styled gradient pill toast notification (no black background).
+    Displays a vibrant, colorful, game-styled gradient pill toast notification.
 ]]
 function TreadmillController:_showColorfulToast(toast: ColorfulToastConfig): ()
 	local playerGui = localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
@@ -360,10 +366,20 @@ function TreadmillController:_showColorfulToast(toast: ColorfulToastConfig): ()
 		return
 	end
 
-	local screenGui = (playerGui:FindFirstChild("ScreenGui") or playerGui:FindFirstChildOfClass("ScreenGui")) :: ScreenGui?
-	if not screenGui then
-		return
+	local feedbackGui = playerGui:FindFirstChild("SpeedMonsterFeedbackGui") :: ScreenGui?
+	if not feedbackGui then
+		local newGui = Instance.new("ScreenGui")
+		newGui.Name = "SpeedMonsterFeedbackGui"
+		newGui.ResetOnSpawn = false
+		newGui.DisplayOrder = 999
+		newGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		newGui.IgnoreGuiInset = true
+		newGui.Enabled = true
+		newGui.Parent = playerGui
+		feedbackGui = newGui
 	end
+
+	feedbackGui.Enabled = true
 
 	-- Cleanup previous active toast
 	if self._activeToastGui and self._activeToastGui.Parent then
@@ -371,16 +387,15 @@ function TreadmillController:_showColorfulToast(toast: ColorfulToastConfig): ()
 		self._activeToastGui = nil
 	end
 
-	-- Main Floating Vibrant Pill Card
 	local card = Instance.new("Frame")
 	card.Name = "TreadmillToastCard"
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.Position = UDim2.new(0.5, 0, 0.79, 0)
-	card.Size = UDim2.new(0, 430, 0, 52)
+	card.Size = UDim2.new(0, 440, 0, 52)
 	card.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	card.BackgroundTransparency = 0.0
 	card.ZIndex = 250
-	card.Parent = screenGui
+	card.Parent = feedbackGui
 	self._activeToastGui = card
 
 	local gradient = Instance.new("UIGradient")
@@ -412,7 +427,7 @@ function TreadmillController:_showColorfulToast(toast: ColorfulToastConfig): ()
 	iconBadge.Parent = card
 
 	local iconCorner = Instance.new("UICorner")
-	iconCorner.CornerRadius = UDim.new(1, 0) -- Circular
+	iconCorner.CornerRadius = UDim.new(1, 0)
 	iconCorner.Parent = iconBadge
 
 	local iconLabel = Instance.new("TextLabel")
@@ -494,12 +509,7 @@ function TreadmillController:_showColorfulToast(toast: ColorfulToastConfig): ()
 	end)
 end
 
-function TreadmillController:IsMounted(): boolean
-	return self._mountedTreadmillId ~= nil
-end
-
 function TreadmillController:Destroy(): ()
-	self:Dismount()
 	for _, conn in self._connections do
 		conn:Disconnect()
 	end

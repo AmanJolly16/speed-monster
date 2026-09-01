@@ -21,27 +21,27 @@ export type OrbDefinition = {
 }
 
 local Orbs: { [string]: OrbDefinition } = {
-	["BlueOrb"] = {
-		Id = "BlueOrb",
-		ModelName = "BlueOrb",
+	["RedOrb"] = {
+		Id = "RedOrb",
+		ModelName = "RedOrb",
 		Type = "Speed",
-		Rarity = "Common",
-		SpawnWeight = 40, -- 40%
-		BaseReward = 15,
-		LightColor = Color3.fromRGB(0, 180, 255),
-		LightRange = 12,
-		LightBrightness = 3.5,
-		LevitationSpeed = 2.5,
-		BobHeight = 0.5,
-		RotationSpeed = 1.5,
+		Rarity = "Rare",
+		SpawnWeight = 15,
+		BaseReward = 20, -- Red -> 20 Speed
+		LightColor = Color3.fromRGB(255, 35, 35),
+		LightRange = 15,
+		LightBrightness = 4.5,
+		LevitationSpeed = 3.0,
+		BobHeight = 0.7,
+		RotationSpeed = 2.5,
 	},
 	["OrangeOrb"] = {
 		Id = "OrangeOrb",
 		ModelName = "OrangeOrb",
 		Type = "Speed",
 		Rarity = "Uncommon",
-		SpawnWeight = 25, -- 25%
-		BaseReward = 35,
+		SpawnWeight = 25,
+		BaseReward = 15, -- Orange -> 15 Speed
 		LightColor = Color3.fromRGB(255, 125, 0),
 		LightRange = 14,
 		LightBrightness = 4.0,
@@ -49,41 +49,55 @@ local Orbs: { [string]: OrbDefinition } = {
 		BobHeight = 0.6,
 		RotationSpeed = 2.0,
 	},
-	["RedOrb"] = {
-		Id = "RedOrb",
-		ModelName = "RedOrb",
-		Type = "Speed",
-		Rarity = "Rare",
-		SpawnWeight = 15, -- 15%
-		BaseReward = 80,
-		LightColor = Color3.fromRGB(255, 30, 30),
-		LightRange = 15,
-		LightBrightness = 4.5,
-		LevitationSpeed = 3.0,
-		BobHeight = 0.7,
-		RotationSpeed = 2.5,
-	},
 	["GoldOrb"] = {
 		Id = "GoldOrb",
 		ModelName = "GoldOrb",
 		Type = "Speed",
-		Rarity = "Epic",
-		SpawnWeight = 10, -- 10%
-		BaseReward = 200,
+		Rarity = "Common",
+		SpawnWeight = 30,
+		BaseReward = 10, -- Yellow / Gold -> 10 Speed
 		LightColor = Color3.fromRGB(255, 215, 0),
-		LightRange = 15,
-		LightBrightness = 4.5,
-		LevitationSpeed = 3.2,
-		BobHeight = 0.8,
-		RotationSpeed = 3.0,
+		LightRange = 13,
+		LightBrightness = 4.0,
+		LevitationSpeed = 2.6,
+		BobHeight = 0.55,
+		RotationSpeed = 2.0,
+	},
+	["YellowOrb"] = {
+		Id = "YellowOrb",
+		ModelName = "YellowOrb",
+		Type = "Speed",
+		Rarity = "Common",
+		SpawnWeight = 30,
+		BaseReward = 10, -- Yellow -> 10 Speed
+		LightColor = Color3.fromRGB(255, 215, 0),
+		LightRange = 13,
+		LightBrightness = 4.0,
+		LevitationSpeed = 2.6,
+		BobHeight = 0.55,
+		RotationSpeed = 2.0,
+	},
+	["BlueOrb"] = {
+		Id = "BlueOrb",
+		ModelName = "BlueOrb",
+		Type = "Speed",
+		Rarity = "Common",
+		SpawnWeight = 40,
+		BaseReward = 5, -- Blue -> 5 Speed
+		LightColor = Color3.fromRGB(0, 180, 255),
+		LightRange = 12,
+		LightBrightness = 3.5,
+		LevitationSpeed = 2.5,
+		BobHeight = 0.5,
+		RotationSpeed = 1.5,
 	},
 	["Gem"] = {
 		Id = "Gem",
 		ModelName = "Gem",
 		Type = "Gem",
 		Rarity = "Rare",
-		SpawnWeight = 10, -- 10%
-		BaseReward = 5,
+		SpawnWeight = 15,
+		BaseReward = 3, -- Gem -> 3 Gems
 		LightColor = Color3.fromRGB(0, 255, 200),
 		LightRange = 12,
 		LightBrightness = 4.0,
@@ -104,7 +118,7 @@ local OrbConfig = {
 	},
 
 	-- Spawning Pool Settings
-	TARGET_MAP_ORBS = 200, -- Simultaneous active orbs on the map (200)
+	TARGET_MAP_ORBS = 150, -- Simultaneous active orbs on the map
 	SPAWN_INTERVAL = 0.2, -- Frequency of background replenisher tick (seconds)
 	ORB_FLOAT_HEIGHT = 3.0, -- Height above ground surface (studs)
 	MAX_RAYCAST_HEIGHT = 400, -- Sky height from which to cast downwards
@@ -113,7 +127,7 @@ local OrbConfig = {
 }
 
 function OrbConfig.getOrb(id: string): OrbDefinition?
-	return Orbs[id]
+	return Orbs[id] or Orbs["BlueOrb"]
 end
 
 --[[

@@ -1,22 +1,27 @@
 --!strict
 --[[
     AudioController.luau
-    Manages sound effects, level-up fanfares, collectible pickup chimes,
-    and velocity-driven dynamic wind rush audio.
+    Manages sound effects, level-up fanfares, rebirth celebration audio,
+    collectible pickup chimes, and velocity-driven dynamic wind rush audio.
 ]]
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
+local RebirthRemotes = require(ReplicatedStorage.Shared.Utility.Network.RebirthRemotes)
+
 local localPlayer = Players.LocalPlayer
 
--- Standard Roblox built-in sound assets
+-- Standard Roblox built-in sound fallback assets
 local SOUND_IDS = {
 	WindRush = "rbxassetid://9114223171", -- Dynamic wind rush loop
 	LevelUp = "rbxassetid://5153734608", -- Fanfare chime
+	RebirthAudio = "rbxassetid://5153734608", -- Rebirth celebration sound
 	OrbPickup = "rbxassetid://9069609200", -- Speed orb pickup
 	GemPickup = "rbxassetid://9069609200", -- Gem crystal chime
 	RampLaunch = "rbxassetid://9114223171", -- Launch impulse whoosh
@@ -65,9 +70,18 @@ function AudioController:Init(): ()
 		self._windSound.Volume = 0
 	end
 
-	-- Level up fanfare listener
+	-- Level up audio listener (plays user's LevelUp sound in SoundService)
 	self._dataController.LevelChanged:Connect(function()
-		self:PlaySound("LevelUp", 0.7)
+		SoundUtil.playSound("LevelUp", 0.75)
+	end)
+
+	-- Rebirth audio listener (plays user's RebirthAudio sound in SoundService)
+	self._dataController.RebirthsChanged:Connect(function()
+		SoundUtil.playSound("RebirthAudio", 0.85)
+	end)
+
+	RebirthRemotes.RebirthOccurred.OnClientEvent:Connect(function()
+		SoundUtil.playSound("RebirthAudio", 0.85)
 	end)
 end
 
@@ -98,13 +112,7 @@ function AudioController:Start(): ()
 end
 
 function AudioController:PlaySound(name: string, customVolume: number?): ()
-	local sound = self._sounds[name]
-	if sound then
-		local sfxVol = (self._settingsController:GetProfile() and self._settingsController._sfxVolume or 100) / 100
-		local baseVol = customVolume or 0.5
-		sound.Volume = baseVol * sfxVol
-		sound:Play()
-	end
+	SoundUtil.playSound(name, customVolume)
 end
 
 function AudioController:_updateWindAudio(): ()

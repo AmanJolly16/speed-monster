@@ -342,16 +342,15 @@ function CollectibleService:ClaimOrb(player: Player, orbId: string): { success: 
 	self._activeCount = math.max(0, self._activeCount - 1)
 
 	local orbDef = orb.OrbDef
-	local rewardAmount = orbDef.BaseReward
+	local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player)
+		or { ShoeMultiplier = 1.0, TrailMultiplier = 0.0 }
+	local rewardAmount = MultiplierUtil.calculateSpeedGain(orbDef.BaseReward, {
+		Rebirths = profile.Rebirths,
+		ShoeMultiplier = equipMults.ShoeMultiplier,
+		TrailMultiplier = equipMults.TrailMultiplier,
+	})
 
 	if orbDef.Type == "Speed" then
-		local equipMults = self._equipmentService:GetMultipliers(player)
-		rewardAmount = MultiplierUtil.calculateSpeedGain(orbDef.BaseReward, {
-			Rebirths = profile.Rebirths,
-			ShoeMultiplier = equipMults.ShoeMultiplier,
-			TrailMultiplier = equipMults.TrailMultiplier,
-		})
-
 		self._playerDataService:Mutate(player, function(p)
 			p.Speed += rewardAmount
 			local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)

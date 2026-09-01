@@ -2,11 +2,12 @@
 --[[
     EquipmentService.luau
     Authoritative server service managing Shoes, Trails, purchases, character visual attachments,
-    and equipment multiplier calculations.
+    auto-equipping better shoes, and equipment multiplier calculations.
 ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local ShoeData = require(ReplicatedStorage.Shared.Config.ShoeData)
 local TrailData = require(ReplicatedStorage.Shared.Config.TrailData)
@@ -59,24 +60,25 @@ function EquipmentService:Start(): ()
 		task.spawn(function()
 			local rootPart = character:WaitForChild("HumanoidRootPart", 5) :: BasePart?
 			if rootPart then
-				-- Wait up to 3s if profile is still loading
 				local waited = 0
 				while not self._playerDataService:Get(player) and waited < 3 and player.Parent == Players do
 					task.wait(0.1)
 					waited += 0.1
 				end
 				self:_applyCharacterVisuals(player, character)
+				self:CheckAutoEquipBestShoe(player)
 			end
 		end)
 	end
 
-	-- Apply visuals when profile finishes loading from DataStore
+	-- Apply visuals & auto-equip check when profile finishes loading from DataStore
 	table.insert(
 		self._connections,
 		self._playerDataService.ProfileLoaded:Connect(function(player: Player, _profile: any)
 			if player.Character then
 				self:_applyCharacterVisuals(player, player.Character)
 			end
+			self:CheckAutoEquipBestShoe(player)
 		end)
 	)
 
@@ -97,6 +99,51 @@ function EquipmentService:Start(): ()
 			onCharacterAdded(player, character)
 		end)
 	end
+
+	-- Periodic auto-equip check (every 0.5 seconds for all active players)
+	task.spawn(function()
+		while true do
+			task.wait(0.5)
+			for _, player in Players:GetPlayers() do
+				self:CheckAutoEquipBestShoe(player)
+			end
+		end
+	end)
+end
+
+--[[
+    Evaluates player speed and owned inventory to auto-equip the highest-tier eligible shoe.
+]]
+function EquipmentService:CheckAutoEquipBestShoe(player: Player): boolean
+	local profile = self._playerDataService:Get(player)
+	if not profile then
+		return false
+	end
+
+	local bestShoe = ShoeData.getBestEligibleShoe(profile.Speed, profile.OwnedShoes)
+	local currentShoe = ShoeData.getShoe(profile.EquippedShoe or "Default")
+	local currentMultiplier = currentShoe and currentShoe.Multiplier or 1.0
+
+	if bestShoe and bestShoe.Multiplier > currentMultiplier then
+		self._playerDataService:Mutate(player, function(p)
+			p.OwnedShoes[bestShoe.Id] = true
+			p.EquippedShoe = bestShoe.Id
+		end)
+
+		self.ShoeEquipped:Fire(player, bestShoe.Id)
+		EquipmentRemotes.EquipmentChanged:FireClient(player, {
+			Type = "Shoe",
+			Id = bestShoe.Id,
+			AutoEquipped = true,
+			DisplayName = bestShoe.DisplayName,
+			Multiplier = bestShoe.Multiplier,
+		})
+
+		print(`[EquipmentService] ⚡ Auto-equipped better shoe '{bestShoe.DisplayName}' ({bestShoe.Multiplier}x) for {player.Name}!`)
+		return true
+	end
+
+	return false
 end
 
 function EquipmentService:EquipShoe(player: Player, shoeId: string): { success: boolean, action: string?, isLocked: boolean?, equippedShoe: string?, message: string }
@@ -110,8 +157,17 @@ function EquipmentService:EquipShoe(player: Player, shoeId: string): { success: 
 		return { success = false, message = "Profile not loaded." }
 	end
 
-	-- Speed requirement validation
-	if profile.Speed < shoeDef.RequiredSpeed then
+	-- Robux vs Speed requirement validation
+	if shoeDef.IsRobux == true then
+		local isOwned = profile.OwnedShoes and profile.OwnedShoes[shoeId] == true
+		if not isOwned then
+			return {
+				success = false,
+				isLocked = true,
+				message = `{shoeDef.DisplayName} is a VIP Robux shoe!`,
+			}
+		end
+	elseif profile.Speed < shoeDef.RequiredSpeed then
 		return {
 			success = false,
 			isLocked = true,
@@ -178,7 +234,11 @@ function EquipmentService:BuyTrail(player: Player, trailId: string): { success: 
 	self.TrailPurchased:Fire(player, trailId)
 	self.TrailEquipped:Fire(player, trailId)
 	EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Trail", Id = trailId })
-	return { success = true, message = `Purchased and equipped {trailDef.DisplayName}!` }
+
+	return {
+		success = true,
+		message = `Purchased and equipped {trailDef.DisplayName}! (+{trailDef.Multiplier}x Speed Multiplier)`,
+	}
 end
 
 function EquipmentService:EquipTrail(player: Player, trailId: string): { success: boolean, message: string }
@@ -192,27 +252,38 @@ function EquipmentService:EquipTrail(player: Player, trailId: string): { success
 		return { success = false, message = "Profile not loaded." }
 	end
 
-	if trailId ~= "None" and profile.OwnedTrails[trailId] ~= true then
+	if profile.OwnedTrails[trailId] ~= true then
 		return { success = false, message = "You do not own this trail." }
 	end
 
+	local isCurrentlyEquipped = profile.EquippedTrail == trailId
+	local newEquippedTrail = if isCurrentlyEquipped then "None" else trailId
+
 	self._playerDataService:Mutate(player, function(p)
-		p.EquippedTrail = trailId
+		p.EquippedTrail = newEquippedTrail
 	end)
 
 	if player.Character then
 		self:_applyCharacterVisuals(player, player.Character)
 	end
 
-	self.TrailEquipped:Fire(player, trailId)
-	EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Trail", Id = trailId })
-	return { success = true, message = `Equipped {trailDef.DisplayName}!` }
+	self.TrailEquipped:Fire(player, newEquippedTrail)
+	EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Trail", Id = newEquippedTrail })
+
+	local returnMessage = if isCurrentlyEquipped
+		then `Unequipped {trailDef.DisplayName}.`
+		else `Equipped {trailDef.DisplayName} (+{trailDef.Multiplier}x Speed Multiplier)!`
+
+	return {
+		success = true,
+		message = returnMessage,
+	}
 end
 
 function EquipmentService:GetMultipliers(player: Player): { ShoeMultiplier: number, TrailMultiplier: number }
 	local profile = self._playerDataService:Get(player)
 	if not profile then
-		return { ShoeMultiplier = 1.0, TrailMultiplier = 1.0 }
+		return { ShoeMultiplier = 1.0, TrailMultiplier = 0.0 }
 	end
 
 	local shoeDef = ShoeData.getShoe(profile.EquippedShoe or "Default")
@@ -225,59 +296,63 @@ function EquipmentService:GetMultipliers(player: Player): { ShoeMultiplier: numb
 end
 
 function EquipmentService:_applyCharacterVisuals(player: Player, character: Model): ()
-	local rootPart = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not rootPart then
-		return
-	end
-
-	-- Clean existing trail
-	local existingTrail = rootPart:FindFirstChild("SpeedTrail")
-	if existingTrail then
-		existingTrail:Destroy()
-	end
-	local att0 = rootPart:FindFirstChild("TrailAtt0")
-	if att0 then
-		att0:Destroy()
-	end
-	local att1 = rootPart:FindFirstChild("TrailAtt1")
-	if att1 then
-		att1:Destroy()
-	end
-
 	local profile = self._playerDataService:Get(player)
 	if not profile then
 		return
 	end
 
-	local trailDef = TrailData.getTrail(profile.EquippedTrail or "None")
-	if not trailDef or trailDef.Id == "None" then
+	local trailId = profile.EquippedTrail or "None"
+	local trailDef = TrailData.getTrail(trailId)
+
+	local rootPart = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not rootPart then
 		return
 	end
 
-	-- Create trail attachments
-	local newAtt0 = Instance.new("Attachment")
-	newAtt0.Name = "TrailAtt0"
-	newAtt0.Position = Vector3.new(0, 1.2, 0)
-	newAtt0.Parent = rootPart
+	-- Remove existing trail instances
+	for _, child in rootPart:GetChildren() do
+		if child.Name == "PlayerSpeedTrail" or child.Name == "TrailAttachment0" or child.Name == "TrailAttachment1" then
+			child:Destroy()
+		end
+	end
 
-	local newAtt1 = Instance.new("Attachment")
-	newAtt1.Name = "TrailAtt1"
-	newAtt1.Position = Vector3.new(0, -1.2, 0)
-	newAtt1.Parent = rootPart
+	local trailColor = trailDef.Color or (trailDef :: any).ColorSequence
+	if not trailDef or trailId == "None" or not trailColor then
+		return
+	end
+
+	-- Attachments for Trail rendering (wider spread for long stream)
+	local attach0 = Instance.new("Attachment")
+	attach0.Name = "TrailAttachment0"
+	attach0.Position = Vector3.new(0, 1.4, 0)
+	attach0.Parent = rootPart
+
+	local attach1 = Instance.new("Attachment")
+	attach1.Name = "TrailAttachment1"
+	attach1.Position = Vector3.new(0, -1.4, 0)
+	attach1.Parent = rootPart
 
 	local trail = Instance.new("Trail")
-	trail.Name = "SpeedTrail"
-	trail.Attachment0 = newAtt0
-	trail.Attachment1 = newAtt1
-	trail.Color = trailDef.Color
-	trail.Lifetime = trailDef.Lifetime
-	trail.MinLength = 0.1
+	trail.Name = "PlayerSpeedTrail"
+	trail.Attachment0 = attach0
+	trail.Attachment1 = attach1
+	trail.Color = trailColor
+	trail.Lifetime = trailDef.Lifetime or 2.0 -- Lasts for full 2.0s!
+	trail.MinLength = 0.05
+	trail.MaxLength = 0 -- Continuous infinite length
+	trail.Transparency = trailDef.Transparency or NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.05),
+		NumberSequenceKeypoint.new(0.8, 0.35),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	trail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.8),
+		NumberSequenceKeypoint.new(0.7, 1.2),
+		NumberSequenceKeypoint.new(1, 0.0),
+	})
+	trail.LightEmission = trailDef.LightEmission or 0.8
+	trail.LightInfluence = 0.0
 	trail.FaceCamera = true
-	trail.LightEmission = trailDef.LightEmission ~= nil and trailDef.LightEmission or 0.8
-	trail.LightInfluence = 0
-	if trailDef.Transparency then
-		trail.Transparency = trailDef.Transparency
-	end
 	trail.Parent = rootPart
 end
 

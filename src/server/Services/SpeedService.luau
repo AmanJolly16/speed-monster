@@ -126,12 +126,12 @@ function SpeedService:_handleSpeedTick(player: Player, payload: unknown): ()
 
 	local distance = (currentPos - track.LastPosition).Magnitude
 
-	-- Calculate max allowed distance based on actual calculated WalkSpeed
+	-- Calculate max allowed distance based on actual calculated WalkSpeed with generous tolerance
 	local expectedWalkSpeed = MathUtil.calculateWalkSpeed(profile.Speed, profile.Settings.SpeedScalePercent)
-	local maxAllowedDistance = (expectedWalkSpeed * deltaTime * GameConfig.SPEED_TOLERANCE_MULTIPLIER) + 5
+	local maxAllowedDistance = (expectedWalkSpeed * deltaTime * 1.6) + 30
 
 	if distance > maxAllowedDistance then
-		-- Discard suspicious teleport / speed hack ticks
+		-- Teleport / respawn repositioning: reset tracking point without dropping future steps
 		track.LastTickTime = now
 		track.LastPosition = currentPos
 		return

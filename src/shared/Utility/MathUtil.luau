@@ -79,26 +79,38 @@ function MathUtil.calculateFOV(currentWalkSpeed: number): number
 end
 
 --[[
-    Calculates total speed required to reach a specific level.
-    Formula: 100 * Level ^ 1.8
+    Calculates total cumulative speed required to reach a specific level.
+    Level 1 -> 0 speed (needs 100 speed to reach Level 2)
+    Level 2 -> 100 speed (needs 115 speed to reach Level 3)
+    Level 3 -> 215 speed (needs 132 speed to reach Level 4)
+    Progression: 1.15x requirement per level.
+    Formula: TotalSpeed(level) = Base * ((Growth^(level - 1) - 1) / (Growth - 1))
 ]]
 function MathUtil.calculateSpeedRequiredForLevel(level: number): number
 	if level <= 1 then
 		return 0
 	end
-	return math.floor(GameConfig.BASE_LEVEL_XP * ((level - 1) ^ GameConfig.LEVEL_EXPONENT))
+	local growth = GameConfig.LEVEL_MULTIPLIER or 1.15
+	local base = GameConfig.BASE_LEVEL_XP or 100
+	local total = base * ((growth ^ (level - 1) - 1) / (growth - 1))
+	return math.floor(total)
 end
 
 --[[
-    Calculates current level given a total speed stat, capped at maxLevel.
+    Calculates current level given a total accumulated speed stat, capped at maxLevel.
+    Inverse of the geometric progression formula.
 ]]
 function MathUtil.calculateLevelFromSpeed(speedStat: number, maxLevel: number): number
-	if speedStat <= 0 then
+	local base = GameConfig.BASE_LEVEL_XP or 100
+	if speedStat < base then
 		return 1
 	end
 
-	local estimatedLevel = math.floor((speedStat / GameConfig.BASE_LEVEL_XP) ^ (1 / GameConfig.LEVEL_EXPONENT)) + 1
-	return math.min(math.max(1, estimatedLevel), maxLevel)
+	local growth = GameConfig.LEVEL_MULTIPLIER or 1.15
+	local ratio = ((growth - 1) * speedStat / base) + 1
+
+	local estimatedLevel = math.floor(math.log(ratio) / math.log(growth)) + 1
+	return math.clamp(estimatedLevel, 1, maxLevel)
 end
 
 --[[

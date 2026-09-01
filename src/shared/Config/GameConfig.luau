@@ -15,21 +15,21 @@ local GameConfig = {
 	SPEED_SCALING_FACTOR = 0.75, -- Calibrated for smooth, controllable progression
 	BASE_SPEED_PER_STEP = 1,
 
-	-- Jump Scaling Constants
+	-- Jump Scaling Constants (gradual progression with high max cap)
 	BASE_JUMP_HEIGHT = 7.2,
-	MAX_JUMP_HEIGHT = 65,
-	JUMP_SCALING_FACTOR = 0.60, -- Increased for responsive, rewarding high leaps
+	MAX_JUMP_HEIGHT = 120,
+	JUMP_SCALING_FACTOR = 0.20,
 	BASE_JUMP_POWER = 50,
-	MAX_JUMP_POWER = 180,
+	MAX_JUMP_POWER = 280,
 
 	-- Camera Dynamic FOV Settings
 	MIN_FOV = 70,
 	MAX_FOV = 105,
 	FOV_TWEEN_TIME = 0.35,
 
-	-- Leveling Formula Constants
+	-- Leveling Formula Constants (1.15x requirement per level)
 	BASE_LEVEL_XP = 100,
-	LEVEL_EXPONENT = 1.8,
+	LEVEL_MULTIPLIER = 1.15,
 	BASE_LEVEL_CAP = 25,
 	LEVEL_CAP_PER_REBIRTH = 25,
 

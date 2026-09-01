@@ -133,8 +133,9 @@ function ChestService:_handleHoopPassed(player: Player, hoop: BasePart): ()
 		return
 	end
 
+	local baseReward, _ = WorldConfig.getHoopBaseRewardAndTheme(hoop.Parent or hoop, hoop)
 	local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player) or { ShoeMultiplier = 1.0, TrailMultiplier = 0.0 }
-	local speedGain = MultiplierUtil.calculateSpeedGain(WorldConfig.HOOP_BASE_SPEED_REWARD, {
+	local speedGain = MultiplierUtil.calculateSpeedGain(baseReward, {
 		Rebirths = profile.Rebirths,
 		ShoeMultiplier = equipMults.ShoeMultiplier,
 		TrailMultiplier = equipMults.TrailMultiplier,

@@ -2,7 +2,7 @@
 --[[
     SoundUtil.luau
     Centralized sound playback utility for SpeedMonster.
-    Plays sounds configured in SoundService (ClickOnUi, ClaimingHoop, CollectingOrbs, CollectingGems, etc.)
+    Plays sounds configured in SoundService (LevelUp, RebirthAudio, ClickOnUi, ClaimingHoop, CollectingOrbs, CollectingGems, etc.)
     with cloning for overlapping polyphonic playback and graceful fallbacks.
 ]]
 
@@ -11,6 +11,8 @@ local SoundService = game:GetService("SoundService")
 local SoundUtil = {}
 
 local FALLBACK_SOUND_IDS: { [string]: string } = {
+	LevelUp = "rbxassetid://5153734608",
+	RebirthAudio = "rbxassetid://5153734608",
 	ClickOnUi = "rbxassetid://6895079853",
 	ClaimingHoop = "rbxassetid://9114223170",
 	CollectingOrbs = "rbxassetid://9069609200",

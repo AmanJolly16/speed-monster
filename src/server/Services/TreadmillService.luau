@@ -4,10 +4,9 @@
     Authoritative server service managing TreadmillIsland AFK Speed Grinding stations:
     - Scans Workspace.TreadMillIsland.FullTreadMillArea.AllTreadmills for all treadmill models
     - Maps conveyor belts ("ConveyorBelt") to TreadmillConfig definitions
-    - Authoritative single-player occupancy tracking (blocks multiple players from using the same treadmill)
-    - Rebirth requirements and persistent Robux DevProduct unlock validation
-    - Multiplier-scaled AFK speed generation loop (Rebirths + Shoes + Trails + Gamepasses)
-    - Fires step events to client for real-time floating toast feedback (GetSpeedUi)
+    - Multi-player concurrent AFK speed generation loop with multiplier scaling
+    - Batched tick processing to prevent network remote queue saturation and lag spikes
+    - Full two-way client-server dismount synchronization and error-safe execution
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -108,24 +107,20 @@ function TreadmillService:Start(): ()
 		end)
 	)
 
-	-- AFK Speed generation tick loop
+	-- Authoritative tick loop running on Heartbeat
 	table.insert(
 		self._connections,
-		RunService.Heartbeat:Connect(function(dt: number)
+		RunService.Heartbeat:Connect(function(dt)
 			self:_processHeartbeatTicks(dt)
 		end)
 	)
 
-	print("[TreadmillService] Initialized TreadmillIsland AFK speed grinding service.")
+	print("[TreadmillService] Initialized treadmill authoritative service.")
 end
 
---[[
-    Discovers all treadmill models under Workspace.TreadMillIsland.FullTreadMillArea.AllTreadmills
-]]
 function TreadmillService:_discoverTreadmills(): ()
 	local allTreadmillsFolder: Instance? = nil
 
-	-- 1. Direct path lookup
 	local treadmillIsland = Workspace:FindFirstChild("TreadMillIsland", true)
 		or Workspace:FindFirstChild("TreadmillIsland", true)
 	if treadmillIsland then
@@ -325,19 +320,27 @@ function TreadmillService:MountPlayer(player: Player, treadmillId: string): { su
 end
 
 --[[
-    Dismounts a player from their current treadmill.
+    Dismounts a player from their current treadmill and synchronizes with the client.
 ]]
 function TreadmillService:DismountPlayer(player: Player): ()
 	local active = self._activePlayers[player]
 	if active then
 		self._activePlayers[player] = nil
 		self.PlayerDismounted:Fire(player, active.TreadmillId)
+
+		-- Synchronize dismount to client
+		task.spawn(function()
+			pcall(function()
+				WorldRemotes.RequestTreadmillDismount:FireClient(player)
+			end)
+		end)
+
 		print(`[TreadmillService] Player '{player.Name}' dismounted treadmill '{active.TreadmillId}'.`)
 	end
 end
 
 --[[
-    High-frequency heartbeat tick loop awarding multiplier-scaled steps.
+    High-frequency heartbeat tick loop awarding multiplier-scaled steps with batching.
 ]]
 function TreadmillService:_processHeartbeatTicks(dt: number): ()
 	for player, active in pairs(self._activePlayers) do
@@ -351,10 +354,11 @@ function TreadmillService:_processHeartbeatTicks(dt: number): ()
 			continue
 		end
 
-		-- Validation: Player walked far off the conveyor belt
+		-- Validation: Player walked far off the conveyor belt (generous 25 stud threshold while active)
 		local distToBelt = (rootPart.Position - active.BeltPart.Position).Magnitude
-		local maxAllowedDist = math.max(active.BeltPart.Size.Magnitude * 0.75, 14)
+		local maxAllowedDist = math.max(active.BeltPart.Size.Magnitude * 1.5, 25)
 		if distToBelt > maxAllowedDist then
+			print(`[TreadmillService] Player {player.Name} walked off belt (distance {string.format("%.1f", distToBelt)} > {string.format("%.1f", maxAllowedDist)}). Dismounting.`)
 			self:DismountPlayer(player)
 			continue
 		end
@@ -364,52 +368,68 @@ function TreadmillService:_processHeartbeatTicks(dt: number): ()
 
 		active.Accumulator += dt
 
-		-- Process all accumulated step ticks
+		-- Guard against lag spikes runaway accumulator
+		if active.Accumulator > 1.0 then
+			active.Accumulator = 1.0
+		end
+
+		local stepsToAward = 0
 		while active.Accumulator >= stepInterval do
 			active.Accumulator -= stepInterval
-			self:_awardStepTick(player, config)
+			stepsToAward += 1
+			if stepsToAward >= 8 then
+				active.Accumulator = 0
+				break
+			end
+		end
+
+		if stepsToAward > 0 then
+			self:_awardBatchedSteps(player, config, stepsToAward)
 		end
 	end
 end
 
 --[[
-    Awards a single multiplier-scaled step and notifies client for floating toast.
+    Awards batched multiplier-scaled steps in a single atomic mutation to optimize network bandwidth.
 ]]
-function TreadmillService:_awardStepTick(player: Player, config: TreadmillDefinition): ()
+function TreadmillService:_awardBatchedSteps(player: Player, config: TreadmillDefinition, stepCount: number): ()
 	local profile = self._playerDataService:Get(player)
 	if not profile then
 		return
 	end
 
-	local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player)
-		or { ShoeMultiplier = 1.0, TrailMultiplier = 0.0 }
-	local gamepassMult = self._monetizationService and self._monetizationService:GetSpeedMultiplier(player) or 1.0
+	local success, err = pcall(function()
+		local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player)
+			or { ShoeMultiplier = 1.0, TrailMultiplier = 0.0 }
+		local gamepassMult = self._monetizationService and self._monetizationService:GetSpeedMultiplier(player) or 1.0
 
-	-- Multiplier scaling: Rebirths + Shoes + Trails + Gamepasses
-	local speedGain = MultiplierUtil.calculateSpeedGain(config.BaseSpeedPerStep, {
-		Rebirths = profile.Rebirths,
-		ShoeMultiplier = equipMults.ShoeMultiplier,
-		TrailMultiplier = equipMults.TrailMultiplier,
-		GamepassMultiplier = gamepassMult,
-	})
+		-- Multiplier scaling: Rebirths + Shoes + Trails + Gamepasses
+		local baseSpeedGain = MultiplierUtil.calculateSpeedGain(config.BaseSpeedPerStep, {
+			Rebirths = profile.Rebirths,
+			ShoeMultiplier = equipMults.ShoeMultiplier,
+			TrailMultiplier = equipMults.TrailMultiplier,
+			GamepassMultiplier = gamepassMult,
+		})
 
-	local leveledUp = false
-	local newLevel = profile.Level
+		local totalSpeedGain = baseSpeedGain * stepCount
 
-	self._playerDataService:Mutate(player, function(p)
-		p.Speed += speedGain
+		self._playerDataService:Mutate(player, function(p)
+			p.Speed += totalSpeedGain
 
-		local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
-		local calculatedLevel = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel)
-		if calculatedLevel > p.Level then
-			p.Level = calculatedLevel
-			newLevel = calculatedLevel
-			leveledUp = true
-		end
+			local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
+			local calculatedLevel = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel)
+			if calculatedLevel > p.Level then
+				p.Level = calculatedLevel
+			end
+		end)
+
+		-- Fire event to client so StepFeedbackViewBinder displays floating GetSpeedUi
+		WorldRemotes.TreadmillStep:FireClient(player, totalSpeedGain, config.DisplayName)
 	end)
 
-	-- Fire event to client so StepFeedbackViewBinder displays floating GetSpeedUi
-	WorldRemotes.TreadmillStep:FireClient(player, speedGain, config.DisplayName)
+	if not success then
+		warn(`[TreadmillService] Error in _awardBatchedSteps for {player.Name}: {err}`)
+	end
 end
 
 function TreadmillService:Destroy(): ()

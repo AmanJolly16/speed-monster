@@ -59,8 +59,20 @@ end
 
 function ShoePadController:Init(): ()
 	-- Listen for server equipment changes
-	EquipmentRemotes.EquipmentChanged.OnClientEvent:Connect(function(payload: { Type: string, Id: string })
+	EquipmentRemotes.EquipmentChanged.OnClientEvent:Connect(function(payload: any)
 		if payload and payload.Type == "Shoe" then
+			if payload.AutoEquipped == true then
+				local shoeDef = ShoeData.getShoe(payload.Id)
+				if shoeDef then
+					self:_showColorfulToast({
+						Tag = "⚡ AUTO-EQUIPPED BEST SHOE",
+						Title = `Auto-equipped {shoeDef.DisplayName} ({shoeDef.Multiplier}x Speed)!`,
+						Icon = "👟",
+						GradientColor0 = Color3.fromRGB(0, 200, 100),
+						GradientColor1 = Color3.fromRGB(50, 255, 140),
+					})
+				end
+			end
 			self:_refreshAllPadColors()
 		end
 	end)
@@ -284,10 +296,16 @@ function ShoePadController:_refreshAllPadColors(): ()
 	local profile = self._dataController:GetProfile()
 	local equippedShoe = profile and profile.EquippedShoe or "Default"
 	local currentSpeed = profile and profile.Speed or 0
+	local ownedShoes = profile and profile.OwnedShoes or {}
 
 	for _, station in pairs(self._stations) do
 		local isEquipped = station.ShoeDef.Id == equippedShoe
-		local isUnlocked = currentSpeed >= station.ShoeDef.RequiredSpeed
+		local isUnlocked = false
+		if station.ShoeDef.IsRobux == true then
+			isUnlocked = ownedShoes[station.ShoeDef.Id] == true
+		else
+			isUnlocked = currentSpeed >= station.ShoeDef.RequiredSpeed
+		end
 
 		local targetColor: Color3
 		if isEquipped then
@@ -314,8 +332,22 @@ function ShoePadController:_triggerShoeAction(shoeDef: ShoeData.ShoeDefinition):
 		return
 	end
 
-	-- 1. Speed requirement check
-	if profile.Speed < shoeDef.RequiredSpeed then
+	-- 1. Robux vs Speed requirement check
+	if shoeDef.IsRobux == true then
+		local isOwned = profile.OwnedShoes and profile.OwnedShoes[shoeDef.Id] == true
+		if not isOwned then
+			print(`[ShoePadController] 💎 Pad touched: {shoeDef.DisplayName} is VIP Robux shoe.`)
+			SoundUtil.playSound("ClickOnUi", 0.4)
+			self:_showColorfulToast({
+				Tag = "💎 VIP ROBUX SHOE",
+				Title = `{shoeDef.DisplayName} ({shoeDef.Multiplier}x Multiplier) - VIP Robux Shoe!`,
+				Icon = "💎",
+				GradientColor0 = Color3.fromRGB(240, 160, 0),
+				GradientColor1 = Color3.fromRGB(255, 210, 40),
+			})
+			return
+		end
+	elseif profile.Speed < shoeDef.RequiredSpeed then
 		print(`[ShoePadController] 🔒 Pad touched: {shoeDef.DisplayName} locked (requires {shoeDef.RequiredSpeed} Speed).`)
 		SoundUtil.playSound("ClickOnUi", 0.4)
 		self:_showColorfulToast({
@@ -345,7 +377,7 @@ function ShoePadController:_triggerShoeAction(shoeDef: ShoeData.ShoeDefinition):
 				SoundUtil.playSound("ClickOnUi", 0.3)
 				self:_showColorfulToast({
 					Tag = "👟 SHOE EQUIPPED",
-					Title = `Equipped {shoeDef.DisplayName}! (+{string.format("%.1f", shoeDef.Multiplier - 1.0)}x Speed)`,
+					Title = `Equipped {shoeDef.DisplayName}! ({shoeDef.Multiplier}x Speed Multiplier)`,
 					Icon = "👟",
 					GradientColor0 = Color3.fromRGB(255, 175, 0),
 					GradientColor1 = Color3.fromRGB(255, 225, 60),
@@ -385,10 +417,20 @@ function ShoePadController:_showColorfulToast(toast: ColorfulToastConfig): ()
 		return
 	end
 
-	local screenGui = (playerGui:FindFirstChild("ScreenGui") or playerGui:FindFirstChildOfClass("ScreenGui")) :: ScreenGui?
-	if not screenGui then
-		return
+	local feedbackGui = playerGui:FindFirstChild("SpeedMonsterFeedbackGui") :: ScreenGui?
+	if not feedbackGui then
+		local newGui = Instance.new("ScreenGui")
+		newGui.Name = "SpeedMonsterFeedbackGui"
+		newGui.ResetOnSpawn = false
+		newGui.DisplayOrder = 999
+		newGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		newGui.IgnoreGuiInset = true
+		newGui.Enabled = true
+		newGui.Parent = playerGui
+		feedbackGui = newGui
 	end
+
+	feedbackGui.Enabled = true
 
 	-- Cleanup previous active toast
 	if self._activeToastGui and self._activeToastGui.Parent then
@@ -404,7 +446,7 @@ function ShoePadController:_showColorfulToast(toast: ColorfulToastConfig): ()
 	card.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	card.BackgroundTransparency = 0.0
 	card.ZIndex = 250
-	card.Parent = screenGui
+	card.Parent = feedbackGui
 	self._activeToastGui = card
 
 	local gradient = Instance.new("UIGradient")

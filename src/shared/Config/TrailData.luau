@@ -2,6 +2,7 @@
 --[[
     TrailData.luau
     Catalog of all cosmetic speed trails, Gem costs, Robux IDs, additive multipliers, and visual properties.
+    Configured for rich, elongated 2.0s ribbon trails.
 ]]
 
 export type TrailDefinition = {
@@ -25,7 +26,7 @@ local TrailCatalog: { [string]: TrailDefinition } = {
 		RobuxProductId = nil,
 		Multiplier = 0.0,
 		Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)),
-		Lifetime = 0.5,
+		Lifetime = 2.0,
 		LightEmission = 0.0,
 		Description = "No trail equipped.",
 	},
@@ -39,7 +40,7 @@ local TrailCatalog: { [string]: TrailDefinition } = {
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(50, 255, 50)),
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 255, 150)),
 		}),
-		Lifetime = 0.6,
+		Lifetime = 2.0,
 		LightEmission = 0.8,
 		Description = "Emerald green trail granting +1.0x Speed Boost.",
 	},
@@ -53,7 +54,7 @@ local TrailCatalog: { [string]: TrailDefinition } = {
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 170, 255)),
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(180, 240, 255)),
 		}),
-		Lifetime = 0.65,
+		Lifetime = 2.0,
 		LightEmission = 0.8,
 		Description = "Radiant ocean blue trail granting +2.0x Speed Boost.",
 	},
@@ -67,7 +68,7 @@ local TrailCatalog: { [string]: TrailDefinition } = {
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 30, 30)),
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 120, 0)),
 		}),
-		Lifetime = 0.7,
+		Lifetime = 2.0,
 		LightEmission = 0.8,
 		Description = "Blazing crimson trail granting +3.0x Speed Boost.",
 	},
@@ -81,11 +82,12 @@ local TrailCatalog: { [string]: TrailDefinition } = {
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(10, 10, 10)),
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(25, 25, 25)),
 		}),
-		Lifetime = 0.75,
-		LightEmission = 0.0, -- 0.0 LightEmission prevents washed-out transparent grey
+		Lifetime = 2.0,
+		LightEmission = 0.0,
 		Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0),
-			NumberSequenceKeypoint.new(1, 0.15),
+			NumberSequenceKeypoint.new(0, 0.0),
+			NumberSequenceKeypoint.new(0.8, 0.2),
+			NumberSequenceKeypoint.new(1, 1.0),
 		}),
 		Description = "Dense shadow jet-black trail granting +4.0x Speed Boost.",
 	},
@@ -99,7 +101,7 @@ local TrailCatalog: { [string]: TrailDefinition } = {
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(170, 0, 255)),
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(230, 120, 255)),
 		}),
-		Lifetime = 0.8,
+		Lifetime = 2.0,
 		LightEmission = 0.8,
 		Description = "Cosmic void purple trail granting +5.0x Speed Boost.",
 	},
@@ -117,7 +119,7 @@ local TrailCatalog: { [string]: TrailDefinition } = {
 			ColorSequenceKeypoint.new(0.8, Color3.fromRGB(0, 150, 255)),
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 0, 255)),
 		}),
-		Lifetime = 0.9,
+		Lifetime = 2.0,
 		LightEmission = 0.8,
 		Description = "Legendary prismatic rainbow trail granting +8.0x Speed Boost.",
 	},

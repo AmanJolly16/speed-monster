@@ -277,7 +277,7 @@ function RampAndHoopController:_setupRamp(ramp: Instance): ()
 			-- Give temporary jump lift boost
 			task.spawn(function()
 				local origJump = humanoid.JumpHeight
-				humanoid.JumpHeight = math.min(origJump + 25, 80)
+				humanoid.JumpHeight = math.min(origJump + 35, 140)
 				task.wait(WorldConfig.RAMP_JUMP_BOOST_DURATION)
 				if humanoid and humanoid.Parent then
 					humanoid.JumpHeight = origJump
@@ -364,6 +364,11 @@ function RampAndHoopController:_setupHoop(inst: Instance): ()
 	end
 end
 
+local function getHoopRewardInfo(inst: Instance, primaryPart: BasePart?): (number, Color3, string)
+	local baseReward, themeColor = WorldConfig.getHoopBaseRewardAndTheme(inst, primaryPart)
+	return baseReward, themeColor, `+{FormatUtil.formatNumber(baseReward)} Speed`
+end
+
 function RampAndHoopController:_setupHoopBillboard(inst: Instance, primaryPart: BasePart, color: Color3?): BillboardGui?
 	if self._hoopBillboards[inst] then
 		return self._hoopBillboards[inst]
@@ -374,16 +379,16 @@ function RampAndHoopController:_setupHoopBillboard(inst: Instance, primaryPart: 
 		return nil
 	end
 
-	local hoopColor = color or extractHoopColor(inst, primaryPart)
+	local _, hoopColor, readyText = getHoopRewardInfo(inst, primaryPart)
 
 	local billboard = Instance.new("BillboardGui")
-	billboard.Name = `HoopCooldown_{inst.Name}`
-	billboard.Size = UDim2.new(0, 160, 0, 55)
+	billboard.Name = `HoopBillboard_{inst.Name}`
+	billboard.Size = UDim2.new(0, 130, 0, 36)
 	billboard.AlwaysOnTop = true
-	billboard.MaxDistance = 75 -- Only visible when close/around the hoop
+	billboard.MaxDistance = 300 -- Visible from far across the island
 	billboard.Adornee = primaryPart
 	billboard.LightInfluence = 0
-	billboard.Enabled = false
+	billboard.Enabled = true -- Visible when ready
 
 	local label = Instance.new("TextLabel")
 	label.Name = "TimerLabel"
@@ -391,11 +396,11 @@ function RampAndHoopController:_setupHoopBillboard(inst: Instance, primaryPart: 
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.FredokaOne
 	label.TextScaled = true
-	label.TextColor3 = hoopColor -- Matches the hoop's theme color
-	label.Text = "5:00"
+	label.TextColor3 = hoopColor -- Exactly matches hoop color
+	label.Text = readyText
 
 	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 4.0
+	stroke.Thickness = 3.0
 	stroke.Color = Color3.fromRGB(10, 10, 15)
 	stroke.Parent = label
 
@@ -468,35 +473,35 @@ function RampAndHoopController:_triggerHoopSuccess(inst: Instance, primaryPart: 
 	self.HoopPassed:Fire(primaryPart)
 
 	-- Trigger 360-degree front flip acrobatic somersault
-	self:_playFrontFlip(character)
+	self:_triggerAcrobaticFlip(character)
 
-	-- Play cheerful chime & show floating toast matching hoop color
-	self:_onHoopCollected(center, color)
+	local baseReward, hoopColor, _ = getHoopRewardInfo(inst, primaryPart)
 
-	-- Visually dim hoop and start live 5:00 millisecond countdown timer
-	self:_startHoopCooldownCountdown(inst, primaryPart, color)
+	-- Trigger local visual reward effects & floating toast
+	self:_onHoopCollected(center, hoopColor, baseReward)
+
+	-- Start local 5-second cooldown and countdown timer
+	self:_startHoopCooldownCountdown(inst, primaryPart, hoopColor)
 end
 
-function RampAndHoopController:_playFrontFlip(character: Model): ()
-	local torso = character:FindFirstChild("LowerTorso") or character:FindFirstChild("Torso")
-	local rootJoint = torso and (torso:FindFirstChild("RootJoint") or torso:FindFirstChild("Root")) :: Motor6D?
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-
-	if not rootJoint then
+function RampAndHoopController:_triggerAcrobaticFlip(character: Model): ()
+	if self._isFlipping then
 		return
 	end
-
-	if humanoid then
-		humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
-	end
+	self._isFlipping = true
 
 	task.spawn(function()
-		local duration = 0.50
-		local elapsed = 0
-		local conn: RBXScriptConnection?
+		local rootPart = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local lowerTorso = character:FindFirstChild("LowerTorso") :: BasePart?
+		local rootJoint = lowerTorso and lowerTorso:FindFirstChild("Root") :: Motor6D?
+			or rootPart and rootPart:FindFirstChild("RootJoint") :: Motor6D?
 
-		conn = RunService.Stepped:Connect(function(_, step)
-			elapsed += step
+		local duration = 0.50
+		local startTime = os.clock()
+
+		local conn: RBXScriptConnection?
+		conn = RunService.Stepped:Connect(function()
+			local elapsed = os.clock() - startTime
 			local progress = math.clamp(elapsed / duration, 0, 1)
 
 			-- Smooth 360-degree pitch forward rotation (front flip)
@@ -516,6 +521,7 @@ function RampAndHoopController:_playFrontFlip(character: Model): ()
 			if conn then
 				conn:Disconnect()
 			end
+			self._isFlipping = false
 		end)
 	end)
 end
@@ -538,7 +544,7 @@ function RampAndHoopController:_startHoopCooldownCountdown(inst: Instance, prima
 		part.Transparency = math.clamp(part.Transparency + 0.45, 0.45, 0.85)
 	end
 
-	local hoopColor = color or extractHoopColor(inst, primaryPart)
+	local _, hoopColor, readyText = getHoopRewardInfo(inst, primaryPart)
 
 	-- Activate Billboard countdown timer from PlayerGui
 	local billboard = self._hoopBillboards[inst]
@@ -548,9 +554,7 @@ function RampAndHoopController:_startHoopCooldownCountdown(inst: Instance, prima
 
 	if billboard then
 		local timerLabel = billboard:FindFirstChild("TimerLabel") :: TextLabel?
-		if timerLabel then
-			timerLabel.TextColor3 = hoopColor
-		end
+		billboard.MaxDistance = 140 -- Cooldown visible when approaching
 		billboard.Enabled = true
 
 		local duration = WorldConfig.HOOP_COOLDOWN_PER_PLAYER
@@ -569,15 +573,18 @@ function RampAndHoopController:_startHoopCooldownCountdown(inst: Instance, prima
 				local centis = math.floor((remaining - seconds) * 100)
 				if timerLabel then
 					timerLabel.Text = string.format("%d:%02d", seconds, centis)
+					timerLabel.TextColor3 = hoopColor
 				end
 
 				task.wait(0.03) -- 30 FPS update for live millisecond precision (5:00, 4:99...)
 			end
 
+			-- Cooldown finished: restore "+X Speed" label and extended viewing distance (300 studs)
+			billboard.MaxDistance = 300
 			if timerLabel then
-				timerLabel.Text = "0:00"
+				timerLabel.Text = readyText
+				timerLabel.TextColor3 = hoopColor
 			end
-			billboard.Enabled = false
 
 			-- Restore hoop visual transparency
 			for _, part in partsToDim do
@@ -598,12 +605,13 @@ function RampAndHoopController:_startHoopCooldownCountdown(inst: Instance, prima
 	end
 end
 
-function RampAndHoopController:_onHoopCollected(position: Vector3, color: Color3?): ()
+function RampAndHoopController:_onHoopCollected(position: Vector3, color: Color3?, baseReward: number?): ()
 	-- Play ClaimingHoop sound effect from SoundService
 	SoundUtil.playSound("ClaimingHoop", 0.8)
 
 	-- Show floating toast on screen with matching hoop color
-	self:_showFloatingToast("+Speed! 🎯", color or Color3.fromRGB(255, 220, 50))
+	local reward = baseReward or 150
+	self:_showFloatingToast(`+{FormatUtil.formatNumber(reward)} Speed! 🎯`, color or Color3.fromRGB(255, 140, 0))
 end
 
 function RampAndHoopController:_showFloatingToast(text: string, color: Color3): ()
@@ -612,20 +620,30 @@ function RampAndHoopController:_showFloatingToast(text: string, color: Color3): 
 		return
 	end
 
-	local screenGui = (playerGui:FindFirstChild("ScreenGui") or playerGui:FindFirstChildOfClass("ScreenGui")) :: ScreenGui?
-	if not screenGui then
-		return
+	local feedbackGui = playerGui:FindFirstChild("SpeedMonsterFeedbackGui") :: ScreenGui?
+	if not feedbackGui then
+		local newGui = Instance.new("ScreenGui")
+		newGui.Name = "SpeedMonsterFeedbackGui"
+		newGui.ResetOnSpawn = false
+		newGui.DisplayOrder = 999
+		newGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		newGui.IgnoreGuiInset = true
+		newGui.Enabled = true
+		newGui.Parent = playerGui
+		feedbackGui = newGui
 	end
 
-	local container = screenGui:FindFirstChild("FloatingRewards") :: Frame?
+	feedbackGui.Enabled = true
+
+	local container = feedbackGui:FindFirstChild("StepFeedbackContainer") :: Frame?
 	if not container then
 		local newContainer = Instance.new("Frame")
-		newContainer.Name = "FloatingRewards"
+		newContainer.Name = "StepFeedbackContainer"
 		newContainer.Size = UDim2.new(1, 0, 1, 0)
 		newContainer.Position = UDim2.new(0, 0, 0, 0)
 		newContainer.BackgroundTransparency = 1
-		newContainer.ZIndex = 200
-		newContainer.Parent = screenGui
+		newContainer.ZIndex = 250
+		newContainer.Parent = feedbackGui
 		container = newContainer
 	end
 
@@ -633,40 +651,57 @@ function RampAndHoopController:_showFloatingToast(text: string, color: Color3): 
 	label.Name = "HoopToast"
 	label.AnchorPoint = Vector2.new(0.5, 0.5)
 
-	local randOffsetX = (math.random() - 0.5) * 80
+	local randOffsetX = (math.random() - 0.5) * 220
 	local startY = 0.52
 	label.Position = UDim2.new(0.5, randOffsetX, startY, 0)
-	label.Size = UDim2.new(0, 240, 0, 48)
+	label.Size = UDim2.new(0, 240, 0, 52)
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.FredokaOne
 	label.TextScaled = true
 	label.TextColor3 = color
 	label.Text = text
-	label.ZIndex = 201
+	label.TextTransparency = 0
+	label.ZIndex = 252
 
 	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 3
+	stroke.Thickness = 3.5
 	stroke.Color = Color3.fromRGB(15, 15, 20)
+	stroke.Transparency = 0
 	stroke.Parent = label
+
+	local uiScale = Instance.new("UIScale")
+	uiScale.Scale = 0.8
+	uiScale.Parent = label
 
 	label.Parent = container
 
-	local targetY = startY - 0.12
-	local tweenInfo = TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local targetY = startY - 0.16
+	local targetPos = UDim2.new(0.5, randOffsetX, targetY, 0)
 
-	local moveTween = TweenService:Create(label, tweenInfo, {
-		Position = UDim2.new(0.5, randOffsetX, targetY, 0),
-		TextTransparency = 1,
-	})
-	local strokeTween = TweenService:Create(stroke, tweenInfo, {
-		Transparency = 1,
-	})
+	-- 1. Pop and rise solid
+	TweenService:Create(label, TweenInfo.new(0.95, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = targetPos,
+	}):Play()
+	TweenService:Create(uiScale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Scale = 1.3,
+	}):Play()
 
-	moveTween:Play()
-	strokeTween:Play()
-
-	moveTween.Completed:Once(function()
-		label:Destroy()
+	-- 2. Fade out
+	task.delay(0.65, function()
+		if not label or not label.Parent then
+			return
+		end
+		local fadeTween = TweenService:Create(label, TweenInfo.new(0.30, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			TextTransparency = 1,
+		})
+		local strokeFade = TweenService:Create(stroke, TweenInfo.new(0.30, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Transparency = 1,
+		})
+		fadeTween:Play()
+		strokeFade:Play()
+		fadeTween.Completed:Once(function()
+			label:Destroy()
+		end)
 	end)
 end
 

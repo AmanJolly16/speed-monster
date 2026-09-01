@@ -208,7 +208,7 @@ function CollectibleController:_claimOrb(orb: TrackedOrb): ()
 
 	-- Calculate Multiplier-Scaled Reward
 	local finalReward = orbDef.BaseReward
-	if orbDef.Type == "Speed" and self._dataController then
+	if self._dataController then
 		local profile = self._dataController:GetProfile()
 		if profile then
 			local shoeDef = ShoeData.getShoe(profile.EquippedShoe or "Default")
@@ -266,20 +266,30 @@ function CollectibleController:_showFloatingReward(orbDef: OrbConfig.OrbDefiniti
 		return
 	end
 
-	local screenGui = (playerGui:FindFirstChild("ScreenGui") or playerGui:FindFirstChildOfClass("ScreenGui")) :: ScreenGui?
-	if not screenGui then
-		return
+	local feedbackGui = playerGui:FindFirstChild("SpeedMonsterFeedbackGui") :: ScreenGui?
+	if not feedbackGui then
+		local newGui = Instance.new("ScreenGui")
+		newGui.Name = "SpeedMonsterFeedbackGui"
+		newGui.ResetOnSpawn = false
+		newGui.DisplayOrder = 999
+		newGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		newGui.IgnoreGuiInset = true
+		newGui.Enabled = true
+		newGui.Parent = playerGui
+		feedbackGui = newGui
 	end
 
-	local container = screenGui:FindFirstChild("FloatingRewards") :: Frame?
+	feedbackGui.Enabled = true
+
+	local container = feedbackGui:FindFirstChild("StepFeedbackContainer") :: Frame?
 	if not container then
 		local newContainer = Instance.new("Frame")
-		newContainer.Name = "FloatingRewards"
+		newContainer.Name = "StepFeedbackContainer"
 		newContainer.Size = UDim2.new(1, 0, 1, 0)
 		newContainer.Position = UDim2.new(0, 0, 0, 0)
 		newContainer.BackgroundTransparency = 1
-		newContainer.ZIndex = 200
-		newContainer.Parent = screenGui
+		newContainer.ZIndex = 250
+		newContainer.Parent = feedbackGui
 		container = newContainer
 	end
 
@@ -287,40 +297,57 @@ function CollectibleController:_showFloatingReward(orbDef: OrbConfig.OrbDefiniti
 	label.Name = "RewardToast"
 	label.AnchorPoint = Vector2.new(0.5, 0.5)
 
-	local randOffsetX = (math.random() - 0.5) * 140
-	local startY = 0.60
+	local randOffsetX = (math.random() - 0.5) * 260
+	local startY = 0.58
 	label.Position = UDim2.new(0.5, randOffsetX, startY, 0)
-	label.Size = UDim2.new(0, 220, 0, 45)
+	label.Size = UDim2.new(0, 240, 0, 50)
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.FredokaOne
 	label.TextScaled = true
 	label.TextColor3 = orbDef.LightColor
 	label.Text = if orbDef.Type == "Speed" then `+{FormatUtil.formatNumber(amount)} Speed` else `+{FormatUtil.formatNumber(amount)} Gems`
-	label.ZIndex = 201
+	label.TextTransparency = 0
+	label.ZIndex = 252
 
 	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 3
+	stroke.Thickness = 3.5
 	stroke.Color = Color3.fromRGB(15, 15, 20)
+	stroke.Transparency = 0
 	stroke.Parent = label
+
+	local uiScale = Instance.new("UIScale")
+	uiScale.Scale = 0.8
+	uiScale.Parent = label
 
 	label.Parent = container
 
-	local targetY = startY - 0.14
-	local tweenInfo = TweenInfo.new(0.95, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local targetY = startY - 0.16
+	local targetPos = UDim2.new(0.5, randOffsetX, targetY, 0)
 
-	local moveTween = TweenService:Create(label, tweenInfo, {
-		Position = UDim2.new(0.5, randOffsetX, targetY, 0),
-		TextTransparency = 1,
-	})
-	local strokeTween = TweenService:Create(stroke, tweenInfo, {
-		Transparency = 1,
-	})
+	-- 1. Pop and rise solid for 0.65s
+	TweenService:Create(label, TweenInfo.new(0.95, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = targetPos,
+	}):Play()
+	TweenService:Create(uiScale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Scale = 1.3,
+	}):Play()
 
-	moveTween:Play()
-	strokeTween:Play()
-
-	moveTween.Completed:Once(function()
-		label:Destroy()
+	-- 2. Fade out over 0.30s
+	task.delay(0.65, function()
+		if not label or not label.Parent then
+			return
+		end
+		local fadeTween = TweenService:Create(label, TweenInfo.new(0.30, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			TextTransparency = 1,
+		})
+		local strokeFade = TweenService:Create(stroke, TweenInfo.new(0.30, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Transparency = 1,
+		})
+		fadeTween:Play()
+		strokeFade:Play()
+		fadeTween.Completed:Once(function()
+			label:Destroy()
+		end)
 	end)
 end
 
