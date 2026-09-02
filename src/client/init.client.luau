@@ -47,7 +47,7 @@ local raceController = RaceControllerModule.new()
 local rewardController = RewardControllerModule.new(dataController)
 local questController = QuestControllerModule.new(dataController)
 local wheelController = WheelControllerModule.new(dataController)
-local uiController = UIControllerModule.new(dataController, rebirthController, equipmentController, raceController, questController)
+local uiController = UIControllerModule.new(dataController, rebirthController, equipmentController, raceController, questController, wheelController)
 local audioController = AudioControllerModule.new(dataController, settingsController)
 
 local controllers = {

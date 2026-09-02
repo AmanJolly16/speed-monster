@@ -23,6 +23,7 @@ local QuestsViewBinderModule = require(UIFolder:WaitForChild("QuestsViewBinder")
 local StepFeedbackViewBinderModule = require(UIFolder:WaitForChild("StepFeedbackViewBinder") :: ModuleScript)
 local RaceUIViewBinderModule = require(UIFolder:WaitForChild("RaceUIViewBinder") :: ModuleScript)
 local RacePodiumViewBinderModule = require(UIFolder:WaitForChild("RacePodiumViewBinder") :: ModuleScript)
+local WheelViewBinderModule = require(UIFolder:WaitForChild("WheelViewBinder") :: ModuleScript)
 
 local UIController = {}
 UIController.__index = UIController
@@ -32,7 +33,8 @@ function UIController.new(
 	rebirthController: any,
 	equipmentController: any,
 	raceController: any,
-	questController: any
+	questController: any,
+	wheelController: any?
 )
 	local self = setmetatable({}, UIController)
 	self._dataController = dataController
@@ -40,6 +42,7 @@ function UIController.new(
 	self._equipmentController = equipmentController
 	self._raceController = raceController
 	self._questController = questController
+	self._wheelController = wheelController
 
 	self._hudBinder = HUDViewBinderModule.new(dataController)
 	self._rebirthBinder = RebirthViewBinderModule.new(dataController, rebirthController)
@@ -48,6 +51,7 @@ function UIController.new(
 	self._stepFeedbackBinder = StepFeedbackViewBinderModule.new(dataController)
 	self._raceUiBinder = RaceUIViewBinderModule.new(raceController)
 	self._racePodiumBinder = RacePodiumViewBinderModule.new(raceController)
+	self._wheelBinder = WheelViewBinderModule.new(dataController, wheelController)
 
 	self._connections = {} :: { RBXScriptConnection }
 
@@ -62,6 +66,7 @@ function UIController:Init(): ()
 	self._stepFeedbackBinder:Init()
 	self._raceUiBinder:Init()
 	self._racePodiumBinder:Init()
+	self._wheelBinder:Init()
 
 	-- Global button click sound handler (plays ClickOnUi for any GuiButton in PlayerGui)
 	self:_setupGlobalButtonClickSounds()
@@ -75,7 +80,8 @@ function UIController:Start(): ()
 	self._stepFeedbackBinder:Start()
 	self._raceUiBinder:Start()
 	self._racePodiumBinder:Start()
-	print("[UIController] Initialized HUD, Rebirth, Trails, Quests, Step Feedback, and Race view binders.")
+	self._wheelBinder:Start()
+	print("[UIController] Initialized HUD, Rebirth, Trails, Quests, Fortune Wheel, Step Feedback, and Race view binders.")
 end
 
 function UIController:_setupGlobalButtonClickSounds(): ()

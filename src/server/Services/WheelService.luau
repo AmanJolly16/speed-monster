@@ -7,9 +7,12 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
 local MonetizationConfig = require(ReplicatedStorage.Shared.Config.MonetizationConfig)
 local RetentionRemotes = require(ReplicatedStorage.Shared.Utility.Network.RetentionRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
+
+local Players = game:GetService("Players")
 
 type WheelPrize = MonetizationConfig.WheelPrize
 
@@ -20,6 +23,7 @@ function WheelService.new(playerDataService: any, equipmentService: any)
 	local self = setmetatable({}, WheelService)
 	self._playerDataService = playerDataService
 	self._equipmentService = equipmentService
+	self._pendingPrizes = {} :: { [Player]: WheelPrize }
 
 	self.PrizeWon = Signal.new() :: Signal.Signal<Player, WheelPrize>
 
@@ -30,16 +34,43 @@ function WheelService:Init(): ()
 	RetentionRemotes.SpinWheel.OnServerInvoke = function(player: Player)
 		return self:SpinWheel(player)
 	end
+
+	RetentionRemotes.ClaimWheelPrize.OnServerEvent:Connect(function(player: Player)
+		self:ClaimPendingPrize(player)
+	end)
+
+	Players.PlayerRemoving:Connect(function(player: Player)
+		-- Safety fallback: ensure disconnecting players receive any unclaimed prize
+		if self._pendingPrizes[player] then
+			self:ClaimPendingPrize(player)
+		end
+	end)
 end
 
 function WheelService:Start(): ()
 	-- Runtime lifecycle
 end
 
-function WheelService:SpinWheel(player: Player): { success: boolean, message: string, prize: WheelPrize? }
+function WheelService:SpinWheel(player: Player): { success: boolean, message: string, prize: WheelPrize?, slotIndex: number? }
 	local profile = self._playerDataService:Get(player)
 	if not profile then
 		return { success = false, message = "Profile not loaded." }
+	end
+
+	-- If the player already has an unclaimed pending prize, claim it first
+	if self._pendingPrizes[player] then
+		self:ClaimPendingPrize(player)
+	end
+
+	-- Self-healing schema validation
+	if not profile.Wheel then
+		self._playerDataService:Mutate(player, function(p)
+			p.Wheel = {
+				LastFreeSpinTimestamp = 0,
+				AvailablePaidSpins = 0,
+			}
+		end)
+		profile = self._playerDataService:Get(player)
 	end
 
 	local now = os.time()
@@ -50,38 +81,67 @@ function WheelService:SpinWheel(player: Player): { success: boolean, message: st
 	if not isFreeAvailable and not hasPaidSpins then
 		local timeLeft = MonetizationConfig.FREE_SPIN_COOLDOWN - (now - lastFree)
 		local hoursLeft = math.ceil(timeLeft / 3600)
-		return { success = false, message = `Next free spin in {hoursLeft} hour(s)! Or buy spins with Robux.` }
+		return { success = false, message = `Next free spin in {hoursLeft} hour(s)! Or buy extra spins.` }
 	end
 
 	-- Pick weighted prize
 	local wonPrize = self:_pickWeightedPrize()
 
-	-- Mutate profile
+	-- 1. Consume spin / set cooldown immediately
 	self._playerDataService:Mutate(player, function(p)
 		if isFreeAvailable then
 			p.Wheel.LastFreeSpinTimestamp = now
 		elseif hasPaidSpins then
-			p.Wheel.AvailablePaidSpins -= 1
-		end
-
-		if wonPrize.Type == "Gems" then
-			p.Gems += wonPrize.Amount
-		elseif wonPrize.Type == "Speed" then
-			p.Speed += wonPrize.Amount
-		elseif wonPrize.Type == "Spins" then
-			p.Wheel.AvailablePaidSpins += wonPrize.Amount
-		elseif wonPrize.Type == "Trail" and wonPrize.ItemId then
-			p.OwnedTrails[wonPrize.ItemId] = true
-			p.EquippedTrail = wonPrize.ItemId
+			p.Wheel.AvailablePaidSpins = math.max(0, (p.Wheel.AvailablePaidSpins or 1) - 1)
 		end
 	end)
 
-	self.PrizeWon:Fire(player, wonPrize)
+	-- 2. Store prize in pending queue (will be applied when the spin animation finishes and pop-up shows)
+	self._pendingPrizes[player] = wonPrize
+
 	return {
 		success = true,
 		message = `You won {wonPrize.DisplayName}!`,
 		prize = wonPrize,
+		slotIndex = wonPrize.SlotIndex,
 	}
+end
+
+function WheelService:ClaimPendingPrize(player: Player): ()
+	local prize = self._pendingPrizes[player]
+	if not prize then
+		return
+	end
+	self._pendingPrizes[player] = nil
+
+	-- Apply the actual prize stats to the player's profile
+	self._playerDataService:Mutate(player, function(p)
+		if prize.Type == "Gems" then
+			p.Gems += prize.Amount
+		elseif prize.Type == "Speed" then
+			p.Speed += prize.Amount
+			local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
+			p.Level = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel)
+		elseif prize.Type == "Spins" then
+			p.Wheel.AvailablePaidSpins = (p.Wheel.AvailablePaidSpins or 0) + prize.Amount
+		elseif prize.Type == "Trail" and prize.ItemId then
+			p.OwnedTrails[prize.ItemId] = true
+			p.EquippedTrail = prize.ItemId
+		end
+	end)
+
+	-- Update physical character WalkSpeed if Speed was won
+	if prize.Type == "Speed" and player.Character then
+		local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			local updatedProfile = self._playerDataService:Get(player)
+			if updatedProfile then
+				humanoid.WalkSpeed = MathUtil.calculateWalkSpeed(updatedProfile.Speed)
+			end
+		end
+	end
+
+	self.PrizeWon:Fire(player, prize)
 end
 
 function WheelService:_pickWeightedPrize(): WheelPrize

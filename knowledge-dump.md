@@ -299,6 +299,27 @@ SpeedMonster/
 * **Stacking Engine**: Integrated into `MultiplierUtil.calculateTotalSpeedMultiplier` with full Multiplicative/Additive support.
 * **Server Authority**: Attached via `EquipmentService:_applyAura(character, auraId)` on character spawn/respawn.
 
+### L. Fortune Wheel (Spin the Wheel) Engine (`WheelService.luau`, `WheelController.luau`, `WheelViewBinder.luau`)
+* **6-Slot Drop Table (`MonetizationConfig.luau`)**:
+  1. `Slot 1` ($0^\circ$ / Top): **$+5\text{K STEPS}$** (Cyan, $25\text{ wt}$)
+  2. `Slot 2` ($60^\circ$ / Top-Right): **$\text{OP AURA (Inferno)}$** (Red, $5\text{ wt}$)
+  3. `Slot 3` ($120^\circ$ / Bottom-Right): **$+1\text{K GEMS}$** (Royal Blue, $25\text{ wt}$)
+  4. `Slot 4` ($180^\circ$ / Bottom): **$+500\text{ STEPS}$** (Blue, $30\text{ wt}$)
+  5. `Slot 5` ($240^\circ$ / Bottom-Left): **$\mathbf{+35K\text{ GEMS (Jackpot)}}$** (Gold, $2\text{ wt}$)
+  6. `Slot 6` ($300^\circ$ / Top-Left): **$+5\text{K GEMS}$** (Purple, $13\text{ wt}$)
+* **Physics & Deceleration**:
+  * $6\text{ full revolutions} + \text{Target Angle} + \text{micro-jitter}$ executed via `TweenInfo(5.0s, Cubic, Out)` angular deceleration.
+  * Real-time needle ticking with kickback animation ($-18^\circ$) and sound effect (`ClickOnUi`) whenever passing slice pegs.
+* **Cooldown & 2-Phase Deferred Prize Payout**:
+  * 4-hour free spin cooldown with live countdown timer label (`Free Spin in: 03:59:59`).
+  * Instant free spin notification badge on HUD button.
+  * **2-Phase Spin Lifecycle**: Cooldown/spin is consumed on initial click, but reward stats (Gems, Speed, Level, Spins) are strictly applied **when the spin deceleration finishes and the celebration popup pops up** via `RetentionRemotes.ClaimWheelPrize`. Disconnect fallback ensures pending prizes are never lost.
+* **Studio / Testing Commands**:
+  * `/spin` or `/freespin`: Instantly resets the 4-hour cooldown and adds $+5$ available extra spins for testing!
+  * `/gems`: Grants $+50,000\text{ Gems}$.
+  * `/max`: Sets max level.
+  * `/reset` or `/nuke`: Clears player profile to default.
+
 ---
 
 ## 4. Player Data & Schema (`PlayerDataService.luau`)

@@ -145,6 +145,15 @@ function PlayerDataService:Start(): ()
 						p.Gems += 50000
 					end)
 					print(`[PlayerDataService Dev] Granted 50,000 Gems to {player.Name}!`)
+				elseif lower == "/spin" or lower == "/freespin" or lower == "/resetspin" or lower == "/addspins" then
+					self:Mutate(player, function(p)
+						if not p.Wheel then
+							p.Wheel = { LastFreeSpinTimestamp = 0, AvailablePaidSpins = 0 }
+						end
+						p.Wheel.LastFreeSpinTimestamp = 0
+						p.Wheel.AvailablePaidSpins = (p.Wheel.AvailablePaidSpins or 0) + 5
+					end)
+					print(`[PlayerDataService Dev] Reset wheel cooldown & granted +5 spins to {player.Name}!`)
 				end
 			end)
 		end

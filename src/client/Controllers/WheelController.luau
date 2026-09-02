@@ -32,15 +32,58 @@ function WheelController:Start(): ()
 	-- Runtime lifecycle
 end
 
-function WheelController:SpinWheel(): (boolean, string, WheelPrize?)
+function WheelController:IsFreeSpinReady(): boolean
+	if not self._dataController then
+		return false
+	end
+	local profile = self._dataController:GetProfile()
+	if not profile or not profile.Wheel then
+		return true
+	end
+	local now = os.time()
+	local lastFree = profile.Wheel.LastFreeSpinTimestamp or 0
+	return (now - lastFree) >= MonetizationConfig.FREE_SPIN_COOLDOWN
+end
+
+function WheelController:GetTimeUntilFreeSpin(): number
+	if not self._dataController then
+		return 0
+	end
+	local profile = self._dataController:GetProfile()
+	if not profile or not profile.Wheel then
+		return 0
+	end
+	local now = os.time()
+	local lastFree = profile.Wheel.LastFreeSpinTimestamp or 0
+	local elapsed = now - lastFree
+	local remaining = MonetizationConfig.FREE_SPIN_COOLDOWN - elapsed
+	return math.max(0, remaining)
+end
+
+function WheelController:GetAvailablePaidSpins(): number
+	if not self._dataController then
+		return 0
+	end
+	local profile = self._dataController:GetProfile()
+	if not profile or not profile.Wheel then
+		return 0
+	end
+	return profile.Wheel.AvailablePaidSpins or 0
+end
+
+function WheelController:SpinWheel(): (boolean, string, WheelPrize?, number?)
 	local result = RetentionRemotes.SpinWheel:InvokeServer()
 	if typeof(result) == "table" then
-		if result.success == true and result.prize then
-			self.PrizeWon:Fire(result.prize)
-		end
-		return result.success == true, result.message or "", result.prize
+		return result.success == true, result.message or "", result.prize, result.slotIndex
 	end
-	return false, "Network error.", nil
+	return false, "Network error.", nil, nil
+end
+
+function WheelController:ClaimPrize(prize: WheelPrize?): ()
+	RetentionRemotes.ClaimWheelPrize:FireServer()
+	if prize then
+		self.PrizeWon:Fire(prize)
+	end
 end
 
 function WheelController:Destroy(): ()

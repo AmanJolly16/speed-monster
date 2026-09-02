@@ -11,6 +11,7 @@ local RetentionRemotes = {
 	ClaimPlaytimeReward = Remotes.getOrCreate("RemoteFunction", "ClaimPlaytimeReward") :: RemoteFunction,
 	ClaimQuest = Remotes.getOrCreate("RemoteFunction", "ClaimQuest") :: RemoteFunction,
 	SpinWheel = Remotes.getOrCreate("RemoteFunction", "SpinWheel") :: RemoteFunction,
+	ClaimWheelPrize = Remotes.getOrCreate("RemoteEvent", "ClaimWheelPrize") :: RemoteEvent,
 	QuestsUpdated = Remotes.getOrCreate("RemoteEvent", "QuestsUpdated") :: RemoteEvent,
 }
 
