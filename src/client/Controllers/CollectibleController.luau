@@ -243,17 +243,24 @@ function CollectibleController:_animateOrbDestruction(orb: TrackedOrb): ()
 	orb.IsClaimed = true
 	self._orbs[orb.Id] = nil
 
-	-- Play collection sound from SoundService (CollectingGems for Gem orbs, CollectingOrbs for Speed orbs)
-	if orb.OrbDef.Type == "Gem" or string.find(string.lower(orb.OrbDef.Id), "gem") then
+	local orbDef = orb.OrbDef
+	local orbPos = if orb.PrimaryPart then orb.PrimaryPart.Position else orb.InitialCFrame.Position
+
+	-- 1. Spawn dynamic 3D in-world burst particles, shockwave, and flash light
+	self:_spawnInWorldBurst(orbPos, orbDef)
+
+	-- 2. Play collection sound from SoundService (CollectingGems for Gem orbs, CollectingOrbs for Speed orbs)
+	if orbDef.Type == "Gem" or string.find(string.lower(orbDef.Id), "gem") then
 		SoundUtil.playSound("CollectingGems", 0.7)
 	else
 		SoundUtil.playSound("CollectingOrbs", 0.65)
 	end
 
+	-- 3. Shrink and destroy orb model
 	if orb.Instance and orb.PrimaryPart.Parent then
 		local targetPart = orb.PrimaryPart
 
-		local scaleTween = TweenService:Create(targetPart, TweenInfo.new(0.20, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
+		local scaleTween = TweenService:Create(targetPart, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
 			Size = Vector3.new(0.05, 0.05, 0.05),
 			Transparency = 1,
 		})
@@ -264,6 +271,115 @@ function CollectibleController:_animateOrbDestruction(orb: TrackedOrb): ()
 			end
 		end)
 	end
+end
+
+--[[
+    Spawns high-impact 3D in-world particle explosions, expanding neon shockwaves, and luminous lighting flares.
+]]
+function CollectibleController:_spawnInWorldBurst(position: Vector3, orbDef: OrbConfig.OrbDefinition): ()
+	local effectFolder = Workspace:FindFirstChild("TemporaryEffects")
+	if not effectFolder then
+		local newFolder = Instance.new("Folder")
+		newFolder.Name = "TemporaryEffects"
+		newFolder.Parent = Workspace
+		effectFolder = newFolder
+	end
+
+	local burstModel = Instance.new("Model")
+	burstModel.Name = "OrbBurstEffect"
+
+	-- 1. Center Anchor Part
+	local anchor = Instance.new("Part")
+	anchor.Name = "BurstAnchor"
+	anchor.Size = Vector3.new(0.1, 0.1, 0.1)
+	anchor.Position = position
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanTouch = false
+	anchor.CanQuery = false
+	anchor.Transparency = 1
+	anchor.Parent = burstModel
+
+	-- 2. Expanding Neon Shockwave Sphere
+	local shockwave = Instance.new("Part")
+	shockwave.Name = "Shockwave"
+	shockwave.Shape = Enum.PartType.Ball
+	shockwave.Material = Enum.Material.Neon
+	shockwave.Color = orbDef.LightColor
+	shockwave.Size = Vector3.new(0.5, 0.5, 0.5)
+	shockwave.Position = position
+	shockwave.Anchored = true
+	shockwave.CanCollide = false
+	shockwave.CanTouch = false
+	shockwave.CanQuery = false
+	shockwave.Transparency = 0.25
+	shockwave.Parent = burstModel
+
+	-- 3. Dynamic Flash PointLight
+	local flashLight = Instance.new("PointLight")
+	flashLight.Name = "BurstLight"
+	flashLight.Color = orbDef.LightColor
+	flashLight.Range = 16
+	flashLight.Brightness = 7.0
+	flashLight.Shadows = false
+	flashLight.Parent = anchor
+
+	-- 4. Multi-directional Sparkles / Shards Particle Emitter
+	local attachment = Instance.new("Attachment")
+	attachment.Parent = anchor
+
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Name = "BurstSparks"
+	emitter.Texture = "rbxassetid://6034177478"
+	emitter.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(0.4, orbDef.LightColor),
+		ColorSequenceKeypoint.new(1.0, orbDef.LightColor),
+	})
+	emitter.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.65),
+		NumberSequenceKeypoint.new(0.6, 0.4),
+		NumberSequenceKeypoint.new(1.0, 0.0),
+	})
+	emitter.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.0),
+		NumberSequenceKeypoint.new(0.7, 0.2),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	emitter.Lifetime = NumberRange.new(0.35, 0.65)
+	emitter.Speed = NumberRange.new(14.0, 28.0)
+	emitter.SpreadAngle = Vector2.new(180, 180) -- Full spherical explosion
+	emitter.Acceleration = Vector3.new(0, 4, 0)
+	emitter.LightEmission = 1.0
+	emitter.LightInfluence = 0.0
+	emitter.Drag = 4.5
+	emitter.Rotation = NumberRange.new(-180, 180)
+	emitter.RotSpeed = NumberRange.new(-180, 180)
+	emitter.Enabled = false
+	emitter.Parent = attachment
+
+	burstModel.Parent = effectFolder
+
+	-- Emit explosive particle burst immediately
+	emitter:Emit(24)
+
+	-- Tween Shockwave expansion and light fade
+	TweenService:Create(shockwave, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(6.0, 6.0, 6.0),
+		Transparency = 1.0,
+	}):Play()
+
+	TweenService:Create(flashLight, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Brightness = 0,
+		Range = 4,
+	}):Play()
+
+	-- Clean up temporary burst model after particles dissolve
+	task.delay(0.70, function()
+		if burstModel and burstModel.Parent then
+			burstModel:Destroy()
+		end
+	end)
 end
 
 function CollectibleController:_showFloatingReward(orbDef: OrbConfig.OrbDefinition, amount: number): ()
@@ -306,7 +422,7 @@ function CollectibleController:_showFloatingReward(orbDef: OrbConfig.OrbDefiniti
 	local randOffsetX = (math.random() - 0.5) * 260
 	local startY = 0.58
 	label.Position = UDim2.new(0.5, randOffsetX, startY, 0)
-	label.Size = UDim2.new(0, 240, 0, 50)
+	label.Size = UDim2.new(0, 200, 0, 40)
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.FredokaOne
 	label.TextScaled = true
@@ -316,13 +432,13 @@ function CollectibleController:_showFloatingReward(orbDef: OrbConfig.OrbDefiniti
 	label.ZIndex = 252
 
 	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 3.5
+	stroke.Thickness = 2.8
 	stroke.Color = Color3.fromRGB(15, 15, 20)
 	stroke.Transparency = 0
 	stroke.Parent = label
 
 	local uiScale = Instance.new("UIScale")
-	uiScale.Scale = 0.8
+	uiScale.Scale = 0.65
 	uiScale.Parent = label
 
 	label.Parent = container
@@ -335,7 +451,7 @@ function CollectibleController:_showFloatingReward(orbDef: OrbConfig.OrbDefiniti
 		Position = targetPos,
 	}):Play()
 	TweenService:Create(uiScale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Scale = 1.3,
+		Scale = 1.0,
 	}):Play()
 
 	-- 2. Fade out over 0.30s

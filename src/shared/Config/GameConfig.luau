@@ -52,6 +52,8 @@ local GameConfig = {
 		OwnedShoes = { ["Default"] = true },
 		EquippedTrail = "None",
 		OwnedTrails = { ["None"] = true },
+		EquippedAura = "None",
+		OwnedAuras = { ["None"] = true },
 
 		UnlockedWorlds = { ["MainIsland"] = true, ["TreadmillWorld"] = true },
 		UnlockedTreadmills = {},

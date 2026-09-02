@@ -15,6 +15,7 @@ export type MultiplierContext = {
 	Rebirths: number?,
 	ShoeMultiplier: number?,
 	TrailMultiplier: number?,
+	AuraMultiplier: number?,
 	GamepassMultiplier: number?,
 	PotionMultiplier: number?,
 	FriendMultiplier: number?,
@@ -73,23 +74,25 @@ function MultiplierUtil.calculateTotalSpeedMultiplier(ctx: MultiplierContext): n
 		-- Multiplicative Stacking Mode
 		local shoeMult = math.max(1.0, ctx.ShoeMultiplier or 1.0)
 		local trailMult = math.max(1.0, ctx.TrailMultiplier or 1.0)
+		local auraMult = math.max(1.0, ctx.AuraMultiplier or 1.0)
 		local gamepassMult = math.max(1.0, ctx.GamepassMultiplier or 1.0)
 		local potionMult = math.max(1.0, ctx.PotionMultiplier or 1.0)
 		local friendMult = 1.0 + math.max(0, ctx.FriendMultiplier or 0.0)
 		local eventMult = 1.0 + math.max(0, ctx.EventMultiplier or 0.0)
 
-		local totalMultiplier = rebirthMult * shoeMult * trailMult * gamepassMult * potionMult * friendMult * eventMult
+		local totalMultiplier = rebirthMult * shoeMult * trailMult * auraMult * gamepassMult * potionMult * friendMult * eventMult
 		return math.max(1.0, totalMultiplier)
 	else
 		-- Additive Stacking Mode (Fallback)
 		local trailBoost = (ctx.TrailMultiplier and ctx.TrailMultiplier > 1) and (ctx.TrailMultiplier - 1) or 0
 		local shoeBoost = (ctx.ShoeMultiplier and ctx.ShoeMultiplier > 1) and (ctx.ShoeMultiplier - 1) or 0
+		local auraBoost = (ctx.AuraMultiplier and ctx.AuraMultiplier > 1) and (ctx.AuraMultiplier - 1) or 0
 		local gamepassBoost = (ctx.GamepassMultiplier and ctx.GamepassMultiplier > 1) and (ctx.GamepassMultiplier - 1) or 0
 		local potionBoost = (ctx.PotionMultiplier and ctx.PotionMultiplier > 1) and (ctx.PotionMultiplier - 1) or 0
 		local friendBoost = ctx.FriendMultiplier or 0
 		local eventBoost = ctx.EventMultiplier or 0
 
-		local totalMultiplier = rebirthMult + trailBoost + shoeBoost + gamepassBoost + potionBoost + friendBoost + eventBoost
+		local totalMultiplier = rebirthMult + trailBoost + shoeBoost + auraBoost + gamepassBoost + potionBoost + friendBoost + eventBoost
 		return math.max(1.0, totalMultiplier)
 	end
 end

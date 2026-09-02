@@ -35,6 +35,8 @@ export type PlayerProfile = {
 	OwnedShoes: { [string]: boolean },
 	EquippedTrail: string,
 	OwnedTrails: { [string]: boolean },
+	EquippedAura: string,
+	OwnedAuras: { [string]: boolean },
 
 	-- World Progression
 	UnlockedWorlds: { [string]: boolean },

@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local AuraData = require(ReplicatedStorage.Shared.Config.AuraData)
 local ShoeData = require(ReplicatedStorage.Shared.Config.ShoeData)
 local TrailData = require(ReplicatedStorage.Shared.Config.TrailData)
 local EquipmentRemotes = require(ReplicatedStorage.Shared.Utility.Network.EquipmentRemotes)
@@ -280,18 +281,20 @@ function EquipmentService:EquipTrail(player: Player, trailId: string): { success
 	}
 end
 
-function EquipmentService:GetMultipliers(player: Player): { ShoeMultiplier: number, TrailMultiplier: number }
+function EquipmentService:GetMultipliers(player: Player): { ShoeMultiplier: number, TrailMultiplier: number, AuraMultiplier: number }
 	local profile = self._playerDataService:Get(player)
 	if not profile then
-		return { ShoeMultiplier = 1.0, TrailMultiplier = 0.0 }
+		return { ShoeMultiplier = 1.0, TrailMultiplier = 0.0, AuraMultiplier = 1.0 }
 	end
 
 	local shoeDef = ShoeData.getShoe(profile.EquippedShoe or "Default")
 	local trailDef = TrailData.getTrail(profile.EquippedTrail or "None")
+	local auraDef = AuraData.getAura(profile.EquippedAura or "None")
 
 	return {
 		ShoeMultiplier = shoeDef and shoeDef.Multiplier or 1.0,
 		TrailMultiplier = trailDef and trailDef.Multiplier or 0.0,
+		AuraMultiplier = auraDef and auraDef.Multiplier or 1.0,
 	}
 end
 
@@ -301,6 +304,11 @@ function EquipmentService:_applyCharacterVisuals(player: Player, character: Mode
 		return
 	end
 
+	-- 1. Apply Aura (if equipped, otherwise clean up)
+	local auraId = profile.EquippedAura or "None"
+	self:_applyAura(character, auraId)
+
+	-- 2. Apply Speed Trail (if equipped, otherwise clean up)
 	local trailId = profile.EquippedTrail or "None"
 	local trailDef = TrailData.getTrail(trailId)
 
@@ -316,7 +324,7 @@ function EquipmentService:_applyCharacterVisuals(player: Player, character: Mode
 		end
 	end
 
-	local trailColor = trailDef.Color or (trailDef :: any).ColorSequence
+	local trailColor = trailDef and (trailDef.Color or (trailDef :: any).ColorSequence)
 	if not trailDef or trailId == "None" or not trailColor then
 		return
 	end
@@ -354,6 +362,170 @@ function EquipmentService:_applyCharacterVisuals(player: Player, character: Mode
 	trail.LightInfluence = 0.0
 	trail.FaceCamera = true
 	trail.Parent = rootPart
+end
+
+--[[
+    Attaches a data-driven cosmetic Aura to the player character if equipped,
+    or cleanly removes any existing aura if auraId is "None".
+]]
+function EquipmentService:_applyAura(character: Model, auraId: string): ()
+	local rootPart = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not rootPart then
+		return
+	end
+
+	local torso = (character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso") or rootPart) :: BasePart
+
+	-- Remove any existing aura instances
+	for _, child in character:GetChildren() do
+		if string.find(child.Name, "Aura") or child.Name == "PlayerAuraHighlight" then
+			child:Destroy()
+		end
+	end
+	for _, child in rootPart:GetChildren() do
+		if string.find(child.Name, "Aura") or string.find(child.Name, "Flame") then
+			child:Destroy()
+		end
+	end
+	for _, child in torso:GetChildren() do
+		if string.find(child.Name, "Aura") or string.find(child.Name, "Flame") then
+			child:Destroy()
+		end
+	end
+
+	if auraId == "None" then
+		return
+	end
+
+	local auraDef = AuraData.getAura(auraId)
+	if not auraDef then
+		return
+	end
+
+	-- 1. Full-Body Highlight
+	if auraDef.HighlightFillColor and auraDef.HighlightOutlineColor then
+		local highlight = Instance.new("Highlight")
+		highlight.Name = "PlayerAuraHighlight"
+		highlight.FillColor = auraDef.HighlightFillColor
+		highlight.OutlineColor = auraDef.HighlightOutlineColor
+		highlight.FillTransparency = auraDef.HighlightFillTransparency or 0.70
+		highlight.OutlineTransparency = auraDef.HighlightOutlineTransparency or 0.05
+		highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		highlight.Adornee = character
+		highlight.Parent = character
+	end
+
+	-- 2. Torso Energy Attachment
+	local torsoAttach = Instance.new("Attachment")
+	torsoAttach.Name = "PlayerAuraAttachment"
+	torsoAttach.Position = Vector3.new(0, 0, 0)
+	torsoAttach.Parent = torso
+
+	-- 3. Core Plasma Particle Emitter
+	if auraDef.CoreParticleColor then
+		local corePlasma = Instance.new("ParticleEmitter")
+		corePlasma.Name = "PlayerAuraCore"
+		corePlasma.Texture = "rbxassetid://243098098"
+		corePlasma.Color = auraDef.CoreParticleColor
+		corePlasma.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 1.2),
+			NumberSequenceKeypoint.new(0.45, 2.8),
+			NumberSequenceKeypoint.new(1.0, 0.4),
+		})
+		corePlasma.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.05),
+			NumberSequenceKeypoint.new(0.65, 0.25),
+			NumberSequenceKeypoint.new(1.0, 1.0),
+		})
+		corePlasma.Lifetime = NumberRange.new(0.65, 1.05)
+		corePlasma.Rate = 50
+		corePlasma.Speed = NumberRange.new(3.0, 7.0)
+		corePlasma.SpreadAngle = Vector2.new(30, 30)
+		corePlasma.Acceleration = Vector3.new(0, 14, 0)
+		corePlasma.LightEmission = 1.0
+		corePlasma.LightInfluence = 0.0
+		corePlasma.Drag = 1.2
+		corePlasma.Rotation = NumberRange.new(-180, 180)
+		corePlasma.RotSpeed = NumberRange.new(-90, 90)
+		corePlasma.ZOffset = 0.6
+		corePlasma.Enabled = true
+		corePlasma.Parent = torsoAttach
+	end
+
+	-- 4. Sparks Particle Emitter
+	if auraDef.SparksParticleColor then
+		local sparks = Instance.new("ParticleEmitter")
+		sparks.Name = "PlayerAuraSparks"
+		sparks.Texture = "rbxassetid://6034177478"
+		sparks.Color = auraDef.SparksParticleColor
+		sparks.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.5),
+			NumberSequenceKeypoint.new(0.6, 0.35),
+			NumberSequenceKeypoint.new(1.0, 0.0),
+		})
+		sparks.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.0),
+			NumberSequenceKeypoint.new(0.8, 0.15),
+			NumberSequenceKeypoint.new(1.0, 1.0),
+		})
+		sparks.Lifetime = NumberRange.new(1.0, 1.8)
+		sparks.Rate = 32
+		sparks.Speed = NumberRange.new(4.0, 11.0)
+		sparks.SpreadAngle = Vector2.new(40, 40)
+		sparks.Acceleration = Vector3.new(0, 18, 0)
+		sparks.LightEmission = 1.0
+		sparks.LightInfluence = 0.0
+		sparks.Drag = 0.6
+		sparks.Rotation = NumberRange.new(-180, 180)
+		sparks.RotSpeed = NumberRange.new(-120, 120)
+		sparks.ZOffset = 0.8
+		sparks.Enabled = true
+		sparks.Parent = torsoAttach
+	end
+
+	-- 5. Ground Energy Swirls
+	if auraDef.GroundParticleColor then
+		local groundAttach = Instance.new("Attachment")
+		groundAttach.Name = "PlayerAuraGround"
+		groundAttach.Position = Vector3.new(0, -2.4, 0)
+		groundAttach.Parent = rootPart
+
+		local groundEnergy = Instance.new("ParticleEmitter")
+		groundEnergy.Name = "PlayerAuraGroundEnergy"
+		groundEnergy.Texture = "rbxassetid://243098098"
+		groundEnergy.Color = auraDef.GroundParticleColor
+		groundEnergy.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.6),
+			NumberSequenceKeypoint.new(0.5, 2.0),
+			NumberSequenceKeypoint.new(1.0, 0.2),
+		})
+		groundEnergy.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.1),
+			NumberSequenceKeypoint.new(0.7, 0.4),
+			NumberSequenceKeypoint.new(1.0, 1.0),
+		})
+		groundEnergy.Lifetime = NumberRange.new(0.5, 0.8)
+		groundEnergy.Rate = 25
+		groundEnergy.Speed = NumberRange.new(1.5, 4.0)
+		groundEnergy.SpreadAngle = Vector2.new(45, 45)
+		groundEnergy.Acceleration = Vector3.new(0, 10, 0)
+		groundEnergy.LightEmission = 1.0
+		groundEnergy.LightInfluence = 0.0
+		groundEnergy.Drag = 1.0
+		groundEnergy.Enabled = true
+		groundEnergy.Parent = groundAttach
+	end
+
+	-- 6. Ambient Radiant PointLight
+	if auraDef.LightColor then
+		local light = Instance.new("PointLight")
+		light.Name = "PlayerAuraLight"
+		light.Color = auraDef.LightColor
+		light.Range = auraDef.LightRange or 20
+		light.Brightness = auraDef.LightBrightness or 2.6
+		light.Shadows = false
+		light.Parent = rootPart
+	end
 end
 
 function EquipmentService:Destroy(): ()

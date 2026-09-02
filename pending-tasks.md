@@ -26,6 +26,7 @@ The TopBar and Bottom LevelBar are live. The remaining UI modules are queued for
 - [x] **RebirthPanel**: Dynamic level requirements (`LevelsNeededForRebirth`), gem payouts (`AmountOfGemsYouGet`), multiplier previews, confirm locking/execution, and smooth `ModalUtil` animations.
 - [x] **TrailsPanel**: ScrollingFrame cards with Gem & Robux purchases, persistent equipping, dynamic `EQUIP` (Green) and `UNEQUIP` (Red) states, and character color particle beams.
 - [x] **QuestsPanel**: Daily & Weekly quest cards dynamically cloned from `ReplicatedStorage.UiElements`, live 24h / 7d countdown timers, automated progress tracking across Hoops, Speed, Ramps, Races, and Playtime, and animated Collect reward claims.
+- [ ] **AurasModal / AurasShop**: ScrollingFrame / Grid of purchasable Auras (Emerald, Sapphire, Inferno, Void, Solar, Celestial, Supernova) giving speed multipliers, wired to `AuraData.luau` and `EquipmentService`.
 - [ ] **StoreModal / PacksModal**: Displays gamepass cards (2x Speed, 2x Gems, Auto-Rebirth, VIP) and gem pack DevProducts wired to `MonetizationController`.
 - [ ] **FortuneModal**: Interactive spinning wheel visual tween, 4-hour cooldown timer label, and free/Robux spin buttons.
 - [ ] **RewardsModal**: 7-Day login calendar grid highlights + Session playtime milestone claims.

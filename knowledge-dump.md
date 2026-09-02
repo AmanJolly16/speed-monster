@@ -141,7 +141,10 @@ SpeedMonster/
   * 🟡 **Yellow / Gold Orb**: **10 Speed** (scaled by player multiplier)
   * 🔵 **Blue Orb**: **5 Speed** (scaled by player multiplier)
   * 💎 **Gem**: **3 Gems** (scaled ONLY by 2x Gems gamepass, unaffected by speed multipliers!)
-  * Visual orbs hide client-side in $0\text{ms}$ with full predictive feedback and matching multiplier calculations.
+  * **Burst Collection Feedback (`CollectibleController.luau`)**:
+    * **3D In-World Burst**: Spawns an expanding neon shockwave sphere ($0.5 \to 6.0\text{ studs}$ in $0.24\text{s}$), explosive radial particle emitter burst ($24\text{ diamond sparks}$ in $360^\circ$), and dynamic lighting flash colored to the orb type.
+    * **Floating Text Toast**: Clean floating text (`+{amount} Speed` / `+{amount} Gems`) in orb color with FredokaOne font and dark drop-shadow stroke.
+    * **0ms Client Prediction**: Orbs hide instantaneously upon touch, play audio (`CollectingOrbs` / `CollectingGems`), and calculate accurate multiplier rewards before non-blocking server confirmation.
 * **Level to Speed Progression ($1.15\text{x}$ per Level)** (`GameConfig.luau` & `MathUtil.luau`):
   * **Level 1**: Requires **$100\text{ Speed}$** (Speed $0 \to 100$)
   * **Level 2**: Requires **$115\text{ Speed}$** (Total speed to reach Level 3: $215$)
@@ -281,6 +284,20 @@ SpeedMonster/
   * Orange `Daily` and Purple `Weekly` toggle tabs with live `23:59:59` / `6d 23h 59m` countdown timers.
   * 3-state `Collect` buttons: *Disabled* (Muted), *Ready to Claim* (Vibrant Green with bounce animation), and *Claimed* (Gray).
   * Plays celebration sound and triggers `StepFeedbackViewBinder:DisplayGradientPillToast` upon reward claim.
+
+### K. Data-Driven Auras & Multiplier System (`AuraData.luau` & `EquipmentService.luau`)
+* **Default State**: Players start with `EquippedAura = "None"` (No aura attached by default).
+* **Speed Multipliers & Catalog**:
+  1. `None`: Base $1.0\text{x}$ (Free)
+  2. `GreenAura` (*Emerald Surge*): $+2.0\text{x}$ Multiplier ($250\text{ Gems}$) — Luminous Neon Emerald highlight & plasma.
+  3. `BlueAura` (*Sapphire Frost*): $+3.5\text{x}$ Multiplier ($1,000\text{ Gems}$) — Sub-zero Azure Blizzard plasma.
+  4. `RedAura` (*Inferno Blaze*): $+6.0\text{x}$ Multiplier ($3,500\text{ Gems}$) — Volcanic Crimson Flame.
+  5. `PurpleAura` (*Void Singularity*): $+12.0\text{x}$ Multiplier ($12,000\text{ Gems}$) — Cosmic Shadow Plasma.
+  6. `GoldenAura` (*Solar Radiance*): $+25.0\text{x}$ Multiplier ($35,000\text{ Gems}$) — Celestial Solar Radiance.
+  7. `DiamondAura` (*Celestial Prism*): $+60.0\text{x}$ Multiplier ($100,000\text{ Gems}$) — Crystalline Prism Starlight.
+  8. `DarkMatterAura` (*Quantum Supernova*): $+150.0\text{x}$ Multiplier ($350,000\text{ Gems}$) — Singularity Obsidian/Violet Void.
+* **Stacking Engine**: Integrated into `MultiplierUtil.calculateTotalSpeedMultiplier` with full Multiplicative/Additive support.
+* **Server Authority**: Attached via `EquipmentService:_applyAura(character, auraId)` on character spawn/respawn.
 
 ---
 
