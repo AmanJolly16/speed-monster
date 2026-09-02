@@ -2,15 +2,16 @@
 --[[
     WheelViewBinder.luau
     Authoritative Fortune Wheel UI controller precisely matching the reference design:
-    - 100% Solid, Non-Bleeding Contiguous 6-Wedge Pie Sectors with exact reference colors:
-      * Sector 1 (0° / Top): Light Blue (#3498db) -> +5K STEPS
+    - Enlarged 390px Wheel Disc with 100% Smooth Straight-Line Pie Sector Boundaries (Zero Jagged Steps)
+    - 6 Distinct Solid Vibrant Pie Sectors:
+      * Sector 1 (0° / Top): Light Sky Blue (#3498db) -> +5K STEPS
       * Sector 2 (60° / Top-Right): Crimson Red (#e74c3c) -> OP AURA
       * Sector 3 (120° / Bottom-Right): Royal Blue (#2980b9) -> +1K GEMS
-      * Sector 4 (180° / Bottom): Medium Blue (#236eb4) -> +500 STEPS
-      * Sector 5 (240° / Bottom-Left): Golden Yellow (#f1c40f) -> +35K GEMS
+      * Sector 4 (180° / Bottom): Medium Blue (#1e82be) -> +500 STEPS
+      * Sector 5 (240° / Bottom-Left): Vibrant Golden Yellow (#f1c40f) -> +35K GEMS
       * Sector 6 (300° / Top-Left): Purple (#9b59b6) -> +5K GEMS
-    - 3 full-diameter black spoke lines (30°, 90°, 150°) sitting exactly on sector boundaries
-    - Upright, horizontally readable icons & text labels
+    - 3 heavy full-diameter black spoke divider lines (30°, 90°, 150°) creating crisp straight borders
+    - Symmetrically centered upright icons & bold reward text labels
     - 3D Faceted Red Diamond pointer needle pointing down at top rim
     - Square red [X] close button with thick black stroke attached to top-right of wheel
     - Exact horizontal button row: [🔥 BUY] [SPIN] [BUY SPINS] [🎁]
@@ -224,18 +225,18 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	modal.Name = "FortuneModal"
 	modal.AnchorPoint = Vector2.new(0.5, 0.5)
 	modal.Position = UDim2.new(0.5, 0, 0.48, 0)
-	modal.Size = UDim2.new(0, 480, 0, 520)
+	modal.Size = UDim2.new(0, 520, 0, 570)
 	modal.BackgroundTransparency = 1
 	modal.Visible = false
 	modal.ZIndex = 120
 	modal.Parent = mainGui
 
-	-- Circular Wheel Viewport Container
+	-- Enlarged Circular Wheel Viewport Container (390px diameter)
 	local wheelFrame = Instance.new("Frame")
 	wheelFrame.Name = "WheelContainer"
 	wheelFrame.AnchorPoint = Vector2.new(0.5, 0)
-	wheelFrame.Position = UDim2.new(0.5, 0, 0, 15)
-	wheelFrame.Size = UDim2.new(0, 340, 0, 340)
+	wheelFrame.Position = UDim2.new(0.5, 0, 0, 10)
+	wheelFrame.Size = UDim2.new(0, 390, 0, 390)
 	wheelFrame.BackgroundTransparency = 1
 	wheelFrame.ZIndex = 122
 	wheelFrame.Parent = modal
@@ -255,7 +256,7 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	outerCorner.Parent = outerBorder
 
 	local outerStroke = Instance.new("UIStroke")
-	outerStroke.Thickness = 6.5
+	outerStroke.Thickness = 7
 	outerStroke.Color = Color3.fromRGB(15, 15, 20)
 	outerStroke.Parent = outerBorder
 
@@ -265,7 +266,7 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	wheelDisc.AnchorPoint = Vector2.new(0.5, 0.5)
 	wheelDisc.Position = UDim2.new(0.5, 0, 0.5, 0)
 	wheelDisc.Size = UDim2.new(1, 0, 1, 0)
-	wheelDisc.BackgroundColor3 = Color3.fromRGB(35, 115, 175)
+	wheelDisc.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
 	wheelDisc.GroupTransparency = 0
 	wheelDisc.ZIndex = 122
 	wheelDisc.Parent = wheelFrame
@@ -277,22 +278,22 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	-- Construct 6 Solid Pie Sectors and 3 Full-Diameter Spoke Dividers
 	self:_buildContiguousPieSectors(wheelDisc)
 
-	-- Center Dark Charcoal Hexagonal Hub Cap
+	-- Center Dark Charcoal Hexagonal Hub Cap (82px)
 	local hubCap = Instance.new("Frame")
 	hubCap.Name = "CenterHubCap"
 	hubCap.AnchorPoint = Vector2.new(0.5, 0.5)
 	hubCap.Position = UDim2.new(0.5, 0, 0.5, 0)
-	hubCap.Size = UDim2.new(0, 74, 0, 74)
+	hubCap.Size = UDim2.new(0, 82, 0, 82)
 	hubCap.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
 	hubCap.ZIndex = 140
 	hubCap.Parent = wheelFrame
 
 	local hubCorner = Instance.new("UICorner")
-	hubCorner.CornerRadius = UDim.new(0, 18)
+	hubCorner.CornerRadius = UDim.new(0, 20)
 	hubCorner.Parent = hubCap
 
 	local hubStroke = Instance.new("UIStroke")
-	hubStroke.Thickness = 5
+	hubStroke.Thickness = 5.5
 	hubStroke.Color = Color3.fromRGB(15, 15, 20)
 	hubStroke.Parent = hubCap
 
@@ -300,8 +301,8 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	local needleContainer = Instance.new("Frame")
 	needleContainer.Name = "PointerNeedle"
 	needleContainer.AnchorPoint = Vector2.new(0.5, 0)
-	needleContainer.Position = UDim2.new(0.5, 0, 0, -22)
-	needleContainer.Size = UDim2.new(0, 44, 0, 56)
+	needleContainer.Position = UDim2.new(0.5, 0, 0, -25)
+	needleContainer.Size = UDim2.new(0, 48, 0, 62)
 	needleContainer.BackgroundTransparency = 1
 	needleContainer.ZIndex = 145
 	needleContainer.Parent = wheelFrame
@@ -311,18 +312,18 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	diamondBack.Name = "DiamondBack"
 	diamondBack.AnchorPoint = Vector2.new(0.5, 0.5)
 	diamondBack.Position = UDim2.new(0.5, 0, 0.42, 0)
-	diamondBack.Size = UDim2.new(0, 32, 0, 32)
+	diamondBack.Size = UDim2.new(0, 36, 0, 36)
 	diamondBack.BackgroundColor3 = Color3.fromRGB(225, 35, 35)
 	diamondBack.Rotation = 45
 	diamondBack.ZIndex = 146
 	diamondBack.Parent = needleContainer
 
 	local diamondCorner = Instance.new("UICorner")
-	diamondCorner.CornerRadius = UDim.new(0, 4)
+	diamondCorner.CornerRadius = UDim.new(0, 5)
 	diamondCorner.Parent = diamondBack
 
 	local diamondStroke = Instance.new("UIStroke")
-	diamondStroke.Thickness = 3.5
+	diamondStroke.Thickness = 3.8
 	diamondStroke.Color = Color3.fromRGB(15, 15, 20)
 	diamondStroke.Parent = diamondBack
 
@@ -342,14 +343,14 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	pointerTip.Name = "PointerTip"
 	pointerTip.AnchorPoint = Vector2.new(0.5, 1)
 	pointerTip.Position = UDim2.new(0.5, 0, 1, 4)
-	pointerTip.Size = UDim2.new(0, 14, 0, 14)
+	pointerTip.Size = UDim2.new(0, 16, 0, 16)
 	pointerTip.BackgroundColor3 = Color3.fromRGB(225, 35, 35)
 	pointerTip.Rotation = 45
 	pointerTip.ZIndex = 148
 	pointerTip.Parent = needleContainer
 
 	local tipStroke = Instance.new("UIStroke")
-	tipStroke.Thickness = 3
+	tipStroke.Thickness = 3.2
 	tipStroke.Color = Color3.fromRGB(15, 15, 20)
 	tipStroke.Parent = pointerTip
 
@@ -357,8 +358,8 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	local exitBtn = Instance.new("TextButton")
 	exitBtn.Name = "ExitButton"
 	exitBtn.AnchorPoint = Vector2.new(0.5, 0.5)
-	exitBtn.Size = UDim2.new(0, 44, 0, 44)
-	exitBtn.Position = UDim2.new(1, -15, 0, 25)
+	exitBtn.Size = UDim2.new(0, 48, 0, 48)
+	exitBtn.Position = UDim2.new(1, -12, 0, 24)
 	exitBtn.BackgroundColor3 = Color3.fromRGB(235, 59, 90)
 	exitBtn.Rotation = 6
 	exitBtn.Font = Enum.Font.FredokaOne
@@ -369,11 +370,11 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	exitBtn.Parent = wheelFrame
 
 	local exitCorner = Instance.new("UICorner")
-	exitCorner.CornerRadius = UDim.new(0, 10)
+	exitCorner.CornerRadius = UDim.new(0, 12)
 	exitCorner.Parent = exitBtn
 
 	local exitStroke = Instance.new("UIStroke")
-	exitStroke.Thickness = 3.5
+	exitStroke.Thickness = 3.8
 	exitStroke.Color = Color3.fromRGB(15, 15, 20)
 	exitStroke.Parent = exitBtn
 
@@ -385,8 +386,8 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	local infoBtn = Instance.new("TextButton")
 	infoBtn.Name = "InfoButton"
 	infoBtn.AnchorPoint = Vector2.new(0.5, 0.5)
-	infoBtn.Size = UDim2.new(0, 34, 0, 34)
-	infoBtn.Position = UDim2.new(1, 16, 0.5, 0)
+	infoBtn.Size = UDim2.new(0, 36, 0, 36)
+	infoBtn.Position = UDim2.new(1, 18, 0.5, 0)
 	infoBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
 	infoBtn.Font = Enum.Font.FredokaOne
 	infoBtn.Text = "?"
@@ -408,8 +409,8 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	local controls = Instance.new("Frame")
 	controls.Name = "ControlsSection"
 	controls.AnchorPoint = Vector2.new(0.5, 0)
-	controls.Position = UDim2.new(0.5, 0, 0, 365)
-	controls.Size = UDim2.new(1, 0, 0, 155)
+	controls.Position = UDim2.new(0.5, 0, 0, 415)
+	controls.Size = UDim2.new(1, 0, 0, 150)
 	controls.BackgroundTransparency = 1
 	controls.ZIndex = 122
 	controls.Parent = modal
@@ -419,7 +420,7 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	buttonsRow.Name = "ButtonsRow"
 	buttonsRow.AnchorPoint = Vector2.new(0.5, 0)
 	buttonsRow.Position = UDim2.new(0.5, 0, 0, 0)
-	buttonsRow.Size = UDim2.new(0, 440, 0, 54)
+	buttonsRow.Size = UDim2.new(0, 460, 0, 56)
 	buttonsRow.BackgroundTransparency = 1
 	buttonsRow.ZIndex = 125
 	buttonsRow.Parent = controls
@@ -436,7 +437,7 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	local petBuyBtn = Instance.new("TextButton")
 	petBuyBtn.Name = "PetBuyButton"
 	petBuyBtn.LayoutOrder = 1
-	petBuyBtn.Size = UDim2.new(0, 54, 0, 50)
+	petBuyBtn.Size = UDim2.new(0, 56, 0, 52)
 	petBuyBtn.BackgroundColor3 = Color3.fromRGB(241, 196, 15)
 	petBuyBtn.Font = Enum.Font.FredokaOne
 	petBuyBtn.Text = "🔥"
@@ -473,7 +474,7 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	local spinBtn = Instance.new("TextButton")
 	spinBtn.Name = "SpinButton"
 	spinBtn.LayoutOrder = 2
-	spinBtn.Size = UDim2.new(0, 145, 0, 52)
+	spinBtn.Size = UDim2.new(0, 155, 0, 54)
 	spinBtn.BackgroundColor3 = Color3.fromRGB(85, 230, 25)
 	spinBtn.AutoButtonColor = false
 	spinBtn.Font = Enum.Font.FredokaOne
@@ -496,7 +497,7 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	local buySpinsBtn = Instance.new("TextButton")
 	buySpinsBtn.Name = "BuySpinsButton"
 	buySpinsBtn.LayoutOrder = 3
-	buySpinsBtn.Size = UDim2.new(0, 145, 0, 52)
+	buySpinsBtn.Size = UDim2.new(0, 155, 0, 54)
 	buySpinsBtn.BackgroundColor3 = Color3.fromRGB(210, 153, 255)
 	buySpinsBtn.AutoButtonColor = false
 	buySpinsBtn.Font = Enum.Font.FredokaOne
@@ -519,7 +520,7 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	local giftBtn = Instance.new("TextButton")
 	giftBtn.Name = "GiftButton"
 	giftBtn.LayoutOrder = 4
-	giftBtn.Size = UDim2.new(0, 54, 0, 50)
+	giftBtn.Size = UDim2.new(0, 56, 0, 52)
 	giftBtn.BackgroundColor3 = Color3.fromRGB(41, 182, 246)
 	giftBtn.Font = Enum.Font.FredokaOne
 	giftBtn.Text = "🎁"
@@ -541,7 +542,7 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	local spinsCountLabel = Instance.new("TextLabel")
 	spinsCountLabel.Name = "SpinsCountLabel"
 	spinsCountLabel.Size = UDim2.new(1, 0, 0, 28)
-	spinsCountLabel.Position = UDim2.new(0, 0, 0, 60)
+	spinsCountLabel.Position = UDim2.new(0, 0, 0, 62)
 	spinsCountLabel.BackgroundTransparency = 1
 	spinsCountLabel.Font = Enum.Font.FredokaOne
 	spinsCountLabel.RichText = true
@@ -560,7 +561,7 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	local cdLabel = Instance.new("TextLabel")
 	cdLabel.Name = "CooldownLabel"
 	cdLabel.Size = UDim2.new(1, 0, 0, 20)
-	cdLabel.Position = UDim2.new(0, 0, 0, 88)
+	cdLabel.Position = UDim2.new(0, 0, 0, 90)
 	cdLabel.BackgroundTransparency = 1
 	cdLabel.Font = Enum.Font.FredokaOne
 	cdLabel.Text = "You have max Spins!"
@@ -578,7 +579,7 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	local tipLabel = Instance.new("TextLabel")
 	tipLabel.Name = "TipLabel"
 	tipLabel.Size = UDim2.new(1, 0, 0, 16)
-	tipLabel.Position = UDim2.new(0, 0, 0, 112)
+	tipLabel.Position = UDim2.new(0, 0, 0, 114)
 	tipLabel.BackgroundTransparency = 1
 	tipLabel.Font = Enum.Font.FredokaOne
 	tipLabel.Text = "Join the group to get +1 Daily Spin!"
@@ -617,12 +618,16 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 end
 
 --[[
-    Populates 6 pure solid non-overlapping pie sectors and 3 full-diameter black spoke lines.
+    Populates 6 pure solid non-overlapping pie sectors using high-density micro-strips for 100% straight-line boundaries.
 ]]
 function WheelViewBinder:_buildContiguousPieSectors(wheelDisc: CanvasGroup): ()
-	local contentRadius = 105 -- Distance from center to icon/text content
+	local contentRadius = 120 -- Distance from center to icon/text content (for 390px wheel)
+	local numStrips = 30 -- High density strips to create perfectly straight diagonal edges under spokes
+	local minRadius = 38 -- Hub boundary
+	local maxRadius = 195 -- Outer rim boundary
+	local step = (maxRadius - minRadius) / numStrips
 
-	-- 1. Create the 6 pure solid wedge sectors (Each strictly masked to [-30 deg, +30 deg])
+	-- 1. Create the 6 pure solid non-overlapping wedge sectors using micro-strips
 	for idx, prize in MonetizationConfig.WheelPrizes do
 		local angleDeg = prize.Angle
 
@@ -637,61 +642,32 @@ function WheelViewBinder:_buildContiguousPieSectors(wheelDisc: CanvasGroup): ()
 		sectorContainer.ZIndex = 123
 		sectorContainer.Parent = wheelDisc
 
-		-- Left Half Wedge (Strictly covers [-30 deg, 0 deg])
-		local leftClipper = Instance.new("Frame")
-		leftClipper.Name = "LeftClipper"
-		leftClipper.AnchorPoint = Vector2.new(0.5, 0.5)
-		leftClipper.Position = UDim2.new(0.5, 0, 0.5, 0)
-		leftClipper.Size = UDim2.new(1, 0, 1, 0)
-		leftClipper.BackgroundTransparency = 1
-		leftClipper.ClipsDescendants = true
-		leftClipper.Rotation = -30
-		leftClipper.ZIndex = 124
-		leftClipper.Parent = sectorContainer
+		-- Micro-strip radial generator for smooth straight-line wedge
+		for s = 1, numStrips do
+			local r = minRadius + (s - 0.5) * step
+			local stripWidth = math.floor(2 * r * math.tan(math.rad(30))) - 2
+			local stripHeight = math.ceil(step) + 1
 
-		local leftHalf = Instance.new("Frame")
-		leftHalf.Name = "LeftHalf"
-		leftHalf.AnchorPoint = Vector2.new(0, 1)
-		leftHalf.Position = UDim2.new(0.5, 0, 0.5, 0)
-		leftHalf.Size = UDim2.new(0.55, 0, 0.55, 0)
-		leftHalf.BackgroundColor3 = prize.PrimaryColor
-		leftHalf.BorderSizePixel = 0
-		leftHalf.Rotation = 30
-		leftHalf.ZIndex = 124
-		leftHalf.Parent = leftClipper
-
-		-- Right Half Wedge (Strictly covers [0 deg, +30 deg])
-		local rightClipper = Instance.new("Frame")
-		rightClipper.Name = "RightClipper"
-		rightClipper.AnchorPoint = Vector2.new(0.5, 0.5)
-		rightClipper.Position = UDim2.new(0.5, 0, 0.5, 0)
-		rightClipper.Size = UDim2.new(1, 0, 1, 0)
-		rightClipper.BackgroundTransparency = 1
-		rightClipper.ClipsDescendants = true
-		rightClipper.Rotation = 30
-		rightClipper.ZIndex = 124
-		rightClipper.Parent = sectorContainer
-
-		local rightHalf = Instance.new("Frame")
-		rightHalf.Name = "RightHalf"
-		rightHalf.AnchorPoint = Vector2.new(1, 1)
-		rightHalf.Position = UDim2.new(0.5, 0, 0.5, 0)
-		rightHalf.Size = UDim2.new(0.55, 0, 0.55, 0)
-		rightHalf.BackgroundColor3 = prize.PrimaryColor
-		rightHalf.BorderSizePixel = 0
-		rightHalf.Rotation = -30
-		rightHalf.ZIndex = 124
-		rightHalf.Parent = rightClipper
+			local strip = Instance.new("Frame")
+			strip.Name = `Strip_{s}`
+			strip.AnchorPoint = Vector2.new(0.5, 0.5)
+			strip.Position = UDim2.new(0.5, 0, 0.5, -r)
+			strip.Size = UDim2.new(0, stripWidth, 0, stripHeight)
+			strip.BackgroundColor3 = prize.PrimaryColor
+			strip.BorderSizePixel = 0
+			strip.ZIndex = 124
+			strip.Parent = sectorContainer
+		end
 	end
 
-	-- 2. Create 3 Full-Diameter Black Spoke Lines at 30, 90, 150 deg (Exact Sector Boundaries)
+	-- 2. Create 3 Full-Diameter Black Spoke Lines at 30, 90, 150 deg (7px thick crisp straight lines)
 	local spokeAngles = { 30, 90, 150 }
 	for i, angle in spokeAngles do
 		local spoke = Instance.new("Frame")
 		spoke.Name = `Spoke_{i}`
 		spoke.AnchorPoint = Vector2.new(0.5, 0.5)
 		spoke.Position = UDim2.new(0.5, 0, 0.5, 0)
-		spoke.Size = UDim2.new(0, 5, 1, 0) -- Full diameter bar across whole wheel!
+		spoke.Size = UDim2.new(0, 7, 1, 0) -- 7px heavy full-diameter straight bar
 		spoke.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
 		spoke.Rotation = angle
 		spoke.BorderSizePixel = 0
@@ -711,7 +687,7 @@ function WheelViewBinder:_buildContiguousPieSectors(wheelDisc: CanvasGroup): ()
 		contentBox.Name = `ContentBox_{idx}`
 		contentBox.AnchorPoint = Vector2.new(0.5, 0.5)
 		contentBox.Position = UDim2.new(0.5, offsetX, 0.5, offsetY)
-		contentBox.Size = UDim2.new(0, 88, 0, 68)
+		contentBox.Size = UDim2.new(0, 96, 0, 74)
 		contentBox.BackgroundTransparency = 1
 		contentBox.Rotation = 0 -- Upright & readable!
 		contentBox.ZIndex = 135
@@ -722,7 +698,7 @@ function WheelViewBinder:_buildContiguousPieSectors(wheelDisc: CanvasGroup): ()
 		icon.Name = "PrizeIcon"
 		icon.AnchorPoint = Vector2.new(0.5, 0)
 		icon.Position = UDim2.new(0.5, 0, 0, 2)
-		icon.Size = UDim2.new(1, 0, 0, 38)
+		icon.Size = UDim2.new(1, 0, 0, 42)
 		icon.BackgroundTransparency = 1
 		icon.Font = Enum.Font.FredokaOne
 		icon.Text = prize.Icon
@@ -738,7 +714,7 @@ function WheelViewBinder:_buildContiguousPieSectors(wheelDisc: CanvasGroup): ()
 		label.Name = "PrizeLabel"
 		label.AnchorPoint = Vector2.new(0.5, 1)
 		label.Position = UDim2.new(0.5, 0, 1, -2)
-		label.Size = UDim2.new(1, -2, 0, 24)
+		label.Size = UDim2.new(1, -2, 0, 26)
 		label.BackgroundTransparency = 1
 		label.Font = Enum.Font.FredokaOne
 		label.Text = prize.DisplayName
@@ -751,7 +727,7 @@ function WheelViewBinder:_buildContiguousPieSectors(wheelDisc: CanvasGroup): ()
 		label.Parent = contentBox
 
 		local textStroke = Instance.new("UIStroke")
-		textStroke.Thickness = 2.8
+		textStroke.Thickness = 3
 		textStroke.Color = Color3.fromRGB(15, 15, 20)
 		textStroke.Parent = label
 	end
