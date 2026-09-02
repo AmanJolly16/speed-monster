@@ -26,6 +26,8 @@ function EquipmentService.new(playerDataService: any)
 	self.ShoeEquipped = Signal.new() :: Signal.Signal<Player, string>
 	self.TrailEquipped = Signal.new() :: Signal.Signal<Player, string>
 	self.TrailPurchased = Signal.new() :: Signal.Signal<Player, string>
+	self.AuraEquipped = Signal.new() :: Signal.Signal<Player, string>
+	self.AuraPurchased = Signal.new() :: Signal.Signal<Player, string>
 
 	return self
 end
@@ -53,6 +55,22 @@ function EquipmentService:Init(): ()
 			return { success = false, message = "Invalid trail ID." }
 		end
 		return self:EquipTrail(player, trailId :: string)
+	end
+
+	-- Aura Purchase Remote
+	EquipmentRemotes.BuyAura.OnServerInvoke = function(player: Player, auraId: unknown)
+		if typeof(auraId) ~= "string" then
+			return { success = false, message = "Invalid aura ID." }
+		end
+		return self:BuyAura(player, auraId :: string)
+	end
+
+	-- Aura Equip Remote
+	EquipmentRemotes.EquipAura.OnServerInvoke = function(player: Player, auraId: unknown)
+		if typeof(auraId) ~= "string" then
+			return { success = false, message = "Invalid aura ID." }
+		end
+		return self:EquipAura(player, auraId :: string)
 	end
 end
 
@@ -281,6 +299,87 @@ function EquipmentService:EquipTrail(player: Player, trailId: string): { success
 	}
 end
 
+function EquipmentService:BuyAura(player: Player, auraId: string): { success: boolean, message: string }
+	local auraDef = AuraData.getAura(auraId)
+	if not auraDef then
+		return { success = false, message = "Aura does not exist." }
+	end
+
+	local profile = self._playerDataService:Get(player)
+	if not profile then
+		return { success = false, message = "Profile not loaded." }
+	end
+
+	if profile.OwnedAuras[auraId] == true then
+		return { success = false, message = "You already own this aura." }
+	end
+
+	if profile.Gems < auraDef.GemCost then
+		return {
+			success = false,
+			message = `Not enough gems! Requires {auraDef.GemCost} Gems (You have {profile.Gems}).`,
+		}
+	end
+
+	self._playerDataService:Mutate(player, function(p)
+		p.Gems -= auraDef.GemCost
+		p.OwnedAuras[auraId] = true
+		p.EquippedAura = auraId
+	end)
+
+	if player.Character then
+		self:_applyCharacterVisuals(player, player.Character)
+	end
+
+	self.AuraPurchased:Fire(player, auraId)
+	self.AuraEquipped:Fire(player, auraId)
+	EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Aura", Id = auraId })
+
+	return {
+		success = true,
+		message = `Purchased and equipped {auraDef.DisplayName}! (+{auraDef.Multiplier}x Speed Multiplier)`,
+	}
+end
+
+function EquipmentService:EquipAura(player: Player, auraId: string): { success: boolean, message: string }
+	local auraDef = AuraData.getAura(auraId)
+	if not auraDef then
+		return { success = false, message = "Aura does not exist." }
+	end
+
+	local profile = self._playerDataService:Get(player)
+	if not profile then
+		return { success = false, message = "Profile not loaded." }
+	end
+
+	if auraId ~= "None" and profile.OwnedAuras[auraId] ~= true then
+		return { success = false, message = "You do not own this aura." }
+	end
+
+	local isCurrentlyEquipped = profile.EquippedAura == auraId
+	local newEquippedAura = if isCurrentlyEquipped then "None" else auraId
+
+	self._playerDataService:Mutate(player, function(p)
+		p.EquippedAura = newEquippedAura
+	end)
+
+	if player.Character then
+		self:_applyCharacterVisuals(player, player.Character)
+	end
+
+	self.AuraEquipped:Fire(player, newEquippedAura)
+	EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Aura", Id = newEquippedAura })
+
+	local returnMessage = if isCurrentlyEquipped
+		then `Unequipped {auraDef.DisplayName}.`
+		else `Equipped {auraDef.DisplayName} (+{auraDef.Multiplier}x Speed Multiplier)!`
+
+	return {
+		success = true,
+		message = returnMessage,
+	}
+end
+
 function EquipmentService:GetMultipliers(player: Player): { ShoeMultiplier: number, TrailMultiplier: number, AuraMultiplier: number }
 	local profile = self._playerDataService:Get(player)
 	if not profile then
@@ -402,15 +501,15 @@ function EquipmentService:_applyAura(character: Model, auraId: string): ()
 		return
 	end
 
-	-- 1. Full-Body Highlight
+	-- 1. Full-Body Subtle Highlight Halo
 	if auraDef.HighlightFillColor and auraDef.HighlightOutlineColor then
 		local highlight = Instance.new("Highlight")
 		highlight.Name = "PlayerAuraHighlight"
 		highlight.FillColor = auraDef.HighlightFillColor
 		highlight.OutlineColor = auraDef.HighlightOutlineColor
-		highlight.FillTransparency = auraDef.HighlightFillTransparency or 0.70
-		highlight.OutlineTransparency = auraDef.HighlightOutlineTransparency or 0.05
-		highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		highlight.FillTransparency = auraDef.HighlightFillTransparency or 0.92
+		highlight.OutlineTransparency = auraDef.HighlightOutlineTransparency or 0.45
+		highlight.DepthMode = Enum.HighlightDepthMode.Occluded
 		highlight.Adornee = character
 		highlight.Parent = character
 	end

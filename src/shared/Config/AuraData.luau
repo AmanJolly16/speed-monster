@@ -3,17 +3,16 @@
     AuraData.luau
     Centralized configuration catalog for cosmetic character Auras.
     Auras envelop the player in full-body neon highlights, plasma particle clouds, orbiting sparks, and ambient glow.
-    Each aura provides a Speed Multiplier and is purchasable using Gems in the upcoming Auras shop.
+    Each aura provides a Speed Multiplier and is purchasable using Gems or Robux.
 
-    Catalog Progression:
+    Catalog Progression (Matches Trails exact order & colors):
     - None (Default): 1.0x (Free)
-    - Emerald Surge (Green): 2.0x (250 Gems)
-    - Sapphire Frost (Blue): 3.5x (1,000 Gems)
-    - Inferno Blaze (Red): 6.0x (3,500 Gems)
-    - Void Singularity (Purple): 12.0x (12,000 Gems)
-    - Solar Radiance (Gold): 25.0x (35,000 Gems)
-    - Celestial Prism (Diamond): 60.0x (100,000 Gems)
-    - Quantum Supernova (Dark Matter): 150.0x (350,000 Gems)
+    - Green Aura: 2.0x (100 Gems)
+    - Blue Aura: 3.0x (500 Gems)
+    - Red Aura: 5.0x (1,000 Gems)
+    - Black Aura: 8.0x (5,000 Gems)
+    - Purple Aura: 12.0x (15,000 Gems)
+    - Rainbow Aura: 25.0x (50,000 Gems)
 ]]
 
 export type AuraRarity = "Common" | "Rare" | "Epic" | "Legendary" | "Mythic" | "Godly"
@@ -57,16 +56,16 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 
 	["GreenAura"] = {
 		Id = "GreenAura",
-		DisplayName = "Emerald Surge",
-		GemCost = 250,
+		DisplayName = "Green Aura",
+		GemCost = 100,
 		RobuxProductId = 0,
 		Multiplier = 2.0, -- x2 Speed Multiplier
 		Rarity = "Common",
-		Description = "Vibrant emerald energy enveloping your body with x2 Speed Multiplier.",
+		Description = "Emerald green aura granting x2 Speed Multiplier.",
 		HighlightFillColor = Color3.fromRGB(0, 255, 120),
 		HighlightOutlineColor = Color3.fromRGB(160, 255, 200),
-		HighlightFillTransparency = 0.70,
-		HighlightOutlineTransparency = 0.05,
+		HighlightFillTransparency = 0.92,
+		HighlightOutlineTransparency = 0.45,
 		CoreParticleColor = ColorSequence.new({
 			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(220, 255, 220)),
 			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(50, 255, 130)),
@@ -84,22 +83,22 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(0, 50, 20)),
 		}),
 		LightColor = Color3.fromRGB(40, 255, 120),
-		LightRange = 20,
-		LightBrightness = 2.6,
+		LightRange = 12,
+		LightBrightness = 0.9,
 	},
 
 	["BlueAura"] = {
 		Id = "BlueAura",
-		DisplayName = "Sapphire Frost",
-		GemCost = 1000,
+		DisplayName = "Blue Aura",
+		GemCost = 500,
 		RobuxProductId = 0,
-		Multiplier = 3.5, -- x3.5 Speed Multiplier
+		Multiplier = 3.0, -- x3 Speed Multiplier
 		Rarity = "Rare",
-		Description = "Sub-zero blizzard plasma granting x3.5 Speed Multiplier.",
+		Description = "Radiant ocean blue aura granting x3 Speed Multiplier.",
 		HighlightFillColor = Color3.fromRGB(0, 160, 255),
 		HighlightOutlineColor = Color3.fromRGB(180, 230, 255),
-		HighlightFillTransparency = 0.68,
-		HighlightOutlineTransparency = 0.05,
+		HighlightFillTransparency = 0.92,
+		HighlightOutlineTransparency = 0.45,
 		CoreParticleColor = ColorSequence.new({
 			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(210, 245, 255)),
 			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(0, 180, 255)),
@@ -117,22 +116,22 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(0, 20, 80)),
 		}),
 		LightColor = Color3.fromRGB(0, 180, 255),
-		LightRange = 20,
-		LightBrightness = 2.6,
+		LightRange = 12,
+		LightBrightness = 0.9,
 	},
 
 	["RedAura"] = {
 		Id = "RedAura",
-		DisplayName = "Inferno Blaze",
-		GemCost = 3500,
+		DisplayName = "Red Aura",
+		GemCost = 1000,
 		RobuxProductId = 0,
-		Multiplier = 6.0, -- x6 Speed Multiplier
+		Multiplier = 5.0, -- x5 Speed Multiplier
 		Rarity = "Rare",
-		Description = "Raging volcanic firestorm granting x6 Speed Multiplier.",
+		Description = "Blazing crimson red aura granting x5 Speed Multiplier.",
 		HighlightFillColor = Color3.fromRGB(255, 40, 20),
 		HighlightOutlineColor = Color3.fromRGB(255, 190, 60),
-		HighlightFillTransparency = 0.68,
-		HighlightOutlineTransparency = 0.05,
+		HighlightFillTransparency = 0.92,
+		HighlightOutlineTransparency = 0.45,
 		CoreParticleColor = ColorSequence.new({
 			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 245, 120)),
 			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 130, 20)),
@@ -150,22 +149,55 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(40, 10, 10)),
 		}),
 		LightColor = Color3.fromRGB(255, 70, 20),
-		LightRange = 20,
-		LightBrightness = 2.6,
+		LightRange = 12,
+		LightBrightness = 0.9,
+	},
+
+	["BlackAura"] = {
+		Id = "BlackAura",
+		DisplayName = "Black Aura",
+		GemCost = 5000,
+		RobuxProductId = 0,
+		Multiplier = 8.0, -- x8 Speed Multiplier
+		Rarity = "Epic",
+		Description = "Dense shadow jet-black aura granting x8 Speed Multiplier.",
+		HighlightFillColor = Color3.fromRGB(15, 15, 15),
+		HighlightOutlineColor = Color3.fromRGB(60, 60, 60),
+		HighlightFillTransparency = 0.90,
+		HighlightOutlineTransparency = 0.45,
+		CoreParticleColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(50, 50, 50)),
+			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(20, 20, 20)),
+			ColorSequenceKeypoint.new(0.75, Color3.fromRGB(5, 5, 5)),
+			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(0, 0, 0)),
+		}),
+		SparksParticleColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(100, 100, 100)),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(40, 40, 40)),
+			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(0, 0, 0)),
+		}),
+		GroundParticleColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(40, 40, 40)),
+			ColorSequenceKeypoint.new(0.7, Color3.fromRGB(15, 15, 15)),
+			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(0, 0, 0)),
+		}),
+		LightColor = Color3.fromRGB(50, 50, 50),
+		LightRange = 10,
+		LightBrightness = 0.6,
 	},
 
 	["PurpleAura"] = {
 		Id = "PurpleAura",
-		DisplayName = "Void Singularity",
-		GemCost = 12000,
+		DisplayName = "Purple Aura",
+		GemCost = 15000,
 		RobuxProductId = 0,
 		Multiplier = 12.0, -- x12 Speed Multiplier
-		Rarity = "Epic",
-		Description = "Deep cosmic shadow plasma granting x12 Speed Multiplier.",
+		Rarity = "Legendary",
+		Description = "Cosmic void purple aura granting x12 Speed Multiplier.",
 		HighlightFillColor = Color3.fromRGB(180, 40, 255),
 		HighlightOutlineColor = Color3.fromRGB(235, 160, 255),
-		HighlightFillTransparency = 0.68,
-		HighlightOutlineTransparency = 0.05,
+		HighlightFillTransparency = 0.92,
+		HighlightOutlineTransparency = 0.45,
 		CoreParticleColor = ColorSequence.new({
 			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(245, 210, 255)),
 			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(180, 50, 255)),
@@ -183,125 +215,61 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(30, 0, 60)),
 		}),
 		LightColor = Color3.fromRGB(190, 50, 255),
-		LightRange = 22,
-		LightBrightness = 2.8,
+		LightRange = 12,
+		LightBrightness = 0.9,
 	},
 
-	["GoldenAura"] = {
-		Id = "GoldenAura",
-		DisplayName = "Solar Radiance",
-		GemCost = 35000,
+	["RainbowAura"] = {
+		Id = "RainbowAura",
+		DisplayName = "Rainbow Aura",
+		GemCost = 50000,
 		RobuxProductId = 0,
 		Multiplier = 25.0, -- x25 Speed Multiplier
-		Rarity = "Legendary",
-		Description = "Blinding celestial solar glow granting x25 Speed Multiplier.",
-		HighlightFillColor = Color3.fromRGB(255, 215, 0),
-		HighlightOutlineColor = Color3.fromRGB(255, 255, 190),
-		HighlightFillTransparency = 0.65,
-		HighlightOutlineTransparency = 0.05,
-		CoreParticleColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 255, 220)),
-			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 210, 30)),
-			ColorSequenceKeypoint.new(0.75, Color3.fromRGB(230, 150, 0)),
-			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(80, 50, 0)),
-		}),
-		SparksParticleColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 255, 255)),
-			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 230, 100)),
-			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(255, 170, 0)),
-		}),
-		GroundParticleColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 220, 40)),
-			ColorSequenceKeypoint.new(0.7, Color3.fromRGB(210, 140, 0)),
-			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(60, 40, 0)),
-		}),
-		LightColor = Color3.fromRGB(255, 200, 30),
-		LightRange = 22,
-		LightBrightness = 3.0,
-	},
-
-	["DiamondAura"] = {
-		Id = "DiamondAura",
-		DisplayName = "Celestial Prism",
-		GemCost = 100000,
-		RobuxProductId = 0,
-		Multiplier = 60.0, -- x60 Speed Multiplier
-		Rarity = "Mythic",
-		Description = "Hyperspace crystal prism granting x60 Speed Multiplier.",
-		HighlightFillColor = Color3.fromRGB(0, 240, 255),
-		HighlightOutlineColor = Color3.fromRGB(255, 255, 255),
-		HighlightFillTransparency = 0.62,
-		HighlightOutlineTransparency = 0.02,
-		CoreParticleColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 255, 255)),
-			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(130, 240, 255)),
-			ColorSequenceKeypoint.new(0.75, Color3.fromRGB(0, 170, 255)),
-			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(0, 60, 140)),
-		}),
-		SparksParticleColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 255, 255)),
-			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(180, 250, 255)),
-			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(0, 220, 255)),
-		}),
-		GroundParticleColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(150, 240, 255)),
-			ColorSequenceKeypoint.new(0.7, Color3.fromRGB(0, 190, 255)),
-			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(0, 60, 150)),
-		}),
-		LightColor = Color3.fromRGB(100, 240, 255),
-		LightRange = 24,
-		LightBrightness = 3.2,
-	},
-
-	["DarkMatterAura"] = {
-		Id = "DarkMatterAura",
-		DisplayName = "Quantum Supernova",
-		GemCost = 350000,
-		RobuxProductId = 0,
-		Multiplier = 150.0, -- x150 Speed Multiplier
 		Rarity = "Godly",
-		Description = "Reality-bending singularity aura granting x150 Speed Multiplier.",
-		HighlightFillColor = Color3.fromRGB(40, 0, 80),
-		HighlightOutlineColor = Color3.fromRGB(255, 0, 160),
-		HighlightFillTransparency = 0.58,
-		HighlightOutlineTransparency = 0.02,
+		Description = "Chromatic rainbow aura granting x25 Speed Multiplier.",
+		HighlightFillColor = Color3.fromRGB(255, 100, 255),
+		HighlightOutlineColor = Color3.fromRGB(255, 255, 255),
+		HighlightFillTransparency = 0.90,
+		HighlightOutlineTransparency = 0.40,
 		CoreParticleColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 100, 200)),
-			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(160, 0, 240)),
-			ColorSequenceKeypoint.new(0.75, Color3.fromRGB(70, 0, 120)),
-			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(10, 0, 25)),
+			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 0, 0)),
+			ColorSequenceKeypoint.new(0.2, Color3.fromRGB(255, 165, 0)),
+			ColorSequenceKeypoint.new(0.4, Color3.fromRGB(255, 255, 0)),
+			ColorSequenceKeypoint.new(0.6, Color3.fromRGB(0, 255, 0)),
+			ColorSequenceKeypoint.new(0.8, Color3.fromRGB(0, 150, 255)),
+			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(200, 0, 255)),
 		}),
 		SparksParticleColor = ColorSequence.new({
 			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 255, 255)),
-			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 50, 180)),
-			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(170, 0, 255)),
+			ColorSequenceKeypoint.new(0.3, Color3.fromRGB(255, 255, 0)),
+			ColorSequenceKeypoint.new(0.6, Color3.fromRGB(0, 255, 255)),
+			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(255, 0, 255)),
 		}),
 		GroundParticleColor = ColorSequence.new({
-			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 0, 150)),
-			ColorSequenceKeypoint.new(0.7, Color3.fromRGB(120, 0, 200)),
-			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(20, 0, 40)),
+			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 50, 100)),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(50, 255, 150)),
+			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(150, 50, 255)),
 		}),
-		LightColor = Color3.fromRGB(220, 0, 255),
-		LightRange = 26,
-		LightBrightness = 3.5,
+		LightColor = Color3.fromRGB(255, 220, 255),
+		LightRange = 14,
+		LightBrightness = 1.0,
 	},
 }
 
--- Ordered list for UI display
-local AuraList: { AuraDefinition } = {
+-- Strict ordered list for UI display (Green -> Blue -> Red -> Black -> Purple -> Rainbow)
+local OrderedAuraList: { AuraDefinition } = {
 	AuraCatalog["None"],
 	AuraCatalog["GreenAura"],
 	AuraCatalog["BlueAura"],
 	AuraCatalog["RedAura"],
+	AuraCatalog["BlackAura"],
 	AuraCatalog["PurpleAura"],
-	AuraCatalog["GoldenAura"],
-	AuraCatalog["DiamondAura"],
-	AuraCatalog["DarkMatterAura"],
+	AuraCatalog["RainbowAura"],
 }
 
 local AuraData = {
 	Catalog = AuraCatalog,
-	List = AuraList,
+	OrderedList = OrderedAuraList,
 }
 
 function AuraData.getAura(id: string): AuraDefinition?
@@ -309,11 +277,7 @@ function AuraData.getAura(id: string): AuraDefinition?
 end
 
 function AuraData.getAllAuras(): { AuraDefinition }
-	return AuraList
-end
-
-function AuraData.getDefaultAura(): AuraDefinition
-	return AuraCatalog["None"]
+	return OrderedAuraList
 end
 
 return AuraData

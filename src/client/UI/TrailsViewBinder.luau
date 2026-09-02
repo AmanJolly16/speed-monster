@@ -217,9 +217,18 @@ function TrailsViewBinder:_attemptBind(): ()
 					end
 				end
 
-				-- Sort deterministically by name
+				-- Sort by LayoutOrder first, then Position.Y, then AbsolutePosition.Y
 				table.sort(containerList, function(a, b)
-					return a.Name < b.Name
+					if a.LayoutOrder ~= b.LayoutOrder then
+						return a.LayoutOrder < b.LayoutOrder
+					end
+					if a.Position.Y.Scale ~= b.Position.Y.Scale then
+						return a.Position.Y.Scale < b.Position.Y.Scale
+					end
+					if a.Position.Y.Offset ~= b.Position.Y.Offset then
+						return a.Position.Y.Offset < b.Position.Y.Offset
+					end
+					return a.AbsolutePosition.Y < b.AbsolutePosition.Y
 				end)
 
 				for i, container in ipairs(containerList) do
@@ -236,15 +245,57 @@ end
 function TrailsViewBinder:_bindCard(container: GuiObject, trailDef: TrailData.TrailDefinition): ()
 	local trailId = trailDef.Id
 
-	local trailNameLabel = container:FindFirstChild("TrailName", true) :: TextLabel?
-	local boostLabel = container:FindFirstChild("AmountOfBoostFromTrail", true) :: TextLabel?
-	local equipBtn = container:FindFirstChild("EquipTrail", true) :: GuiButton?
-	local equipText = equipBtn and equipBtn:FindFirstChild("EquipTextForTrail", true) :: TextLabel?
+	local trailNameLabel = container:FindFirstChild("TrailName", true)
+		or container:FindFirstChild("AuraName", true)
+		or container:FindFirstChild("NameLabel", true) :: TextLabel?
+
+	local boostLabel = container:FindFirstChild("AmountOfBoostFromTrail", true)
+		or container:FindFirstChild("AmountOfBoostFromAura", true)
+		or container:FindFirstChild("BoostLabel", true)
+		or container:FindFirstChild("Boost", true) :: TextLabel?
+
+	-- Exhaustive Button Discovery
+	local equipBtn: GuiButton? = nil
+	local gemBuyBtn: GuiButton? = nil
+	local robuxBuyBtn: GuiButton? = nil
+
+	-- Pass 1: Match by name keywords
+	for _, desc in container:GetDescendants() do
+		if desc:IsA("GuiButton") then
+			local nameLower = string.lower(desc.Name)
+			if string.find(nameLower, "equip") then
+				equipBtn = desc
+			elseif string.find(nameLower, "robux") or string.find(nameLower, "rbx") then
+				robuxBuyBtn = desc
+			elseif string.find(nameLower, "gem") or string.find(nameLower, "diamond") then
+				gemBuyBtn = desc
+			end
+		end
+	end
+
+	-- Pass 2: Match by internal contents or unassigned buttons
+	for _, desc in container:GetDescendants() do
+		if desc:IsA("GuiButton") then
+			if desc ~= equipBtn and desc ~= gemBuyBtn and desc ~= robuxBuyBtn then
+				if desc:FindFirstChild("Robux", true) or desc:FindFirstChild("Rbx", true) or desc:FindFirstChild("RobuxPrice", true) then
+					robuxBuyBtn = desc
+				elseif desc:FindFirstChild("Gem", true) or desc:FindFirstChild("Diamond", true) or desc:FindFirstChild("GemPrice", true) then
+					gemBuyBtn = desc
+				elseif not gemBuyBtn then
+					gemBuyBtn = desc
+				elseif not robuxBuyBtn then
+					robuxBuyBtn = desc
+				end
+			end
+		end
+	end
+
+	local equipText = equipBtn and (equipBtn:FindFirstChild("EquipTextForTrail", true) or equipBtn:FindFirstChild("EquipTextForAura", true) or equipBtn:FindFirstChildOfClass("TextLabel")) :: TextLabel?
 	local equipStroke = equipBtn and equipBtn:FindFirstChildOfClass("UIStroke")
-	local gemBuyBtn = container:FindFirstChild("GemBuy", true) :: GuiButton?
-	local gemPriceLabel = gemBuyBtn and gemBuyBtn:FindFirstChild("GemPriceForTrails", true) :: TextLabel?
-	local robuxBuyBtn = container:FindFirstChild("RobuxBuyTrails", true) :: GuiButton?
-	local robuxPriceLabel = robuxBuyBtn and robuxBuyBtn:FindFirstChild("GemPriceForTrails", true) :: TextLabel?
+
+	local gemPriceLabel = gemBuyBtn and (gemBuyBtn:FindFirstChild("GemPriceForTrails", true) or gemBuyBtn:FindFirstChild("GemPriceForAuras", true) or gemBuyBtn:FindFirstChild("GemPrice", true) or gemBuyBtn:FindFirstChildOfClass("TextLabel")) :: TextLabel?
+
+	local robuxPriceLabel = robuxBuyBtn and (robuxBuyBtn:FindFirstChild("RobuxPriceForTrails", true) or robuxBuyBtn:FindFirstChild("RobuxPrice", true) or robuxBuyBtn:FindFirstChild("GemPriceForTrails", true) or robuxBuyBtn:FindFirstChildOfClass("TextLabel")) :: TextLabel?
 
 	-- Populate Static Information
 	if trailNameLabel then

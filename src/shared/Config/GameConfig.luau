@@ -63,9 +63,13 @@ local GameConfig = {
 			CurrentDay = 1,
 			LastClaimTimestamp = 0,
 			Streak = 1,
+			Completed = false,
 		},
 		PlaytimeRewards = {
 			ClaimedTiers = {},
+			SessionPlaytime = 0,
+			CycleCount = 0,
+			LastCycleResetTimestamp = 0,
 			SessionStart = 0,
 		},
 		Wheel = {

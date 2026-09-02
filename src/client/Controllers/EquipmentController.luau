@@ -82,6 +82,22 @@ function EquipmentController:EquipTrail(trailId: string): (boolean, string)
 	return false, "Network error."
 end
 
+function EquipmentController:BuyAura(auraId: string): (boolean, string)
+	local result = EquipmentRemotes.BuyAura:InvokeServer(auraId)
+	if typeof(result) == "table" then
+		return result.success == true, result.message or ""
+	end
+	return false, "Network error."
+end
+
+function EquipmentController:EquipAura(auraId: string): (boolean, string)
+	local result = EquipmentRemotes.EquipAura:InvokeServer(auraId)
+	if typeof(result) == "table" then
+		return result.success == true, result.message or ""
+	end
+	return false, "Network error."
+end
+
 function EquipmentController:_updateAllPadVisuals(): ()
 	for _, pad in CollectionService:GetTagged(SHOE_PAD_TAG) do
 		self:_updatePadVisual(pad)

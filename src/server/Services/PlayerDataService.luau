@@ -154,6 +154,23 @@ function PlayerDataService:Start(): ()
 						p.Wheel.AvailablePaidSpins = (p.Wheel.AvailablePaidSpins or 0) + 5
 					end)
 					print(`[PlayerDataService Dev] Reset wheel cooldown & granted +5 spins to {player.Name}!`)
+				elseif lower == "/daily" or lower == "/resetdaily" then
+					self:Mutate(player, function(p)
+						if not p.DailyLogin then
+							p.DailyLogin = { CurrentDay = 1, LastClaimTimestamp = 0, Streak = 1, Completed = false }
+						end
+						p.DailyLogin.LastClaimTimestamp = 0
+						p.DailyLogin.Completed = false
+					end)
+					print(`[PlayerDataService Dev] Reset daily login cooldown for {player.Name}!`)
+				elseif lower == "/playtime" or lower == "/addplaytime" or lower == "/time" then
+					self:Mutate(player, function(p)
+						if not p.PlaytimeRewards then
+							p.PlaytimeRewards = { ClaimedTiers = {}, SessionPlaytime = 0, CycleCount = 0, LastCycleResetTimestamp = 0, SessionStart = 0 }
+						end
+						p.PlaytimeRewards.SessionPlaytime = (p.PlaytimeRewards.SessionPlaytime or 0) + 900
+					end)
+					print(`[PlayerDataService Dev] Added +15 minutes playtime to {player.Name}!`)
 				end
 			end)
 		end

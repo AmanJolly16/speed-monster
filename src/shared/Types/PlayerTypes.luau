@@ -45,12 +45,16 @@ export type PlayerProfile = {
 
 	-- Retention & Time Systems
 	DailyLogin: {
-		CurrentDay: number,
+		CurrentDay: number, -- 1 to 7
 		LastClaimTimestamp: number,
 		Streak: number,
+		Completed: boolean, -- True once Day 7 is claimed
 	},
 	PlaytimeRewards: {
-		ClaimedTiers: { [number]: boolean },
+		ClaimedTiers: { [string]: boolean },
+		SessionPlaytime: number, -- Accumulated seconds in current 60m cycle
+		CycleCount: number, -- Number of 60m cycles completed today (0 = eligible for Free Rebirth)
+		LastCycleResetTimestamp: number, -- Daily timestamp for resetting CycleCount
 		SessionStart: number,
 	},
 	Wheel: {

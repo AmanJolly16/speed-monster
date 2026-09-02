@@ -75,6 +75,17 @@ function TreadmillController:Init(): ()
 			end
 		end
 	end)
+
+	-- Auto-mount upon completing a GamePass purchase in-game
+	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, passId: number, isPurchased: boolean)
+		if player == localPlayer and isPurchased then
+			print(`[TreadmillController] GamePass purchase completed for Pass {passId}!`)
+			task.wait(0.5)
+			if self._lastInteractedBelt and not self._mountedTreadmillId then
+				self:_attemptMount(self._lastInteractedBelt)
+			end
+		end
+	end)
 end
 
 function TreadmillController:Start(): ()
@@ -106,10 +117,53 @@ function TreadmillController:Start(): ()
 		end)
 	)
 
-	-- 3. Movement & Dismount input listener running on RenderStepped
+	-- 3. Movement input detection for dismounting
 	table.insert(
 		self._connections,
-		RunService.RenderStepped:Connect(function()
+		UserInputService.InputBegan:Connect(function(input, gameProcessed)
+			if gameProcessed then
+				return
+			end
+			if self._mountedTreadmillId ~= nil then
+				local inputType = input.UserInputType
+				local keyCode = input.KeyCode
+
+				if
+					inputType == Enum.UserInputType.Keyboard
+					and (
+						keyCode == Enum.KeyCode.W
+						or keyCode == Enum.KeyCode.A
+						or keyCode == Enum.KeyCode.S
+						or keyCode == Enum.KeyCode.D
+						or keyCode == Enum.KeyCode.Space
+						or keyCode == Enum.KeyCode.Up
+						or keyCode == Enum.KeyCode.Down
+						or keyCode == Enum.KeyCode.Left
+						or keyCode == Enum.KeyCode.Right
+					)
+				then
+					self:Dismount()
+				elseif
+					inputType == Enum.UserInputType.Gamepad1
+					and (
+						keyCode == Enum.KeyCode.Thumbstick1
+						or keyCode == Enum.KeyCode.ButtonA
+						or keyCode == Enum.KeyCode.DPadUp
+						or keyCode == Enum.KeyCode.DPadDown
+					)
+				then
+					self:Dismount()
+				elseif inputType == Enum.UserInputType.Touch then
+					self:Dismount()
+				end
+			end
+		end)
+	)
+
+	-- 4. Heartbeat loop to maintain AFK grind position & velocity lock
+	table.insert(
+		self._connections,
+		RunService.Heartbeat:Connect(function(_dt)
 			self:_checkDismountInput()
 		end)
 	)
@@ -163,6 +217,7 @@ function TreadmillController:_attemptMount(beltPart: BasePart): ()
 	task.spawn(function()
 		local response = WorldRemotes.RequestTreadmillMount:InvokeServer(treadmillId)
 		if typeof(response) ~= "table" then
+			warn("[TreadmillController] Invalid response from server for RequestTreadmillMount:", response)
 			return
 		end
 
@@ -170,11 +225,45 @@ function TreadmillController:_attemptMount(beltPart: BasePart): ()
 			self:_startAFKGrind(treadmillId, beltPart, response.stepsPerSecond or 4)
 		else
 			local isRobux = response.isRobux == true
+			local targetId = response.devProductId
 
-			-- Open native Roblox DevProduct purchase modal
-			if isRobux and response.devProductId and response.devProductId > 0 then
+			-- Open native Roblox purchase modal with full diagnostics
+			if isRobux and targetId and targetId > 0 then
 				task.spawn(function()
-					MarketplaceService:PromptProductPurchase(localPlayer, response.devProductId)
+					print(`\n========== [Treadmill Purchase Diagnostics] ==========`)
+					print(`Target ID: {targetId} for Treadmill: {treadmillId}`)
+
+					-- 1. Test InfoType.Product (Developer Product)
+					local infoProdSuccess, prodInfo = pcall(function()
+						return MarketplaceService:GetProductInfo(targetId, Enum.InfoType.Product)
+					end)
+
+					-- 2. Test InfoType.GamePass (Game Pass)
+					local infoPassSuccess, passInfo = pcall(function()
+						return MarketplaceService:GetProductInfo(targetId, Enum.InfoType.GamePass)
+					end)
+
+					print(`Developer Product lookup: success={infoProdSuccess}, info=`, prodInfo)
+					print(`GamePass lookup: success={infoPassSuccess}, info=`, passInfo)
+
+					if infoPassSuccess and passInfo and (not infoProdSuccess or (prodInfo and prodInfo.ProductType ~= "Developer Product")) then
+						print(`[TreadmillController] Detected GamePass ID {targetId}. Prompting PromptGamePassPurchase...`)
+						local promptOk, promptErr = pcall(function()
+							MarketplaceService:PromptGamePassPurchase(localPlayer, targetId)
+						end)
+						if not promptOk then
+							warn(`[TreadmillController] PromptGamePassPurchase error:`, promptErr)
+						end
+					else
+						print(`[TreadmillController] Prompting PromptProductPurchase for Developer Product ID {targetId}...`)
+						local promptOk, promptErr = pcall(function()
+							MarketplaceService:PromptProductPurchase(localPlayer, targetId)
+						end)
+						if not promptOk then
+							warn(`[TreadmillController] PromptProductPurchase error:`, promptErr)
+						end
+					end
+					print(`====================================================\n`)
 				end)
 			end
 

@@ -15,22 +15,23 @@ The TopBar and Bottom LevelBar are live. The remaining UI modules are queued for
   - [x] `RebirthPanelOpenButton` $\to$ Opens `RebirthPanel`.
   - `RobuxStoreButton` $\to$ Opens `StoreModal` (Gamepasses & DevProducts).
   - [x] `TrailsPanelOpenButton` $\to$ Opens `TrailsPanel`.
+  - [x] `AuraPanelOpenButton` $\to$ Opens `AuraPanel`.
   - `PetsPanelOpenButton` $\to$ Opens `PetsModal`.
 - [ ] **Right Sidebar**:
   - `PacksButton` $\to$ Opens developer product bundles.
-  - `PacksButton` $\to$ Opens developer product bundles.
   - [x] `FortuneButton` $\to$ Opens `FortuneModal` (Spin the Wheel).
   - [x] `QuestsButton` $\to$ Opens `QuestsPanel` (Daily & Weekly tabs).
-  - `RewardsButton` $\to$ Opens `RewardsModal` (7-Day Login & Playtime tiers).
+  - [x] `RewardsButton` $\to$ Opens `RewardsModal` (7-Day Login & Playtime tiers).
 
 ### B. Modals & Popup View Binders
 - [x] **RebirthPanel**: Dynamic level requirements (`LevelsNeededForRebirth`), gem payouts (`AmountOfGemsYouGet`), multiplier previews, confirm locking/execution, and smooth `ModalUtil` animations.
 - [x] **TrailsPanel**: ScrollingFrame cards with Gem & Robux purchases, persistent equipping, dynamic `EQUIP` (Green) and `UNEQUIP` (Red) states, and character color particle beams.
+- [x] **AuraPanel / AurasShop**: ScrollingFrame of purchasable Auras (Green, Blue, Red, Black, Purple, Rainbow) giving speed multipliers, Gem/Robux purchases, dynamic equip states, and full-body neon plasma visual effects.
 - [x] **QuestsPanel**: Daily & Weekly quest cards dynamically cloned from `ReplicatedStorage.UiElements`, live 24h / 7d countdown timers, automated progress tracking across Hoops, Speed, Ramps, Races, and Playtime, and animated Collect reward claims.
 - [x] **FortuneModal**: Procedurally created 8-slot circular wheel, realistic angular cubic deceleration physics, top needle ticking SFX, 4-hour countdown timer, and server-authoritative payouts.
 - [ ] **AurasModal / AurasShop**: ScrollingFrame / Grid of purchasable Auras (Emerald, Sapphire, Inferno, Void, Solar, Celestial, Supernova) giving speed multipliers, wired to `AuraData.luau` and `EquipmentService`.
 - [ ] **StoreModal / PacksModal**: Displays gamepass cards (2x Speed, 2x Gems, Auto-Rebirth, VIP) and gem pack DevProducts wired to `MonetizationController`.
-- [ ] **RewardsModal**: 7-Day login calendar grid highlights + Session playtime milestone claims.
+- [x] **RewardsModal**: 7-Day login calendar grid highlights + Continuous session playtime milestone claims (1m to 60m with daily Free Rebirth on Tier 7).
 - [ ] **SettingsModal**: 1%–100% Speed damping slider and Dynamic FOV toggle switch.
 - [ ] **Race Popups**: 30-second Join Race invite popup banner with countdown bar, and Podium celebration screen (1st, 2nd, 3rd place results).
 

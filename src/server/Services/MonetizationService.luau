@@ -31,6 +31,21 @@ function MonetizationService:Init(): ()
 	MarketplaceService.ProcessReceipt = function(receiptInfo: { PlayerId: number, ProductId: number, PurchaseId: string })
 		return self:_processReceipt(receiptInfo)
 	end
+
+	-- Handle GamePass purchase completion
+	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, gamePassId: number, wasPurchased: boolean)
+		if wasPurchased then
+			print(`[MonetizationService] GamePass {gamePassId} purchased by '{player.Name}'!`)
+			local TreadmillConfig = require(ReplicatedStorage.Shared.Config.TreadmillConfig)
+			local treadmillDef = TreadmillConfig.getByDevProductId(gamePassId)
+			if treadmillDef then
+				self._playerDataService:Mutate(player, function(p)
+					p.UnlockedTreadmills[treadmillDef.Id] = true
+				end)
+				print(`[MonetizationService] Player '{player.Name}' unlocked treadmill '{treadmillDef.DisplayName}' via GamePass!`)
+			end
+		end
+	end)
 end
 
 function MonetizationService:Start(): ()
@@ -150,15 +165,16 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 		end)
 		granted = true
 	else
-		-- Check if product belongs to a Robux Treadmill
 		local TreadmillConfig = require(ReplicatedStorage.Shared.Config.TreadmillConfig)
 		local treadmillDef = TreadmillConfig.getByDevProductId(productId)
 		if treadmillDef then
 			self._playerDataService:Mutate(player, function(p)
 				p.UnlockedTreadmills[treadmillDef.Id] = true
+				p.UnlockedTreadmills[tostring(productId)] = true
+				p.UnlockedTreadmills[treadmillDef.DisplayName] = true
 			end)
 			granted = true
-			print(`[MonetizationService] Player '{player.Name}' unlocked treadmill '{treadmillDef.DisplayName}'!`)
+			print(`[MonetizationService] Player '{player.Name}' permanently unlocked treadmill '{treadmillDef.DisplayName}'!`)
 		else
 			-- Generic / Mock test product grant
 			self._playerDataService:Mutate(player, function(p)

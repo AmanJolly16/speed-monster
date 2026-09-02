@@ -32,6 +32,11 @@ local DeveloperProducts = {
 	GemPack_Small = { Id = 0, Gems = 500, Name = "500 Gems" },
 	GemPack_Medium = { Id = 0, Gems = 2000, Name = "2,000 Gems" },
 	GemPack_Large = { Id = 0, Gems = 10000, Name = "10,000 Gems" },
+
+	-- Robux VIP Treadmills
+	SilverTreadmill = { Id = 1963633819, Name = "Silver Treadmill (VIP)" },
+	PurpleTreadmill = { Id = 1963225931, Name = "Purple Treadmill (VIP)" },
+	GoldenTreadmill = { Id = 1966213565, Name = "Golden Treadmill (VIP)" },
 }
 
 local WheelPrizes: { WheelPrize } = {

@@ -2,7 +2,7 @@
 --[[
     RebirthService.luau
     Authoritative server service managing Rebirth validation, stat resets,
-    level cap increases, gem payouts, and permanent multiplier bonuses.
+    level cap increases, gem payouts, permanent multiplier bonuses, and Free Rebirth awards.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -87,6 +87,59 @@ function RebirthService:ExecuteRebirth(player: Player): { success: boolean, mess
 	return {
 		success = true,
 		message = `Rebirthed successfully! +{gemReward} Gems awarded. New Level Cap: {newMaxLevel}.`,
+		newRebirths = newRebirthCount,
+	}
+end
+
+--[[
+    Awards a bonus Free Rebirth (e.g. from 60-minute Timed Playtime Reward)
+    Increases Rebirth count, recalculates level cap, and awards base rebirth gems without resetting speed.
+]]
+function RebirthService:AwardFreeRebirth(player: Player): { success: boolean, message: string, newRebirths: number? }
+	local profile = self._playerDataService:Get(player)
+	if not profile then
+		return { success = false, message = "Profile not loaded." }
+	end
+
+	local newRebirthCount = profile.Rebirths + 1
+	local gemReward = newRebirthCount * GameConfig.REBIRTH_GEM_REWARD_BASE
+	local newMaxLevel = MathUtil.calculateMaxLevel(newRebirthCount)
+
+	self._playerDataService:Mutate(player, function(p)
+		p.Rebirths = newRebirthCount
+		p.Speed = 0
+		p.Level = 1
+		p.Gems += gemReward
+		p.EquippedShoe = "Default"
+		table.clear(p.OwnedShoes)
+		p.OwnedShoes["Default"] = true
+	end)
+
+	-- Reset character physical movement stats
+	if player.Character then
+		local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.WalkSpeed = GameConfig.BASE_WALKSPEED
+			humanoid.JumpHeight = GameConfig.BASE_JUMP_HEIGHT
+			humanoid.JumpPower = GameConfig.BASE_JUMP_POWER
+		end
+	end
+
+	local EquipmentRemotes = require(ReplicatedStorage.Shared.Utility.Network.EquipmentRemotes)
+	EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Shoe", Id = "Default" })
+
+	self.PlayerRebirthed:Fire(player, newRebirthCount)
+	RebirthRemotes.RebirthOccurred:FireClient(player, {
+		Rebirths = newRebirthCount,
+		NewMaxLevel = newMaxLevel,
+		GemsAwarded = gemReward,
+	})
+
+	print(`[RebirthService] Awarded FREE Rebirth to {player.Name}! Total Rebirths: {newRebirthCount}`)
+
+	return {
+		success = true,
+		message = `Free Rebirth Granted! Total Rebirths: {newRebirthCount}, +{gemReward} Gems awarded! Speed reset to 0.`,
 		newRebirths = newRebirthCount,
 	}
 end

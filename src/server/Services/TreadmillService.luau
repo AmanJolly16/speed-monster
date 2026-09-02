@@ -263,16 +263,30 @@ function TreadmillService:MountPlayer(player: Player, treadmillId: string): { su
 
 	local config = treadmill.Config
 
-	-- 2. Robux DevProduct check
+	-- 2. Robux DevProduct / GamePass check
 	if config.IsRobux then
-		local isUnlocked = profile.UnlockedTreadmills and profile.UnlockedTreadmills[config.Id] == true
-		if not isUnlocked then
-			-- Prompt Robux DevProduct purchase if ID is configured
-			if config.DevProductId and config.DevProductId > 0 then
-				task.spawn(function()
-					MarketplaceService:PromptProductPurchase(player, config.DevProductId)
+		local unlockedTreadmills = profile.UnlockedTreadmills or {}
+		local isUnlocked = unlockedTreadmills[config.Id] == true
+			or unlockedTreadmills[treadmillId] == true
+			or (config.DevProductId and config.DevProductId > 0 and unlockedTreadmills[tostring(config.DevProductId)] == true)
+
+		-- If not marked in profile, check live GamePass ownership in case it was purchased as a pass
+		if not isUnlocked and config.DevProductId and config.DevProductId > 0 then
+			local checkSuccess, ownsPass = pcall(function()
+				return MarketplaceService:UserOwnsGamePassAsync(player.UserId, config.DevProductId)
+			end)
+			if checkSuccess and ownsPass then
+				self._playerDataService:Mutate(player, function(p)
+					p.UnlockedTreadmills[config.Id] = true
+					p.UnlockedTreadmills[treadmillId] = true
+					p.UnlockedTreadmills[tostring(config.DevProductId)] = true
 				end)
+				isUnlocked = true
+				print(`[TreadmillService] Player '{player.Name}' verified ownership of GamePass {config.DevProductId}! Unlocked {config.DisplayName}.`)
 			end
+		end
+
+		if not isUnlocked then
 			return {
 				success = false,
 				isRobux = true,

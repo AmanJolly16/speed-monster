@@ -93,13 +93,13 @@ local TREADMILL_CATALOG: { [string]: TreadmillDefinition } = {
 		BaseSpeedPerStep = 5, -- 5x Multiplier
 		RequiredRebirths = 0,
 		IsRobux = true,
-		DevProductId = 0, -- Set your DevProduct ID here
+		DevProductId = 1963633819,
 		RobuxPrice = 99,
 		Description = "Silver VIP Treadmill granting 15 steps/sec with 5x speed multiplier!",
 	},
 	["MagentaTreadmillRobux"] = {
 		Id = "MagentaTreadmillRobux",
-		DisplayName = "Magenta / Pink Treadmill (Robux)",
+		DisplayName = "Purple / Magenta Treadmill (Robux)",
 		Aliases = {
 			"MagentaTreadmillRobux",
 			"Magenta Treadmill",
@@ -108,14 +108,16 @@ local TREADMILL_CATALOG: { [string]: TreadmillDefinition } = {
 			"Pink Treadmill",
 			"Pink",
 			"PurpleRobuxTreadmill",
+			"PurpleTreadmillRobux",
+			"PurpleTreadmill",
 		},
 		StepsPerSecond = 25,
 		BaseSpeedPerStep = 20, -- 20x Multiplier
 		RequiredRebirths = 0,
 		IsRobux = true,
-		DevProductId = 0, -- Set your DevProduct ID here
+		DevProductId = 1963225931,
 		RobuxPrice = 249,
-		Description = "Neon Pink/Magenta VIP Treadmill granting 25 steps/sec with 20x speed multiplier!",
+		Description = "Neon Purple/Magenta VIP Treadmill granting 25 steps/sec with 20x speed multiplier!",
 	},
 	["GoldenTreadmillRobux"] = {
 		Id = "GoldenTreadmillRobux",
@@ -125,7 +127,7 @@ local TREADMILL_CATALOG: { [string]: TreadmillDefinition } = {
 		BaseSpeedPerStep = 50, -- 50x Multiplier
 		RequiredRebirths = 0,
 		IsRobux = true,
-		DevProductId = 0, -- Set your DevProduct ID here
+		DevProductId = 1966213565,
 		RobuxPrice = 499,
 		Description = "Supreme Golden VIP Treadmill granting 40 steps/sec with 50x speed multiplier!",
 	},

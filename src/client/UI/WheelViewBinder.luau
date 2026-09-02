@@ -2,6 +2,8 @@
 --[[
     WheelViewBinder.luau
     Authoritative Fortune Wheel UI controller precisely matching the reference design:
+    - Binds to RightPanel -> RightBar -> FortuneButton with dynamic notification badge (!)
+    - Fully Responsive across Mobile, Tablet, and Desktop with dynamic UIScale and safe-area scaling
     - Enlarged 390px Wheel Disc with 100% Smooth Straight-Line Pie Sector Boundaries (Zero Jagged Steps)
     - 6 Distinct Solid Vibrant Pie Sectors:
       * Sector 1 (0° / Top): Light Sky Blue (#3498db) -> +5K STEPS
@@ -24,6 +26,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
 
 local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
 local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
@@ -46,6 +49,7 @@ function WheelViewBinder.new(dataController: any, wheelController: any)
 
 	-- UI References
 	self._openButton = nil :: GuiButton?
+	self._openButtonConn = nil :: RBXScriptConnection?
 	self._modalFrame = nil :: GuiObject?
 	self._exitButton = nil :: GuiButton?
 	self._wheelDisc = nil :: CanvasGroup?
@@ -56,6 +60,7 @@ function WheelViewBinder.new(dataController: any, wheelController: any)
 	self._spinsCountLabel = nil :: TextLabel?
 	self._cooldownLabel = nil :: TextLabel?
 	self._badge = nil :: GuiObject?
+	self._responsiveScale = nil :: UIScale?
 
 	self._isSpinning = false
 	self._currentWheelRotation = 0
@@ -66,6 +71,19 @@ end
 
 function WheelViewBinder:Init(): ()
 	self._playerGui = localPlayer:WaitForChild("PlayerGui") :: PlayerGui
+
+	-- Dynamic rebinding on UI reconstruction / respawn
+	table.insert(
+		self._connections,
+		self._playerGui.DescendantAdded:Connect(function(descendant)
+			if descendant.Name == "FortuneButton" or descendant.Name == "RightBar" or descendant.Name == "RightPanel" then
+				task.defer(function()
+					self:_bindHUDButton()
+					self:_updateControls()
+				end)
+			end
+		end)
+	)
 
 	if self._dataController then
 		self._dataController.DataChanged:Connect(function()
@@ -79,6 +97,7 @@ end
 
 function WheelViewBinder:Start(): ()
 	self:_buildUI()
+	self:_bindHUDButton()
 	self:_updateControls()
 
 	-- Live countdown loop
@@ -109,106 +128,103 @@ function WheelViewBinder:_buildUI(): ()
 		mainGui = newGui
 	end
 
-	self:_buildHUDButton(mainGui)
+	self:_bindHUDButton()
 	self:_buildModalDialog(mainGui)
 end
 
-function WheelViewBinder:_buildHUDButton(mainGui: ScreenGui): ()
-	local leftBar = mainGui:FindFirstChild("LeftBar", true)
-		or mainGui:FindFirstChild("ButtonsContainer", true)
-		or mainGui:FindFirstChild("SideBar", true)
-
-	local existingBtn = mainGui:FindFirstChild("FortuneButton", true)
-		or mainGui:FindFirstChild("WheelButton", true)
-		or mainGui:FindFirstChild("SpinButton", true) :: GuiButton?
-
-	if existingBtn then
-		self._openButton = existingBtn
-		self._openButton.Activated:Connect(function()
-			self:_openModal()
-		end)
+--[[
+    Finds and binds the official FortuneButton in RightPanel -> RightBar,
+    and attaches the notification badge (!).
+]]
+function WheelViewBinder:_bindHUDButton(): ()
+	local playerGui = self._playerGui or localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
+	if not playerGui then
 		return
 	end
 
-	local btn = Instance.new("TextButton")
-	btn.Name = "FortuneButton"
-	btn.Size = UDim2.new(0, 52, 0, 52)
-	btn.Position = UDim2.new(0, 15, 0.5, 120)
-	btn.BackgroundColor3 = Color3.fromRGB(241, 196, 15)
-	btn.Font = Enum.Font.FredokaOne
-	btn.Text = "🎡"
-	btn.TextScaled = true
-	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	btn.AutoButtonColor = false
-	btn.ZIndex = 50
+	local targetBtn: GuiButton? = nil
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 14)
-	corner.Parent = btn
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 3
-	stroke.Color = Color3.fromRGB(255, 240, 150)
-	stroke.Parent = btn
-
-	local subLabel = Instance.new("TextLabel")
-	subLabel.Name = "SubLabel"
-	subLabel.Size = UDim2.new(1, 0, 0, 16)
-	subLabel.Position = UDim2.new(0, 0, 1, -14)
-	subLabel.BackgroundTransparency = 1
-	subLabel.Font = Enum.Font.FredokaOne
-	subLabel.Text = "SPIN"
-	subLabel.TextScaled = true
-	subLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-	subLabel.ZIndex = 51
-	subLabel.Parent = btn
-
-	local textStroke = Instance.new("UIStroke")
-	textStroke.Thickness = 2
-	textStroke.Color = Color3.fromRGB(30, 20, 10)
-	textStroke.Parent = subLabel
-
-	local badge = Instance.new("Frame")
-	badge.Name = "NotificationBadge"
-	badge.Size = UDim2.new(0, 20, 0, 20)
-	badge.Position = UDim2.new(1, -10, 0, -6)
-	badge.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
-	badge.ZIndex = 55
-	badge.Visible = false
-	badge.Parent = btn
-
-	local badgeCorner = Instance.new("UICorner")
-	badgeCorner.CornerRadius = UDim.new(1, 0)
-	badgeCorner.Parent = badge
-
-	local badgeStroke = Instance.new("UIStroke")
-	badgeStroke.Thickness = 2
-	badgeStroke.Color = Color3.fromRGB(255, 255, 255)
-	badgeStroke.Parent = badge
-
-	local badgeText = Instance.new("TextLabel")
-	badgeText.Size = UDim2.new(1, 0, 1, 0)
-	badgeText.BackgroundTransparency = 1
-	badgeText.Font = Enum.Font.FredokaOne
-	badgeText.Text = "!"
-	badgeText.TextScaled = true
-	badgeText.TextColor3 = Color3.fromRGB(255, 255, 255)
-	badgeText.ZIndex = 56
-	badgeText.Parent = badge
-
-	self._badge = badge
-
-	if leftBar and leftBar:IsA("GuiObject") then
-		btn.Position = UDim2.new(0, 0, 0, 0)
-		btn.Parent = leftBar
-	else
-		btn.Parent = mainGui
+	-- 1. Search in RightPanel -> RightBar -> FortuneButton
+	local rightPanel = playerGui:FindFirstChild("RightPanel", true)
+	if rightPanel then
+		local rightBar = rightPanel:FindFirstChild("RightBar", true) or rightPanel
+		local fortuneBtn = rightBar:FindFirstChild("FortuneButton", true)
+			or rightBar:FindFirstChild("WheelButton", true)
+			or rightBar:FindFirstChild("SpinButton", true)
+		if fortuneBtn and fortuneBtn:IsA("GuiButton") then
+			targetBtn = fortuneBtn
+		else
+			for _, desc in rightPanel:GetDescendants() do
+				if desc:IsA("GuiButton") and (string.find(desc.Name:lower(), "fortune") or string.find(desc.Name:lower(), "wheel") or string.find(desc.Name:lower(), "spin")) then
+					targetBtn = desc
+					break
+				end
+			end
+		end
 	end
 
-	self._openButton = btn
-	btn.Activated:Connect(function()
-		self:_openModal()
-	end)
+	-- 2. Fallback search anywhere in PlayerGui
+	if not targetBtn then
+		local anyFortune = playerGui:FindFirstChild("FortuneButton", true)
+		if anyFortune and anyFortune:IsA("GuiButton") then
+			targetBtn = anyFortune
+		end
+	end
+
+	if not targetBtn then
+		return
+	end
+
+	if self._openButton ~= targetBtn then
+		self._openButton = targetBtn
+
+		if self._openButtonConn then
+			self._openButtonConn:Disconnect()
+		end
+
+		self._openButtonConn = targetBtn.Activated:Connect(function()
+			if self._modalFrame then
+				ModalUtil.toggle(self._modalFrame)
+				self:_updateControls()
+			end
+		end)
+	end
+
+	-- Attach Notification Badge (!) to FortuneButton
+	local badge = targetBtn:FindFirstChild("NotificationBadge") :: Frame?
+	if not badge then
+		badge = Instance.new("Frame")
+		badge.Name = "NotificationBadge"
+		badge.AnchorPoint = Vector2.new(1, 0)
+		badge.Position = UDim2.new(1, 4, 0, -4)
+		badge.Size = UDim2.new(0, 22, 0, 22)
+		badge.BackgroundColor3 = Color3.fromRGB(235, 59, 90) -- Vibrant Red
+		badge.ZIndex = math.max(targetBtn.ZIndex + 5, 60)
+		badge.Visible = false
+		badge.Parent = targetBtn
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = badge
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = 2
+		stroke.Color = Color3.fromRGB(255, 255, 255)
+		stroke.Parent = badge
+
+		local textLabel = Instance.new("TextLabel")
+		textLabel.Name = "Exclamation"
+		textLabel.Size = UDim2.new(1, 0, 1, 0)
+		textLabel.BackgroundTransparency = 1
+		textLabel.Font = Enum.Font.FredokaOne
+		textLabel.Text = "!"
+		textLabel.TextScaled = true
+		textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+		textLabel.ZIndex = badge.ZIndex + 1
+		textLabel.Parent = badge
+	end
+
+	self._badge = badge
 end
 
 function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
@@ -231,6 +247,35 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	modal.ZIndex = 120
 	modal.Parent = mainGui
 
+	-- Dynamic Responsive Scaling: Adjusts automatically for phones, tablets, and large monitors
+	local uiScale = Instance.new("UIScale")
+	uiScale.Name = "ResponsiveScale"
+	uiScale.Parent = modal
+	self._responsiveScale = uiScale
+
+	local function updateScale()
+		local camera = Workspace.CurrentCamera
+		if not camera then
+			return
+		end
+		local viewport = camera.ViewportSize
+		local referenceHeight = 720
+		local referenceWidth = 540
+
+		local scaleH = viewport.Y / referenceHeight
+		local scaleW = viewport.X / referenceWidth
+
+		-- Scale down on small mobile screens, clamp within safe readable bounds
+		local finalScale = math.clamp(math.min(scaleH, scaleW), 0.52, 1.15)
+		uiScale.Scale = finalScale
+	end
+
+	local camera = Workspace.CurrentCamera
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
+	end
+	updateScale()
+
 	-- Enlarged Circular Wheel Viewport Container (390px diameter)
 	local wheelFrame = Instance.new("Frame")
 	wheelFrame.Name = "WheelContainer"
@@ -240,6 +285,11 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 	wheelFrame.BackgroundTransparency = 1
 	wheelFrame.ZIndex = 122
 	wheelFrame.Parent = modal
+
+	local aspectConstraint = Instance.new("UIAspectRatioConstraint")
+	aspectConstraint.AspectRatio = 1.0
+	aspectConstraint.DominantAxis = Enum.DominantAxis.Width
+	aspectConstraint.Parent = wheelFrame
 
 	-- Solid Black Outer Ring Border
 	local outerBorder = Instance.new("Frame")
@@ -518,7 +568,7 @@ function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
 
 	-- 4. [🎁 GIFT] Button (Blue Square)
 	local giftBtn = Instance.new("TextButton")
-	giftBtn.Name = "GiftButton"
+	giftBtn.Name = "WheelGiftButton"
 	giftBtn.LayoutOrder = 4
 	giftBtn.Size = UDim2.new(0, 56, 0, 52)
 	giftBtn.BackgroundColor3 = Color3.fromRGB(41, 182, 246)
@@ -758,6 +808,7 @@ function WheelViewBinder:_updateControls(): ()
 	local paidSpins = self._wheelController:GetAvailablePaidSpins()
 	local totalAvailableSpins = (if isFree then 1 else 0) + paidSpins
 
+	-- Update the "!" badge on RightPanel -> RightBar -> FortuneButton
 	if self._badge then
 		self._badge.Visible = totalAvailableSpins > 0
 	end

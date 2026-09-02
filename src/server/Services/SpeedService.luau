@@ -157,6 +157,7 @@ function SpeedService:_handleSpeedTick(player: Player, payload: unknown): ()
 		Rebirths = profile.Rebirths,
 		ShoeMultiplier = equipMults.ShoeMultiplier,
 		TrailMultiplier = equipMults.TrailMultiplier,
+		AuraMultiplier = equipMults.AuraMultiplier,
 		GamepassMultiplier = gamepassMult,
 	})
 
