@@ -49,10 +49,10 @@ local CATEGORY_TO_BOARD_NAMES: { [string]: { string } } = {
 }
 
 -- Rank Colors
-local COLOR_GOLD = Color3.fromRGB(255, 215, 0) -- 1st Place Gold (#FFD700)
-local COLOR_SILVER = Color3.fromRGB(215, 225, 240) -- 2nd Place Silver (#D7E1F0)
-local COLOR_BRONZE = Color3.fromRGB(255, 155, 65) -- 3rd Place Radiant Bronze (#FF9B41 - High Contrast against bronze board)
-local COLOR_WHITE = Color3.fromRGB(255, 255, 255) -- 4th to 100th White (#FFFFFF)
+local COLOR_RANK_1 = Color3.fromRGB(255, 235, 35) -- 1st Place: Vivid Yellow (#FFEB23)
+local COLOR_RANK_2 = Color3.fromRGB(185, 195, 205) -- 2nd Place: Silverish Grey (#B9C3CD)
+local COLOR_RANK_3 = Color3.fromRGB(255, 180, 40) -- 3rd Place: Warm Goldenish (#FFB428)
+local COLOR_RANK_REST = Color3.fromRGB(255, 255, 255) -- 4th to 100th: White (#FFFFFF)
 local COLOR_STROKE = Color3.fromRGB(12, 12, 18) -- Dark outline for crisp contrast
 
 -- Helper for ordinal rank display (1st, 2nd, 3rd, 4th, etc.)
@@ -438,20 +438,53 @@ function LeaderboardViewBinder:_findScrollingFrame(boardInstance: Instance): Scr
 end
 
 --[[
-    Configures ScrollingFrame CanvasSize based on template row dimensions.
+    Calculates responsive row height and padding dynamically based on ScrollingFrame viewport height.
+    Target: ~7 rows visible per viewport on any resolution/device.
+]]
+function LeaderboardViewBinder:_calculateRowDimensions(sf: ScrollingFrame): (number, number)
+	local vpHeight = sf.AbsoluteSize.Y
+	if vpHeight <= 50 then
+		-- Fallback default for 500px standard board viewport
+		return 68, 10
+	end
+
+	local rowHeight = math.clamp(math.round(vpHeight / 7.2), 36, 140)
+	local padding = math.clamp(math.round(vpHeight / 50), 6, 20)
+	return rowHeight, padding
+end
+
+--[[
+    Configures ScrollingFrame CanvasSize and UIListLayout padding between rows.
     Enforces AutomaticCanvasSize on Y and layout ordering.
 ]]
-function LeaderboardViewBinder:_adjustCanvasSize(sf: ScrollingFrame, rowCount: number, template: GuiObject?): ()
+function LeaderboardViewBinder:_adjustCanvasSize(sf: ScrollingFrame, rowCount: number, template: GuiObject?, dynamicPadding: number?): ()
+	local padVal = dynamicPadding or 10
+
 	local layout = sf:FindFirstChildWhichIsA("UIListLayout")
 	if not layout then
 		layout = Instance.new("UIListLayout")
 		layout.SortOrder = Enum.SortOrder.LayoutOrder
 		layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-		layout.Padding = UDim.new(0, 4)
+		layout.Padding = UDim.new(0, padVal)
 		layout.Parent = sf
 	else
 		layout.SortOrder = Enum.SortOrder.LayoutOrder
 		layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		layout.Padding = UDim.new(0, padVal)
+	end
+
+	-- Top & Bottom padding inside ScrollingFrame so first and last rows have breathing room
+	local padding = sf:FindFirstChildWhichIsA("UIPadding")
+	if not padding then
+		padding = Instance.new("UIPadding")
+		padding.PaddingTop = UDim.new(0, math.max(4, math.round(padVal * 0.6)))
+		padding.PaddingBottom = UDim.new(0, padVal)
+		padding.PaddingLeft = UDim.new(0, 0)
+		padding.PaddingRight = UDim.new(0, 0)
+		padding.Parent = sf
+	else
+		padding.PaddingTop = UDim.new(0, math.max(4, math.round(padVal * 0.6)))
+		padding.PaddingBottom = UDim.new(0, padVal)
 	end
 
 	-- Enforce AutomaticCanvasSize = Y so ScrollingFrame dynamically expands canvas height based on children
@@ -495,14 +528,17 @@ function LeaderboardViewBinder:_renderBoard(category: string, entries: { Leaderb
 	-- 2. Populate up to top 100 entries
 	local maxCount = math.min(#entries, 100)
 
-	-- Adjust CanvasSize appropriately so rows expand dynamically
-	self:_adjustCanvasSize(scrollingFrame, maxCount, template)
+	-- Dynamically calculate responsive dimensions
+	local rowHeight, padding = self:_calculateRowDimensions(scrollingFrame)
 
-	print(`[LeaderboardViewBinder] 📐 ScrollingFrame status: Size={tostring(scrollingFrame.Size)}, AbsoluteSize={tostring(scrollingFrame.AbsoluteSize)}, CanvasSize={tostring(scrollingFrame.CanvasSize)}, AutoCanvas={scrollingFrame.AutomaticCanvasSize.Name}`)
+	-- Adjust CanvasSize appropriately so rows expand dynamically
+	self:_adjustCanvasSize(scrollingFrame, maxCount, template, padding)
+
+	print(`[LeaderboardViewBinder] 📐 ScrollingFrame status: Size={tostring(scrollingFrame.Size)}, AbsoluteSize={tostring(scrollingFrame.AbsoluteSize)}, CanvasSize={tostring(scrollingFrame.CanvasSize)}, AutoCanvas={scrollingFrame.AutomaticCanvasSize.Name}, RowHeight={rowHeight}px, Padding={padding}px`)
 
 	for i = 1, maxCount do
 		local entry = entries[i]
-		local row = self:_createRow(i, entry, template)
+		local row = self:_createRow(i, entry, template, rowHeight)
 		row.Parent = scrollingFrame
 
 		if i == 1 then
@@ -515,7 +551,8 @@ end
     Creates and styles a single leaderboard row according to rank (Gold, Silver, Bronze, White).
     Preserves all native size, font, layout, and aspect ratio properties from the template.
 ]]
-function LeaderboardViewBinder:_createRow(rankIndex: number, entry: LeaderboardEntry, template: GuiObject?): GuiObject
+function LeaderboardViewBinder:_createRow(rankIndex: number, entry: LeaderboardEntry, template: GuiObject?, rowHeight: number?): GuiObject
+	local targetHeight = rowHeight or 68
 	local row: GuiObject
 
 	if template then
@@ -526,7 +563,7 @@ function LeaderboardViewBinder:_createRow(rankIndex: number, entry: LeaderboardE
 		-- Fallback row frame only if no template exists anywhere
 		warn(`[LeaderboardViewBinder] ⚠️ Fallback row frame generated for rank {rankIndex}!`)
 		local fallbackFrame = Instance.new("Frame")
-		fallbackFrame.Size = UDim2.new(0.95, 0, 0, 60)
+		fallbackFrame.Size = UDim2.new(0.96, 0, 0, targetHeight)
 		fallbackFrame.BackgroundColor3 = Color3.fromRGB(30, 25, 20)
 		fallbackFrame.BackgroundTransparency = 0.2
 
@@ -571,28 +608,28 @@ function LeaderboardViewBinder:_createRow(rankIndex: number, entry: LeaderboardE
 		end
 	end
 
-	-- Explicit solid dimensions matching the Studio design
-	row.Size = UDim2.new(0.96, 0, 0, 68)
+	-- Explicit responsive dimensions matching the board viewport
+	row.Size = UDim2.new(0.96, 0, 0, targetHeight)
 
 	-- Determine Color Theme
 	local textColor: Color3
 	local strokeThickness: number
 
 	if rankIndex == 1 then
-		-- 1st Place: Gold
-		textColor = COLOR_GOLD
+		-- 1st Place: Vivid Yellow
+		textColor = COLOR_RANK_1
 		strokeThickness = 2.0
 	elseif rankIndex == 2 then
-		-- 2nd Place: Silver
-		textColor = COLOR_SILVER
+		-- 2nd Place: Silverish Grey
+		textColor = COLOR_RANK_2
 		strokeThickness = 1.8
 	elseif rankIndex == 3 then
-		-- 3rd Place: Radiant Bronze (Warm high-contrast bronze that stands out on bronze boards)
-		textColor = COLOR_BRONZE
-		strokeThickness = 2.2
+		-- 3rd Place: Warm Goldenish
+		textColor = COLOR_RANK_3
+		strokeThickness = 2.0
 	else
 		-- 4th - 100th Place: White
-		textColor = COLOR_WHITE
+		textColor = COLOR_RANK_REST
 		strokeThickness = 1.2
 	end
 
