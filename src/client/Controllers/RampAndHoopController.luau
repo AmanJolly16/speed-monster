@@ -417,6 +417,19 @@ function RampAndHoopController:_setupHoopBillboard(inst: Instance, primaryPart: 
 	return billboard
 end
 
+function RampAndHoopController:_getHoopCooldown(): number
+	if self._monetizationController and self._monetizationController:HasFasterHoops() then
+		return 2.5
+	end
+	if self._dataController then
+		local profile = self._dataController:GetProfile()
+		if profile and profile.OwnedGamepasses and (profile.OwnedGamepasses["FasterHoops"] or profile.OwnedGamepasses["1963435858"]) then
+			return 2.5
+		end
+	end
+	return WorldConfig.HOOP_COOLDOWN_PER_PLAYER
+end
+
 function RampAndHoopController:_onHeartbeat(): ()
 	local character = localPlayer.Character
 	if not character then
@@ -435,11 +448,12 @@ function RampAndHoopController:_onHeartbeat(): ()
 	self._lastRootPos = currentPos
 
 	local now = os.clock()
+	local hoopCooldown = self:_getHoopCooldown()
 
 	-- Swept trajectory distance check (detects high-speed flight straight through hollow hole)
 	for inst, hoopData in pairs(self._hoopRegistry) do
 		local lastPass = self._hoopDebounces[inst] or 0
-		if (now - lastPass) >= WorldConfig.HOOP_COOLDOWN_PER_PLAYER then
+		if (now - lastPass) >= hoopCooldown then
 			local dist = distanceToSegment(hoopData.center, lastPos, currentPos)
 			if dist <= hoopData.radius then
 				self._hoopDebounces[inst] = now
@@ -456,8 +470,9 @@ function RampAndHoopController:_handleHoopHit(inst: Instance, primaryPart: BaseP
 	end
 
 	local now = os.clock()
+	local hoopCooldown = self:_getHoopCooldown()
 	local lastPass = self._hoopDebounces[inst] or 0
-	if (now - lastPass) < WorldConfig.HOOP_COOLDOWN_PER_PLAYER then
+	if (now - lastPass) < hoopCooldown then
 		return
 	end
 	self._hoopDebounces[inst] = now
@@ -564,7 +579,7 @@ function RampAndHoopController:_startHoopCooldownCountdown(inst: Instance, prima
 		billboard.MaxDistance = 140 -- Cooldown visible when approaching
 		billboard.Enabled = true
 
-		local duration = WorldConfig.HOOP_COOLDOWN_PER_PLAYER
+		local duration = self:_getHoopCooldown()
 		local startTime = os.clock()
 
 		task.spawn(function()
@@ -583,7 +598,7 @@ function RampAndHoopController:_startHoopCooldownCountdown(inst: Instance, prima
 					timerLabel.TextColor3 = hoopColor
 				end
 
-				task.wait(0.03) -- 30 FPS update for live millisecond precision (5:00, 4:99...)
+				task.wait(0.03) -- 30 FPS update for live millisecond precision (5:00, 4:99 or 2:50, 2:49...)
 			end
 
 			-- Cooldown finished: restore "+X Speed" label and extended viewing distance (300 studs)
@@ -602,7 +617,8 @@ function RampAndHoopController:_startHoopCooldownCountdown(inst: Instance, prima
 		end)
 	else
 		-- Fallback timer without billboard
-		task.delay(WorldConfig.HOOP_COOLDOWN_PER_PLAYER, function()
+		local duration = self:_getHoopCooldown()
+		task.delay(duration, function()
 			for _, part in partsToDim do
 				if part and part.Parent then
 					part.Transparency = math.max(0, part.Transparency - 0.45)

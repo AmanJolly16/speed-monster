@@ -90,7 +90,8 @@ function ChestService:ClaimChest(player: Player, obbyId: string): { success: boo
 		}
 	end
 
-	local rewardGems = WorldConfig.DEFAULT_CHEST_GEM_REWARD
+	local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
+	local rewardGems = math.floor(WorldConfig.DEFAULT_CHEST_GEM_REWARD * gemMult)
 
 	self._playerDataService:Mutate(player, function(p)
 		p.Gems += rewardGems
@@ -134,9 +135,12 @@ function ChestService:_handleHoopPassed(player: Player, hoop: Instance): ()
 		self._hoopCooldowns[player] = playerHoops
 	end
 
+	local hasFasterHoops = self._monetizationService and self._monetizationService:HasFasterHoops(player) or false
+	local requiredCooldown = if hasFasterHoops then 2.5 else WorldConfig.HOOP_COOLDOWN_PER_PLAYER
+
 	local now = os.clock()
 	local lastPass = playerHoops[hoop] or 0
-	if (now - lastPass) < WorldConfig.HOOP_COOLDOWN_PER_PLAYER then
+	if (now - lastPass) < requiredCooldown then
 		return
 	end
 	playerHoops[hoop] = now
@@ -147,21 +151,27 @@ function ChestService:_handleHoopPassed(player: Player, hoop: Instance): ()
 	end
 
 	local baseReward, _ = WorldConfig.getHoopBaseRewardAndTheme(hoop.Parent or hoop, hoop)
-	local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player) or { ShoeMultiplier = 1.0, TrailMultiplier = 1.0 }
+	local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player) or { ShoeMultiplier = 1.0, TrailMultiplier = 1.0, AuraMultiplier = 1.0 }
 	local speedPassMult = self._monetizationService and self._monetizationService:GetSpeedMultiplier(player) or 1.0
 	local speedGain = MultiplierUtil.calculateSpeedGain(baseReward, {
 		Rebirths = profile.Rebirths,
 		ShoeMultiplier = equipMults.ShoeMultiplier,
 		TrailMultiplier = equipMults.TrailMultiplier,
+		AuraMultiplier = equipMults.AuraMultiplier,
 		GamepassMultiplier = speedPassMult,
 	})
-	local gemReward = WorldConfig.HOOP_BASE_GEM_REWARD
+
+	local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
+	local gemReward = math.floor(WorldConfig.HOOP_BASE_GEM_REWARD * gemMult)
 
 	self._playerDataService:Mutate(player, function(p)
 		p.Speed += speedGain
 		p.Gems += gemReward
+
+		local hasUnlimitedLevels = self._monetizationService and self._monetizationService:HasUnlimitedLevels(player) or false
+		local hasDoubleLevels = self._monetizationService and self._monetizationService:HasDoubleLevels(player) or false
 		local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
-		local calculatedLevel = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel)
+		local calculatedLevel = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel, hasUnlimitedLevels, hasDoubleLevels)
 		if calculatedLevel > p.Level then
 			p.Level = calculatedLevel
 		end

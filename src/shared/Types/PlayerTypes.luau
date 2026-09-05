@@ -29,6 +29,7 @@ export type PlayerProfile = {
 	Level: number,
 	Rebirths: number,
 	Gems: number,
+	RacesWon: number,
 
 	-- Equipment & Inventory
 	EquippedShoe: string,
@@ -38,9 +39,10 @@ export type PlayerProfile = {
 	EquippedAura: string,
 	OwnedAuras: { [string]: boolean },
 
-	-- World Progression
+	-- World Progression & Monetization
 	UnlockedWorlds: { [string]: boolean },
 	UnlockedTreadmills: { [string]: boolean }, -- [TreadmillId] = true for Robux treadmill purchases
+	OwnedGamepasses: { [string]: boolean }, -- [PassKey] = true (e.g. DoubleSpeed, DoubleGems, FasterHoops, DoubleRebirths, UnlimitedLevels, DoubleLevels, DoubleRaces)
 	CompletedObbyChests: { [string]: number }, -- [ObbyId] = timestamp
 
 	-- Retention & Time Systems
@@ -55,6 +57,7 @@ export type PlayerProfile = {
 		SessionPlaytime: number, -- Accumulated seconds in current 60m cycle
 		CycleCount: number, -- Number of 60m cycles completed today (0 = eligible for Free Rebirth)
 		LastCycleResetTimestamp: number, -- Daily timestamp for resetting CycleCount
+		CycleCompletionTimestamp: number?, -- Timestamp when Tier 8 was claimed for 1m cycle reset cooldown
 		SessionStart: number,
 	},
 	Wheel: {
@@ -85,6 +88,22 @@ export type SyncDataPayload = {
 export type UpdateSettingPayload = {
 	SettingName: string,
 	Value: any,
+}
+
+export type LeaderboardEntry = {
+	Rank: number,
+	UserId: number,
+	Username: string,
+	DisplayName: string,
+	Value: number,
+	FormattedValue: string,
+}
+
+export type LeaderboardCategoryData = {
+	Category: string,
+	DisplayName: string,
+	LastUpdated: number,
+	Entries: { LeaderboardEntry },
 }
 
 return {}

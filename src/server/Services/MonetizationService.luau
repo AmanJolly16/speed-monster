@@ -2,50 +2,100 @@
 --[[
     MonetizationService.luau
     Authoritative server service handling MarketplaceService integration:
-    idempotent ProcessReceipt callback, gamepass ownership caching, and multiplier queries.
+    - Gamepass ownership caching, live queries, and profile synchronization
+    - Idempotent ProcessReceipt callback for Developer Products
+    - Gameplay multiplier and perk query methods:
+      * 2x Speed (1962709808)
+      * 2x Gems (1964083852)
+      * Faster Hoops (1963435858 -> 2.5s cooldown)
+      * 2x Rebirths (1966321575 -> +2 rebirths per rebirth)
+      * Unlimited Levels (1963957856 -> uncapped leveling past level 25)
+      * 2x Levels (1967460331 -> 2x level progression speed)
+      * 2x Races (1966273561 -> 2x wins and race rewards)
+    - Developer test commands (/getgamepass, ;getgamepass) for instant in-studio verification
 ]]
 
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
+local MultiplierUtil = require(ReplicatedStorage.Shared.Utility.MultiplierUtil)
 local MonetizationConfig = require(ReplicatedStorage.Shared.Config.MonetizationConfig)
+local MonetizationRemotes = require(ReplicatedStorage.Shared.Utility.Network.MonetizationRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
 
 local MonetizationService = {}
 MonetizationService.__index = MonetizationService
 
-function MonetizationService.new(playerDataService: any)
+function MonetizationService.new(playerDataService: any, equipmentService: any?)
 	local self = setmetatable({}, MonetizationService)
 	self._playerDataService = playerDataService
+	self._equipmentService = equipmentService
 	self._gamepassCache = {} :: { [Player]: { [string]: boolean } }
 	self._connections = {} :: { RBXScriptConnection }
 
 	self.ProductPurchased = Signal.new() :: Signal.Signal<Player, number>
+	self.GamePassPurchased = Signal.new() :: Signal.Signal<Player, string, number>
 
 	return self
 end
 
 function MonetizationService:Init(): ()
-	-- Secure ProcessReceipt Handler
+	-- 1. Secure ProcessReceipt Handler for Developer Products
 	MarketplaceService.ProcessReceipt = function(receiptInfo: { PlayerId: number, ProductId: number, PurchaseId: string })
 		return self:_processReceipt(receiptInfo)
 	end
 
-	-- Handle GamePass purchase completion
+	-- 2. Handle GamePass purchase completion
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, gamePassId: number, wasPurchased: boolean)
 		if wasPurchased then
-			print(`[MonetizationService] GamePass {gamePassId} purchased by '{player.Name}'!`)
-			local TreadmillConfig = require(ReplicatedStorage.Shared.Config.TreadmillConfig)
-			local treadmillDef = TreadmillConfig.getByDevProductId(gamePassId)
-			if treadmillDef then
-				self._playerDataService:Mutate(player, function(p)
-					p.UnlockedTreadmills[treadmillDef.Id] = true
-				end)
-				print(`[MonetizationService] Player '{player.Name}' unlocked treadmill '{treadmillDef.DisplayName}' via GamePass!`)
+			local passKey, passDef = MonetizationConfig.getGamepassById(gamePassId)
+			local passName = passDef and passDef.Name or tostring(gamePassId)
+			print(`[MonetizationService] GamePass '{passName}' ({gamePassId}) successfully purchased by '{player.Name}'!`)
+
+			if not self._gamepassCache[player] then
+				self._gamepassCache[player] = {}
 			end
+
+			if passKey then
+				self._gamepassCache[player][passKey] = true
+			end
+
+			self._playerDataService:Mutate(player, function(p)
+				if not p.OwnedGamepasses then
+					p.OwnedGamepasses = {}
+				end
+				if passKey then
+					p.OwnedGamepasses[passKey] = true
+				end
+				p.OwnedGamepasses[tostring(gamePassId)] = true
+
+				-- If this is a VIP Treadmill GamePass, auto-unlock in profile immediately!
+				local TreadmillConfig = require(ReplicatedStorage.Shared.Config.TreadmillConfig)
+				local treadmillDef = TreadmillConfig.getByDevProductId(gamePassId)
+				if treadmillDef then
+					p.UnlockedTreadmills[treadmillDef.Id] = true
+					p.UnlockedTreadmills[tostring(gamePassId)] = true
+					p.UnlockedTreadmills[treadmillDef.DisplayName] = true
+				end
+			end)
+
+			MonetizationRemotes.GamePassPurchased:FireClient(player, passKey or tostring(gamePassId), gamePassId)
+			self.GamePassPurchased:Fire(player, passKey or tostring(gamePassId), gamePassId)
 		end
 	end)
+
+	-- 3. Dev Remote Function for instant testing
+	MonetizationRemotes.DevToggleGamePass.OnServerInvoke = function(player: Player, passKeyOrId: unknown, state: unknown)
+		if not RunService:IsStudio() then
+			return { success = false, message = "Dev commands only available in Studio." }
+		end
+		if typeof(passKeyOrId) ~= "string" and typeof(passKeyOrId) ~= "number" then
+			return { success = false, message = "Invalid pass identifier." }
+		end
+		return self:_grantGamepassDebug(player, tostring(passKeyOrId), state == true or state == nil)
+	end
 end
 
 function MonetizationService:Start(): ()
@@ -53,6 +103,7 @@ function MonetizationService:Start(): ()
 		self._connections,
 		Players.PlayerAdded:Connect(function(player)
 			self._gamepassCache[player] = {}
+			self:_setupPlayerChatCommands(player)
 			self:_loadGamepasses(player)
 		end)
 	)
@@ -66,57 +117,258 @@ function MonetizationService:Start(): ()
 
 	for _, player in Players:GetPlayers() do
 		self._gamepassCache[player] = {}
+		self:_setupPlayerChatCommands(player)
 		task.spawn(function()
 			self:_loadGamepasses(player)
 		end)
 	end
 end
 
+--[[
+    Queries if a player owns a specific GamePass key.
+]]
 function MonetizationService:UserOwnsGamepass(player: Player, passKey: string): boolean
 	local cache = self._gamepassCache[player]
 	if cache and cache[passKey] ~= nil then
 		return cache[passKey]
 	end
+
+	local profile = self._playerDataService:Get(player)
+	if profile and profile.OwnedGamepasses and profile.OwnedGamepasses[passKey] == true then
+		return true
+	end
+
 	return false
 end
 
+--[[
+    Returns combined speed multiplier (2x Speed gamepass + VIP bonus).
+]]
 function MonetizationService:GetSpeedMultiplier(player: Player): number
 	local mult = 1.0
 	if self:UserOwnsGamepass(player, "DoubleSpeed") then
-		mult *= MonetizationConfig.Gamepasses.DoubleSpeed.Multiplier
+		mult *= (MonetizationConfig.Gamepasses.DoubleSpeed.Multiplier or 2.0)
 	end
 	if self:UserOwnsGamepass(player, "VIP") then
-		mult *= MonetizationConfig.Gamepasses.VIP.Multiplier
+		mult *= (MonetizationConfig.Gamepasses.VIP.Multiplier or 1.5)
 	end
 	return mult
 end
 
+--[[
+    Returns combined gems multiplier (2x Gems gamepass + VIP bonus).
+]]
 function MonetizationService:GetGemsMultiplier(player: Player): number
 	local mult = 1.0
 	if self:UserOwnsGamepass(player, "DoubleGems") then
-		mult *= MonetizationConfig.Gamepasses.DoubleGems.Multiplier
+		local def = MonetizationConfig.Gamepasses.DoubleGems
+		mult *= (def and def.Multiplier) or 2.0
+	end
+	if self:UserOwnsGamepass(player, "VIP") then
+		local def = MonetizationConfig.Gamepasses.VIP
+		mult *= (def and (def.GemsMultiplier or def.Multiplier)) or 1.5
 	end
 	return mult
 end
 
+function MonetizationService:HasFasterHoops(player: Player): boolean
+	return self:UserOwnsGamepass(player, "FasterHoops")
+end
+
+function MonetizationService:HasUnlimitedLevels(player: Player): boolean
+	return self:UserOwnsGamepass(player, "UnlimitedLevels")
+end
+
+function MonetizationService:HasDoubleLevels(player: Player): boolean
+	return self:UserOwnsGamepass(player, "DoubleLevels")
+end
+
+function MonetizationService:HasDoubleRebirths(player: Player): boolean
+	return self:UserOwnsGamepass(player, "DoubleRebirths")
+end
+
+function MonetizationService:HasDoubleRaces(player: Player): boolean
+	return self:UserOwnsGamepass(player, "DoubleRaces")
+end
+
+--[[
+    Loads all game passes for a player from Roblox MarketplaceService and caches into profile.
+]]
 function MonetizationService:_loadGamepasses(player: Player): ()
 	local cache = self._gamepassCache[player]
 	if not cache then
 		return
 	end
 
+	local profile = self._playerDataService:Get(player)
+	local waited = 0
+	while not profile and waited < 6 and player.Parent == Players do
+		task.wait(0.2)
+		waited += 0.2
+		profile = self._playerDataService:Get(player)
+	end
+
+	local ownedUpdates: { [string]: boolean } = {}
+
 	for passKey, passDef in pairs(MonetizationConfig.Gamepasses) do
 		if passDef.Id and passDef.Id > 0 then
 			local success, owns = pcall(function()
 				return MarketplaceService:UserOwnsGamePassAsync(player.UserId, passDef.Id)
 			end)
+
 			if success and owns then
 				cache[passKey] = true
+				ownedUpdates[passKey] = true
+
+				-- If this is a VIP Treadmill GamePass, auto-unlock in profile
+				local TreadmillConfig = require(ReplicatedStorage.Shared.Config.TreadmillConfig)
+				local treadmillDef = TreadmillConfig.getByDevProductId(passDef.Id)
+				if treadmillDef then
+					self._playerDataService:Mutate(player, function(p)
+						p.UnlockedTreadmills[treadmillDef.Id] = true
+						p.UnlockedTreadmills[tostring(passDef.Id)] = true
+						p.UnlockedTreadmills[treadmillDef.DisplayName] = true
+					end)
+					print(`[MonetizationService] Auto-unlocked '{treadmillDef.DisplayName}' for '{player.Name}' on join!`)
+				end
 			else
-				cache[passKey] = false
+				-- If previously marked owned in saved data (e.g. granted by dev command or saved), preserve
+				if profile and profile.OwnedGamepasses and profile.OwnedGamepasses[passKey] == true then
+					cache[passKey] = true
+				else
+					cache[passKey] = false
+				end
 			end
 		end
 	end
+
+	-- Sync persistent profile
+	if next(ownedUpdates) ~= nil then
+		self._playerDataService:Mutate(player, function(p)
+			if not p.OwnedGamepasses then
+				p.OwnedGamepasses = {}
+			end
+			for k, v in pairs(ownedUpdates) do
+				p.OwnedGamepasses[k] = v
+			end
+		end)
+	end
+
+	print(`[MonetizationService] Loaded and cached GamePasses for '{player.Name}'.`)
+end
+
+--[[
+    Chat command setup for developer testing (;getgamepass, /getgamepass).
+]]
+function MonetizationService:_setupPlayerChatCommands(player: Player): ()
+	player.Chatted:Connect(function(msg: string)
+		if not RunService:IsStudio() then
+			return
+		end
+
+		local trimmed = string.gsub(msg, "^%s*(.-)%s*$", "%1")
+		local lower = string.lower(trimmed)
+
+		local firstWord = string.split(lower, " ")[1] or ""
+		-- Strip leading prefix if '/', ';', or ':'
+		local prefix = string.sub(firstWord, 1, 1)
+		local baseWord = if prefix == "/" or prefix == ";" or prefix == ":" then string.sub(firstWord, 2) else firstWord
+
+		if baseWord == "getgamepass" or baseWord == "gamepass" or baseWord == "givegamepass" or baseWord == "addgamepass" then
+			local args = string.split(trimmed, " ")
+			local targetPass = args[2] or "all"
+			self:_grantGamepassDebug(player, targetPass, true)
+		elseif baseWord == "removegamepass" or baseWord == "takegamepass" or baseWord == "delgamepass" then
+			local args = string.split(trimmed, " ")
+			local targetPass = args[2] or "all"
+			self:_grantGamepassDebug(player, targetPass, false)
+		elseif baseWord == "cleargamepasses" or baseWord == "cleargamepass" or baseWord == "resetgamepasses" then
+			self:_grantGamepassDebug(player, "all", false)
+		end
+	end)
+end
+
+--[[
+    Grants or removes a gamepass locally for Studio testing.
+]]
+function MonetizationService:_grantGamepassDebug(player: Player, passIdentifier: string, grantState: boolean): { success: boolean, message: string }
+	local normalized = string.lower(passIdentifier)
+	local cache = self._gamepassCache[player]
+	if not cache then
+		cache = {}
+		self._gamepassCache[player] = cache
+	end
+
+	local keysToUpdate: { string } = {}
+
+	if normalized == "all" then
+		for k, _ in pairs(MonetizationConfig.Gamepasses) do
+			table.insert(keysToUpdate, k)
+		end
+	elseif normalized == "2xspeed" or normalized == "doublespeed" or normalized == "speed" then
+		table.insert(keysToUpdate, "DoubleSpeed")
+	elseif normalized == "2xgems" or normalized == "doublegems" or normalized == "gems" then
+		table.insert(keysToUpdate, "DoubleGems")
+	elseif normalized == "fasterhoops" or normalized == "hoops" or normalized == "fast" then
+		table.insert(keysToUpdate, "FasterHoops")
+	elseif normalized == "2xrebirths" or normalized == "doublerebirths" or normalized == "rebirths" then
+		table.insert(keysToUpdate, "DoubleRebirths")
+	elseif normalized == "unlimitedlevels" or normalized == "unlimited" or normalized == "levels" then
+		table.insert(keysToUpdate, "UnlimitedLevels")
+	elseif normalized == "2xlevels" or normalized == "doublelevels" then
+		table.insert(keysToUpdate, "DoubleLevels")
+	elseif normalized == "2xraces" or normalized == "doubleraces" or normalized == "races" then
+		table.insert(keysToUpdate, "DoubleRaces")
+	elseif normalized == "vip" or normalized == "vippass" then
+		table.insert(keysToUpdate, "VIP")
+	elseif normalized == "silvertreadmill" then
+		table.insert(keysToUpdate, "SilverTreadmill")
+	elseif normalized == "purpletreadmill" then
+		table.insert(keysToUpdate, "PurpleTreadmill")
+	elseif normalized == "goldentreadmill" then
+		table.insert(keysToUpdate, "GoldenTreadmill")
+	else
+		-- Direct key lookup
+		for k, _ in pairs(MonetizationConfig.Gamepasses) do
+			if string.lower(k) == normalized then
+				table.insert(keysToUpdate, k)
+				break
+			end
+		end
+	end
+
+	if #keysToUpdate == 0 then
+		return { success = false, message = `Unknown gamepass: '{passIdentifier}'. Valid: 2xspeed, 2xgems, fasterhoops, 2xrebirths, unlimitedlevels, 2xlevels, 2xraces, all` }
+	end
+
+	for _, key in ipairs(keysToUpdate) do
+		cache[key] = grantState
+	end
+
+	self._playerDataService:Mutate(player, function(p)
+		if not p.OwnedGamepasses then
+			p.OwnedGamepasses = {}
+		end
+		for _, key in ipairs(keysToUpdate) do
+			p.OwnedGamepasses[key] = grantState
+		end
+	end)
+
+	local actionWord = if grantState then "GRANTED" else "REMOVED"
+	local passListStr = table.concat(keysToUpdate, ", ")
+	print(`[MonetizationService] 🛠️ [DEV COMMAND] {actionWord} GamePass(es) [{passListStr}] for '{player.Name}'!`)
+
+	for _, key in ipairs(keysToUpdate) do
+		local passDef = MonetizationConfig.Gamepasses[key]
+		if passDef and grantState then
+			MonetizationRemotes.GamePassPurchased:FireClient(player, key, passDef.Id or 0)
+		end
+	end
+
+	return {
+		success = true,
+		message = `Successfully {actionWord} {passListStr} for {player.Name}!`,
+	}
 end
 
 function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, ProductId: number, PurchaseId: string }): Enum.ProductPurchaseDecision
@@ -150,18 +402,24 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 		end)
 		granted = true
 	elseif productId == MonetizationConfig.DeveloperProducts.GemPack_Small.Id then
+		local gemMult = self:GetGemsMultiplier(player)
+		local amount = math.floor(500 * gemMult)
 		self._playerDataService:Mutate(player, function(p)
-			p.Gems += 500
+			p.Gems += amount
 		end)
 		granted = true
 	elseif productId == MonetizationConfig.DeveloperProducts.GemPack_Medium.Id then
+		local gemMult = self:GetGemsMultiplier(player)
+		local amount = math.floor(2000 * gemMult)
 		self._playerDataService:Mutate(player, function(p)
-			p.Gems += 2000
+			p.Gems += amount
 		end)
 		granted = true
 	elseif productId == MonetizationConfig.DeveloperProducts.GemPack_Large.Id then
+		local gemMult = self:GetGemsMultiplier(player)
+		local amount = math.floor(10000 * gemMult)
 		self._playerDataService:Mutate(player, function(p)
-			p.Gems += 10000
+			p.Gems += amount
 		end)
 		granted = true
 	else
@@ -185,6 +443,7 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 	end
 
 	if granted then
+		MonetizationRemotes.ProductPurchased:FireClient(player, productId)
 		self.ProductPurchased:Fire(player, productId)
 		return Enum.ProductPurchaseDecision.PurchaseGranted
 	end
@@ -199,6 +458,7 @@ function MonetizationService:Destroy(): ()
 	table.clear(self._connections)
 	table.clear(self._gamepassCache)
 	self.ProductPurchased:Destroy()
+	self.GamePassPurchased:Destroy()
 end
 
 return MonetizationService

@@ -27,6 +27,7 @@ local RaceUIViewBinderModule = require(UIFolder:WaitForChild("RaceUIViewBinder")
 local RacePodiumViewBinderModule = require(UIFolder:WaitForChild("RacePodiumViewBinder") :: ModuleScript)
 local WheelViewBinderModule = require(UIFolder:WaitForChild("WheelViewBinder") :: ModuleScript)
 local RewardsViewBinderModule = require(UIFolder:WaitForChild("RewardsViewBinder") :: ModuleScript)
+local MilestonePopupViewBinderModule = require(UIFolder:WaitForChild("MilestonePopupViewBinder") :: ModuleScript)
 
 local UIController = {}
 UIController.__index = UIController
@@ -59,6 +60,7 @@ function UIController.new(
 	self._racePodiumBinder = RacePodiumViewBinderModule.new(raceController)
 	self._wheelBinder = WheelViewBinderModule.new(dataController, wheelController)
 	self._rewardsBinder = RewardsViewBinderModule.new(dataController, rewardController)
+	self._milestonePopupBinder = MilestonePopupViewBinderModule.new(dataController, rebirthController, equipmentController)
 
 	self._connections = {} :: { RBXScriptConnection }
 
@@ -66,6 +68,8 @@ function UIController.new(
 end
 
 function UIController:Init(): ()
+	self:_enforceNoResetOnSpawn()
+
 	self._hudBinder:Init()
 	self._rebirthBinder:Init()
 	self._trailsBinder:Init()
@@ -76,12 +80,42 @@ function UIController:Init(): ()
 	self._racePodiumBinder:Init()
 	self._wheelBinder:Init()
 	self._rewardsBinder:Init()
+	self._milestonePopupBinder:Init()
 
 	-- Global button click sound handler (plays ClickOnUi for any GuiButton in PlayerGui)
 	self:_setupGlobalButtonClickSounds()
+
+	local playerGui = localPlayer:FindFirstChild("PlayerGui") or localPlayer:WaitForChild("PlayerGui", 5) :: PlayerGui?
+	if playerGui then
+		table.insert(
+			self._connections,
+			playerGui.ChildAdded:Connect(function(child)
+				if child:IsA("ScreenGui") and child.Name ~= "Chat" and child.Name ~= "Freecam" then
+					child.ResetOnSpawn = false
+				end
+			end)
+		)
+	end
+
+	-- Global respawn coordinator: guarantees UI never reverts or breaks on character death/respawn
+	table.insert(
+		self._connections,
+		localPlayer.CharacterAdded:Connect(function()
+			task.defer(function()
+				self:_onCharacterRespawned()
+			end)
+			task.delay(0.2, function()
+				self:_onCharacterRespawned()
+			end)
+			task.delay(0.6, function()
+				self:_onCharacterRespawned()
+			end)
+		end)
+	)
 end
 
 function UIController:Start(): ()
+	self:_enforceNoResetOnSpawn()
 	self._hudBinder:Start()
 	self._rebirthBinder:Start()
 	self._trailsBinder:Start()
@@ -92,7 +126,65 @@ function UIController:Start(): ()
 	self._racePodiumBinder:Start()
 	self._wheelBinder:Start()
 	self._rewardsBinder:Start()
-	print("[UIController] Initialized HUD, Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards (7-Day & Timed), Step Feedback, and Race view binders.")
+	self._milestonePopupBinder:Start()
+	print("[UIController] Initialized HUD, Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards (7-Day & Timed), Step Feedback, Milestone Popups, and Race view binders.")
+end
+
+--[[
+    Enforces ResetOnSpawn = false on all game ScreenGuis so Roblox does NOT destroy/re-clone them on character respawn.
+]]
+function UIController:_enforceNoResetOnSpawn(): ()
+	local playerGui = localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
+	if not playerGui then
+		return
+	end
+
+	for _, child in ipairs(playerGui:GetChildren()) do
+		if child:IsA("ScreenGui") and child.Name ~= "Chat" and child.Name ~= "Freecam" then
+			child.ResetOnSpawn = false
+		end
+	end
+end
+
+--[[
+    Triggered on character respawn to guarantee all UI binders re-bind to valid instances and refresh to live data.
+]]
+function UIController:_onCharacterRespawned(): ()
+	self:_enforceNoResetOnSpawn()
+
+	if self._hudBinder then
+		if typeof(self._hudBinder._attemptBind) == "function" then
+			self._hudBinder:_attemptBind()
+		end
+		if typeof(self._hudBinder._updateHUD) == "function" then
+			self._hudBinder:_updateHUD()
+		end
+	end
+	if self._rebirthBinder and typeof(self._rebirthBinder._updateView) == "function" then
+		self._rebirthBinder:_updateView()
+	end
+	if self._questsBinder and typeof(self._questsBinder._updateView) == "function" then
+		self._questsBinder:_updateView()
+	end
+	if self._trailsBinder and typeof(self._trailsBinder._updateAllCards) == "function" then
+		self._trailsBinder:_updateAllCards()
+	end
+	if self._aurasBinder and typeof(self._aurasBinder._updateAllCards) == "function" then
+		self._aurasBinder:_updateAllCards()
+	end
+	if self._rewardsBinder and typeof(self._rewardsBinder._updateUI) == "function" then
+		self._rewardsBinder:_bindStudioRewards()
+		self._rewardsBinder:_bindHUDButton()
+		self._rewardsBinder:_updateUI()
+	end
+	if self._wheelBinder and typeof(self._wheelBinder._updateView) == "function" then
+		self._wheelBinder:_updateView()
+	end
+	if self._milestonePopupBinder and typeof(self._milestonePopupBinder._updateView) == "function" then
+		self._milestonePopupBinder:_updateView()
+	end
+
+	self:_setupGlobalButtonClickSounds()
 end
 
 function UIController:_setupGlobalButtonClickSounds(): ()
@@ -145,6 +237,7 @@ function UIController:Destroy(): ()
 	self._racePodiumBinder:Destroy()
 	self._wheelBinder:Destroy()
 	self._rewardsBinder:Destroy()
+	self._milestonePopupBinder:Destroy()
 end
 
 return UIController

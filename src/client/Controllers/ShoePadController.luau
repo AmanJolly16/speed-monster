@@ -58,21 +58,9 @@ function ShoePadController.new(dataController: any)
 end
 
 function ShoePadController:Init(): ()
-	-- Listen for server equipment changes
+	-- Listen for server equipment changes to update floor pad indicators
 	EquipmentRemotes.EquipmentChanged.OnClientEvent:Connect(function(payload: any)
 		if payload and payload.Type == "Shoe" then
-			if payload.AutoEquipped == true then
-				local shoeDef = ShoeData.getShoe(payload.Id)
-				if shoeDef then
-					self:_showColorfulToast({
-						Tag = "⚡ AUTO-EQUIPPED BEST SHOE",
-						Title = `Auto-equipped {shoeDef.DisplayName} ({shoeDef.Multiplier}x Speed)!`,
-						Icon = "👟",
-						GradientColor0 = Color3.fromRGB(0, 200, 100),
-						GradientColor1 = Color3.fromRGB(50, 255, 140),
-					})
-				end
-			end
 			self:_refreshAllPadColors()
 		end
 	end)
@@ -374,14 +362,6 @@ function ShoePadController:_triggerShoeAction(shoeDef: ShoeData.ShoeDefinition):
 
 			if isEquip then
 				print(`[ShoePadController] ✅ Successfully equipped {shoeDef.DisplayName}!`)
-				SoundUtil.playSound("ClickOnUi", 0.3)
-				self:_showColorfulToast({
-					Tag = "👟 SHOE EQUIPPED",
-					Title = `Equipped {shoeDef.DisplayName}! ({shoeDef.Multiplier}x Speed Multiplier)`,
-					Icon = "👟",
-					GradientColor0 = Color3.fromRGB(255, 175, 0),
-					GradientColor1 = Color3.fromRGB(255, 225, 60),
-				})
 			else
 				print(`[ShoePadController] 🛑 Successfully unequipped {shoeDef.DisplayName}.`)
 				SoundUtil.playSound("ClickOnUi", 0.2)

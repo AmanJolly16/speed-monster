@@ -2,28 +2,106 @@
 --[[
     RewardsViewBinder.luau
     Authoritative UI View Binder for:
-    - 7-Day First-Time Daily Login Rewards Calendar
-    - Continuous Playtime Timed Rewards (1m, 5m, 10m, 15m, 30m, 45m, 60m with Tier 7 Daily Free Rebirth)
-    - Full Mobile/Tablet/Desktop Responsive Scaling via UIScale
-    - Injects matching REWARDS button into RightBar below FORTUNE & QUESTS
-    - Dynamic Notification Badge (!) on HUD button
+    - Studio-designed Daily Rewards Modal (DailyAndTimedRewards.DailyRewards)
+        * 7-Day First-Time Sequence Cards (1stDailyReward .. 7thDailyReward)
+        * State-driven Visibility:
+            - Claimed: AfterClaimed = true, ClaimButton = false
+            - Claimable: AfterClaimed = false, ClaimButton = true
+            - Locked / Cooldown: AfterClaimed = false, ClaimButton = false
+    - Studio-designed Timed Rewards Modal (DailyAndTimedRewards.TimedRewards)
+        * 8 Timed Reward Cards (1stTimedReward .. 8thTimedReward)
+        * State-driven Visibility:
+            - Pending / Counting Down: RedGiftImage = true, TimerToGetTimedGift = true (MM:SS), ClaimButton = false, RewardIcon = false
+            - Claimable: RedGiftImage = true, TimerToGetTimedGift = false, ClaimButton = true, RewardIcon = false
+            - Claimed: RewardIcon = true, RedGiftImage = false, TimerToGetTimedGift = false, ClaimButton = false
+    - RightBar HUD Buttons & Dynamic Notification Badges (!)
 ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local Workspace = game:GetService("Workspace")
 
 local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
 local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
 local RewardData = require(ReplicatedStorage.Shared.Config.RewardData)
 local ModalUtil = require(script.Parent.ModalUtil)
+local NotificationBadgeUtil = require(script.Parent.NotificationBadgeUtil)
 
 local localPlayer = Players.LocalPlayer
 
-type DailyReward = RewardData.DailyReward
-type PlaytimeTier = RewardData.PlaytimeTier
+type DailyRewardCard = {
+	Frame: GuiObject,
+	AfterClaimed: GuiObject?,
+	ClaimButton: GuiObject?,
+	ClaimConn: RBXScriptConnection?,
+	FrameConn: RBXScriptConnection?,
+	DayLabel: TextLabel?,
+	RewardLabel: TextLabel?,
+}
+
+type TimedRewardCard = {
+	Frame: GuiObject,
+	RedGiftImage: GuiObject?,
+	RewardIcon: GuiObject?,
+	TimerToGetTimedGift: TextLabel?,
+	ClaimButton: GuiButton?,
+	ClaimLabel: TextLabel?,
+	ClaimConn: RBXScriptConnection?,
+	FrameConn: RBXScriptConnection?,
+}
+
+local function findFlexibleChild(parent: Instance, patterns: { string }): GuiObject?
+	for _, pattern in ipairs(patterns) do
+		local exact = parent:FindFirstChild(pattern, true)
+		if exact and exact:IsA("GuiObject") then
+			return exact
+		end
+	end
+
+	for _, desc in ipairs(parent:GetDescendants()) do
+		if desc:IsA("GuiObject") then
+			local nameLower = string.lower(desc.Name)
+			for _, pattern in ipairs(patterns) do
+				local pLower = string.lower(pattern)
+				if nameLower == pLower or string.find(nameLower, pLower) then
+					return desc
+				end
+			end
+		end
+	end
+
+	return nil
+end
+
+--[[
+    Re-anchors a GuiObject to center (0.5, 0.5) while preserving its exact absolute visual position on screen.
+    This ensures that UIScale expansion scales symmetrically outward on the Z-axis without drifting downwards or sideways.
+]]
+local function centerAnchorPoint(guiObj: GuiObject): ()
+	if guiObj:GetAttribute("AnchorCentered") then
+		return
+	end
+	guiObj:SetAttribute("AnchorCentered", true)
+
+	local currentAnchor = guiObj.AnchorPoint
+	if currentAnchor.X == 0.5 and currentAnchor.Y == 0.5 then
+		return
+	end
+
+	local currentPos = guiObj.Position
+	local currentSize = guiObj.Size
+
+	local deltaX = 0.5 - currentAnchor.X
+	local deltaY = 0.5 - currentAnchor.Y
+
+	guiObj.AnchorPoint = Vector2.new(0.5, 0.5)
+	guiObj.Position = UDim2.new(
+		currentPos.X.Scale + deltaX * currentSize.X.Scale,
+		currentPos.X.Offset + deltaX * currentSize.X.Offset,
+		currentPos.Y.Scale + deltaY * currentSize.Y.Scale,
+		currentPos.Y.Offset + deltaY * currentSize.Y.Offset
+	)
+end
 
 local RewardsViewBinder = {}
 RewardsViewBinder.__index = RewardsViewBinder
@@ -35,28 +113,31 @@ function RewardsViewBinder.new(dataController: any, rewardController: any)
 	self._playerGui = nil :: PlayerGui?
 	self._connections = {} :: { RBXScriptConnection }
 
-	-- UI References
-	self._openButton = nil :: GuiButton?
-	self._openButtonConn = nil :: RBXScriptConnection?
-	self._modalFrame = nil :: GuiObject?
-	self._exitButton = nil :: GuiButton?
-	self._badge = nil :: GuiObject?
-	self._responsiveScale = nil :: UIScale?
+	-- HUD Buttons & Badges (in RightPanel.RightBar)
+	self._dailyOpenBtn = nil :: GuiButton?
+	self._dailyOpenConn = nil :: RBXScriptConnection?
+	self._dailyBadge = nil :: GuiObject?
 
-	-- Tab references
-	self._activeTab = "Daily" :: "Daily" | "Timed"
-	self._dailyTabBtn = nil :: GuiButton?
-	self._timedTabBtn = nil :: GuiButton?
-	self._dailyContent = nil :: GuiObject?
-	self._timedContent = nil :: GuiObject?
+	self._timedOpenBtn = nil :: GuiButton?
+	self._timedOpenConn = nil :: RBXScriptConnection?
+	self._timedBadge = nil :: GuiObject?
+	self._timedHudTimerLabel = nil :: TextLabel?
 
-	-- Timed controls
-	self._playtimeHeaderLabel = nil :: TextLabel?
-	self._cycleBadgeLabel = nil :: TextLabel?
+	-- Studio Daily Rewards Modal references
+	self._dailyModalFrame = nil :: GuiObject?
+	self._dailyExitBtn = nil :: GuiButton?
+	self._dailyExitConn = nil :: RBXScriptConnection?
+	self._dailyTimerLabel = nil :: TextLabel?
+	self._dailyCards = {} :: { [number]: DailyRewardCard }
 
-	-- Dynamic Cards Cache
-	self._dailyCardButtons = {} :: { [number]: GuiButton }
-	self._timedCardButtons = {} :: { [number]: GuiButton }
+	-- Studio Timed Rewards Modal references
+	self._timedModalFrame = nil :: GuiObject?
+	self._timedExitBtn = nil :: GuiButton?
+	self._timedExitConn = nil :: RBXScriptConnection?
+	self._timedTimerLabel = nil :: TextLabel?
+	self._timedCards = {} :: { [number]: TimedRewardCard }
+	self._buttonShakeThreads = {} :: { [number]: thread }
+	self._buttonShakeTweens = {} :: { [number]: Tween }
 
 	return self
 end
@@ -68,8 +149,17 @@ function RewardsViewBinder:Init(): ()
 	table.insert(
 		self._connections,
 		self._playerGui.DescendantAdded:Connect(function(descendant)
-			if descendant:IsA("GuiButton") or descendant:IsA("ScreenGui") or descendant.Name == "RightBar" or descendant.Name == "RightPanel" then
+			if
+				descendant:IsA("GuiButton")
+				or descendant:IsA("ScreenGui")
+				or descendant.Name == "DailyAndTimedRewards"
+				or descendant.Name == "DailyRewards"
+				or descendant.Name == "TimedRewards"
+				or descendant.Name == "RightBar"
+				or descendant.Name == "RightPanel"
+			then
 				task.defer(function()
+					self:_bindStudioRewards()
 					self:_bindHUDButton()
 					self:_updateUI()
 				end)
@@ -81,17 +171,28 @@ function RewardsViewBinder:Init(): ()
 		self._rewardController.RewardsStateChanged:Connect(function()
 			self:_updateUI()
 		end)
+
 		self._rewardController.DailyClaimed:Connect(function(reward)
-			self:_celebrateClaim(`🎉 Claimed {reward.DisplayName}!`, `+{FormatUtil.formatNumber(reward.SpeedAmount)} Speed & +{FormatUtil.formatNumber(reward.GemsAmount)} Gems`)
+			local msg = if reward.GemsAmount > 0
+				then `+{FormatUtil.formatNumber(reward.GemsAmount)} Gems`
+				else reward.Description
+			self:_celebrateClaim(`🎉 Claimed Day {reward.Day}!`, msg)
 		end)
-		self._rewardController.PlaytimeClaimed:Connect(function(tierNumber)
+
+		self._rewardController.PlaytimeClaimed:Connect(function(tierNumber: number, awardedSpeed: number?, awardedGems: number?)
 			local tier = RewardData.PlaytimeTiers[tierNumber]
 			if tier then
-				if tier.IsRebirthTier then
-					self:_celebrateClaim("🎉 60-MINUTE MILESTONE!", "+1 FREE REBIRTH AWARDED!")
-				else
-					self:_celebrateClaim(`🎉 Claimed {tier.DisplayName}!`, `+{FormatUtil.formatNumber(tier.SpeedAmount)} Speed & +{FormatUtil.formatNumber(tier.GemsAmount)} Gems`)
+				local speed = awardedSpeed or tier.SpeedAmount
+				local gems = awardedGems or tier.GemsAmount
+				local rewardParts = {}
+				if speed > 0 then
+					table.insert(rewardParts, `+{FormatUtil.formatNumber(speed)} Speed`)
 				end
+				if gems > 0 then
+					table.insert(rewardParts, `+{FormatUtil.formatNumber(gems)} Gems`)
+				end
+				local subText = if #rewardParts > 0 then table.concat(rewardParts, " & ") else "Reward Unlocked!"
+				self:_celebrateClaim(`🎉 Claimed {tier.DisplayName}!`, subText)
 			end
 		end)
 	end
@@ -104,7 +205,7 @@ function RewardsViewBinder:Init(): ()
 end
 
 function RewardsViewBinder:Start(): ()
-	self:_buildUI()
+	self:_bindStudioRewards()
 	self:_bindHUDButton()
 	self:_updateUI()
 
@@ -117,861 +218,829 @@ function RewardsViewBinder:Start(): ()
 	end)
 end
 
-function RewardsViewBinder:_buildUI(): ()
-	local playerGui = self._playerGui or localPlayer:WaitForChild("PlayerGui") :: PlayerGui
-
-	local mainGui = playerGui:FindFirstChild("MainScreenGui")
-		or playerGui:FindFirstChild("HUDGui")
-		or playerGui:FindFirstChild("MainGui")
-		or playerGui:FindFirstChildOfClass("ScreenGui") :: ScreenGui?
-
-	if not mainGui then
-		local newGui = Instance.new("ScreenGui")
-		newGui.Name = "MainScreenGui"
-		newGui.ResetOnSpawn = false
-		newGui.DisplayOrder = 10
-		newGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-		newGui.Parent = playerGui
-		mainGui = newGui
+--[[
+    Discovers and binds the Studio-designed DailyAndTimedRewards ScreenGui modals.
+]]
+function RewardsViewBinder:_bindStudioRewards(): ()
+	local playerGui = self._playerGui or localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
+	if not playerGui then
+		return
 	end
 
-	self:_bindHUDButton()
-	self:_buildModalDialog(mainGui)
+	local containerGui = playerGui:FindFirstChild("DailyAndTimedRewards") :: ScreenGui?
+	if not containerGui then
+		local dailyObj = playerGui:FindFirstChild("DailyRewards", true)
+			or playerGui:FindFirstChild("TimedRewards", true)
+		if dailyObj then
+			containerGui = dailyObj:FindFirstAncestorOfClass("ScreenGui")
+		end
+	end
+
+	if not containerGui then
+		return
+	end
+
+	-- =========================================================
+	-- 1. DailyRewards Modal Frame
+	-- =========================================================
+	local dailyRewardsFrame = containerGui:FindFirstChild("DailyRewards", true) :: GuiObject?
+	if dailyRewardsFrame and dailyRewardsFrame:IsA("GuiObject") then
+		if self._dailyModalFrame ~= dailyRewardsFrame then
+			self._dailyModalFrame = dailyRewardsFrame
+			dailyRewardsFrame.Visible = false
+		end
+
+		-- Exit button
+		local exitBtn = dailyRewardsFrame:FindFirstChild("Exit", true) :: GuiButton?
+		if exitBtn and exitBtn:IsA("GuiButton") and exitBtn ~= self._dailyExitBtn then
+			self._dailyExitBtn = exitBtn
+			if self._dailyExitConn then
+				self._dailyExitConn:Disconnect()
+			end
+			self._dailyExitConn = exitBtn.Activated:Connect(function()
+				if self._dailyModalFrame then
+					ModalUtil.close(self._dailyModalFrame)
+					SoundUtil.playSound("ClickOnUi")
+				end
+			end)
+		end
+
+		-- Timer Label
+		local timerLabel = dailyRewardsFrame:FindFirstChild("DailyRewardTimer", true) :: TextLabel?
+		if timerLabel and timerLabel:IsA("TextLabel") then
+			self._dailyTimerLabel = timerLabel
+		end
+
+		-- Locate first six container and day cards
+		local firstSix = dailyRewardsFrame:FindFirstChild("FirstSixRewards", true)
+		local cardNames = {
+			[1] = "1stDailyReward",
+			[2] = "2ndDailyReward",
+			[3] = "3rdDailyReward",
+			[4] = "4thDailyReward",
+			[5] = "5thDailyReward",
+			[6] = "6thDailyReward",
+		}
+
+		-- Step A: Find existing template ClaimButton and AfterClaimed from any day card
+		local templateClaimBtn: GuiObject? = nil
+		local templateAfterClaimed: GuiObject? = nil
+
+		for day = 1, 6 do
+			local name = cardNames[day]
+			local cardObj = (firstSix and firstSix:FindFirstChild(name, true))
+				or dailyRewardsFrame:FindFirstChild(name, true) :: GuiObject?
+			if cardObj then
+				if not templateClaimBtn then
+					templateClaimBtn = findFlexibleChild(cardObj, { "ClaimButton", "Claim", "ClaimBtn", "Button" })
+				end
+				if not templateAfterClaimed then
+					templateAfterClaimed = findFlexibleChild(cardObj, { "AfterClaimed", "Claimed", "After_Claimed" })
+				end
+			end
+		end
+
+		local seventhCard = dailyRewardsFrame:FindFirstChild("7thDailyReward", true) :: GuiObject?
+		if not templateClaimBtn and seventhCard then
+			templateClaimBtn = findFlexibleChild(seventhCard, { "ClaimButton", "Claim", "ClaimBtn", "Button" })
+		end
+		if not templateAfterClaimed and seventhCard then
+			templateAfterClaimed = findFlexibleChild(seventhCard, { "AfterClaimed", "Claimed", "After_Claimed" })
+		end
+
+		-- Step B: Bind days 1 to 6
+		for day = 1, 6 do
+			local name = cardNames[day]
+			local cardObj = (firstSix and firstSix:FindFirstChild(name, true))
+				or dailyRewardsFrame:FindFirstChild(name, true) :: GuiObject?
+
+			if cardObj and cardObj:IsA("GuiObject") then
+				local afterClaimed = findFlexibleChild(cardObj, { "AfterClaimed", "Claimed", "After_Claimed" })
+				local claimBtn = findFlexibleChild(cardObj, { "ClaimButton", "Claim", "ClaimBtn", "Button" })
+
+				-- Auto-fallback clone if missing from this card
+				if not afterClaimed and templateAfterClaimed then
+					local cloned = templateAfterClaimed:Clone()
+					cloned.Name = "AfterClaimed"
+					cloned.Visible = false
+					cloned.ZIndex = 30
+					cloned.Parent = cardObj
+					afterClaimed = cloned
+				end
+
+				if not claimBtn and templateClaimBtn then
+					local cloned = templateClaimBtn:Clone()
+					cloned.Name = "ClaimButton"
+					cloned.Visible = false
+					cloned.ZIndex = 30
+					cloned.Parent = cardObj
+					claimBtn = cloned
+				end
+
+				if claimBtn then
+					centerAnchorPoint(claimBtn)
+				end
+
+				local dayLabel = cardObj:FindFirstChild("Day", true) :: TextLabel?
+				local rewardLabel = cardObj:FindFirstChild("Reward", true) :: TextLabel?
+
+				local prevCard = self._dailyCards[day]
+				if prevCard then
+					if prevCard.ClaimConn then
+						prevCard.ClaimConn:Disconnect()
+					end
+					if prevCard.FrameConn then
+						prevCard.FrameConn:Disconnect()
+					end
+				end
+
+				local function triggerDailyClaim()
+					if self._rewardController then
+						local dailyStatus = self._rewardController:GetDailyStatus()
+						if day == dailyStatus.currentDay and dailyStatus.isReady and not dailyStatus.completed then
+							SoundUtil.playSound("ClickOnUi")
+							self._rewardController:ClaimDailyReward()
+						end
+					end
+				end
+
+				local claimConn: RBXScriptConnection? = nil
+				if claimBtn then
+					claimBtn.ZIndex = 30
+					if claimBtn:IsA("GuiButton") then
+						claimConn = claimBtn.Activated:Connect(triggerDailyClaim)
+					else
+						claimConn = claimBtn.InputBegan:Connect(function(input)
+							if
+								input.UserInputType == Enum.UserInputType.MouseButton1
+								or input.UserInputType == Enum.UserInputType.Touch
+							then
+								triggerDailyClaim()
+							end
+						end)
+					end
+				end
+
+				-- Dual-bind on card frame for effortless mobile & desktop touch/click
+				local frameConn: RBXScriptConnection? = nil
+				if cardObj:IsA("GuiButton") then
+					frameConn = cardObj.Activated:Connect(triggerDailyClaim)
+				else
+					frameConn = cardObj.InputBegan:Connect(function(input)
+						if
+							input.UserInputType == Enum.UserInputType.MouseButton1
+							or input.UserInputType == Enum.UserInputType.Touch
+						then
+							triggerDailyClaim()
+						end
+					end)
+				end
+
+				self._dailyCards[day] = {
+					Frame = cardObj,
+					AfterClaimed = afterClaimed,
+					ClaimButton = claimBtn,
+					ClaimConn = claimConn,
+					FrameConn = frameConn,
+					DayLabel = dayLabel,
+					RewardLabel = rewardLabel,
+				}
+			end
+		end
+
+		-- Step C: Bind 7th Daily Reward (Under MainDailyRewardsBox)
+		if seventhCard and seventhCard:IsA("GuiObject") then
+			local afterClaimed = findFlexibleChild(seventhCard, { "AfterClaimed", "Claimed", "After_Claimed" })
+			local claimBtn = findFlexibleChild(seventhCard, { "ClaimButton", "Claim", "ClaimBtn", "Button" })
+
+			if not afterClaimed and templateAfterClaimed then
+				local cloned = templateAfterClaimed:Clone()
+				cloned.Name = "AfterClaimed"
+				cloned.Visible = false
+				cloned.ZIndex = 30
+				cloned.Parent = seventhCard
+				afterClaimed = cloned
+			end
+
+			if not claimBtn and templateClaimBtn then
+				local cloned = templateClaimBtn:Clone()
+				cloned.Name = "ClaimButton"
+				cloned.Visible = false
+				cloned.ZIndex = 30
+				cloned.Parent = seventhCard
+				claimBtn = cloned
+			end
+
+			if claimBtn then
+				centerAnchorPoint(claimBtn)
+			end
+
+			local dayLabel = seventhCard:FindFirstChild("Day", true) :: TextLabel?
+			local rewardLabel = seventhCard:FindFirstChild("Reward", true) :: TextLabel?
+
+			local prevCard = self._dailyCards[7]
+			if prevCard then
+				if prevCard.ClaimConn then
+					prevCard.ClaimConn:Disconnect()
+				end
+				if prevCard.FrameConn then
+					prevCard.FrameConn:Disconnect()
+				end
+			end
+
+			local function triggerDailyClaim7()
+				if self._rewardController then
+					local dailyStatus = self._rewardController:GetDailyStatus()
+					if dailyStatus.currentDay == 7 and dailyStatus.isReady and not dailyStatus.completed then
+						SoundUtil.playSound("ClickOnUi")
+						self._rewardController:ClaimDailyReward()
+					end
+				end
+			end
+
+			local claimConn: RBXScriptConnection? = nil
+			if claimBtn then
+				claimBtn.ZIndex = 30
+				if claimBtn:IsA("GuiButton") then
+					claimConn = claimBtn.Activated:Connect(triggerDailyClaim7)
+				else
+					claimConn = claimBtn.InputBegan:Connect(function(input)
+						if
+							input.UserInputType == Enum.UserInputType.MouseButton1
+							or input.UserInputType == Enum.UserInputType.Touch
+						then
+							triggerDailyClaim7()
+						end
+					end)
+				end
+			end
+
+			local frameConn: RBXScriptConnection? = nil
+			if seventhCard:IsA("GuiButton") then
+				frameConn = seventhCard.Activated:Connect(triggerDailyClaim7)
+			else
+				frameConn = seventhCard.InputBegan:Connect(function(input)
+					if
+						input.UserInputType == Enum.UserInputType.MouseButton1
+						or input.UserInputType == Enum.UserInputType.Touch
+					then
+						triggerDailyClaim7()
+					end
+				end)
+			end
+
+			self._dailyCards[7] = {
+				Frame = seventhCard,
+				AfterClaimed = afterClaimed,
+				ClaimButton = claimBtn,
+				ClaimConn = claimConn,
+				FrameConn = frameConn,
+				DayLabel = dayLabel,
+				RewardLabel = rewardLabel,
+			}
+		end
+	end
+
+	-- =========================================================
+	-- 2. TimedRewards Modal Frame
+	-- =========================================================
+	local timedRewardsFrame = containerGui:FindFirstChild("TimedRewards", true) :: GuiObject?
+	if timedRewardsFrame and timedRewardsFrame:IsA("GuiObject") then
+		if self._timedModalFrame ~= timedRewardsFrame then
+			self._timedModalFrame = timedRewardsFrame
+			timedRewardsFrame.Visible = false
+		end
+
+		-- Exit button
+		local exitBtn = timedRewardsFrame:FindFirstChild("Exit", true) :: GuiButton?
+		if exitBtn and exitBtn:IsA("GuiButton") and exitBtn ~= self._timedExitBtn then
+			self._timedExitBtn = exitBtn
+			if self._timedExitConn then
+				self._timedExitConn:Disconnect()
+			end
+			self._timedExitConn = exitBtn.Activated:Connect(function()
+				if self._timedModalFrame then
+					ModalUtil.close(self._timedModalFrame)
+					SoundUtil.playSound("ClickOnUi")
+				end
+			end)
+		end
+
+		-- Header Timer Label
+		local headerTimer = timedRewardsFrame:FindFirstChild("TimedRewardTimer", true) :: TextLabel?
+		if headerTimer and headerTimer:IsA("TextLabel") then
+			self._timedTimerLabel = headerTimer
+		end
+
+		-- FirstEightRewards Container
+		local firstEight = timedRewardsFrame:FindFirstChild("FirstEightRewards", true)
+		local timedCardNames = {
+			[1] = "1stTimedReward",
+			[2] = "2ndTimedReward",
+			[3] = "3rdTimedReward",
+			[4] = "4thTimedReward",
+			[5] = "5thTimedReward",
+			[6] = "6thTimedReward",
+			[7] = "7thTimedReward",
+			[8] = "8thTimedReward",
+		}
+
+		-- Find templates from 1st card or any available card
+		local templateTimedBtn: GuiButton? = nil
+		local templateRedGift: GuiObject? = nil
+		local templateRewardIcon: GuiObject? = nil
+		local templateTimerLabel: TextLabel? = nil
+
+		for tierIndex = 1, 8 do
+			local name = timedCardNames[tierIndex]
+			local cardObj = (firstEight and firstEight:FindFirstChild(name, true))
+				or timedRewardsFrame:FindFirstChild(name, true) :: GuiObject?
+			if cardObj then
+				if not templateTimedBtn then
+					local b = findFlexibleChild(cardObj, { "ClaimButton", "Claim", "Button" })
+					if b and b:IsA("GuiButton") then
+						templateTimedBtn = b
+					end
+				end
+				if not templateRedGift then
+					templateRedGift = findFlexibleChild(cardObj, { "RedGiftImage", "RedGift", "GiftImage", "Gift" })
+				end
+				if not templateRewardIcon then
+					templateRewardIcon = findFlexibleChild(cardObj, { "RewardIcon", "RewardImage", "Icon" })
+				end
+				if not templateTimerLabel then
+					local t = findFlexibleChild(cardObj, { "TimerToGetTimedGift", "Timer", "Time" })
+					if t and t:IsA("TextLabel") then
+						templateTimerLabel = t
+					end
+				end
+			end
+		end
+
+		for tierIndex = 1, 8 do
+			local name = timedCardNames[tierIndex]
+			local cardObj = (firstEight and firstEight:FindFirstChild(name, true))
+				or timedRewardsFrame:FindFirstChild(name, true) :: GuiObject?
+
+			if cardObj and cardObj:IsA("GuiObject") then
+				local claimBtn = findFlexibleChild(cardObj, { "ClaimButton", "Claim", "Button" }) :: GuiButton?
+				local redGift = findFlexibleChild(cardObj, { "RedGiftImage", "RedGift", "GiftImage", "Gift" })
+				local rewardIcon = findFlexibleChild(cardObj, { "RewardIcon", "RewardImage", "Icon" })
+				local timerLabel = findFlexibleChild(cardObj, { "TimerToGetTimedGift", "Timer", "Time" }) :: TextLabel?
+
+				-- Clone missing templates
+				if not claimBtn and templateTimedBtn then
+					local cloned = templateTimedBtn:Clone()
+					cloned.Name = "ClaimButton"
+					cloned.Visible = false
+					cloned.ZIndex = 35
+					cloned.Parent = cardObj
+					claimBtn = cloned
+				end
+				if not redGift and templateRedGift then
+					local cloned = templateRedGift:Clone()
+					cloned.Name = "RedGiftImage"
+					cloned.Visible = true
+					cloned.Parent = cardObj
+					redGift = cloned
+				end
+				if not rewardIcon and templateRewardIcon then
+					local cloned = templateRewardIcon:Clone()
+					cloned.Name = "RewardIcon"
+					cloned.Visible = false
+					cloned.Parent = cardObj
+					rewardIcon = cloned
+				end
+				if not timerLabel and templateTimerLabel then
+					local cloned = templateTimerLabel:Clone()
+					cloned.Name = "TimerToGetTimedGift"
+					cloned.Visible = true
+					cloned.Parent = cardObj
+					timerLabel = cloned
+				end
+
+				cardObj.ClipsDescendants = false
+
+				local claimLabel: TextLabel? = nil
+				if claimBtn then
+					claimBtn.ZIndex = 35
+					centerAnchorPoint(claimBtn)
+					claimLabel = (claimBtn:FindFirstChild("ClaimAndClaimed", true)
+						or claimBtn:FindFirstChildOfClass("TextLabel")) :: TextLabel?
+				end
+
+				local prevCard = self._timedCards[tierIndex]
+				if prevCard then
+					if prevCard.ClaimConn then
+						prevCard.ClaimConn:Disconnect()
+					end
+					if prevCard.FrameConn then
+						prevCard.FrameConn:Disconnect()
+					end
+				end
+
+				local function triggerTimedClaim()
+					if
+						self._rewardController
+						and self._rewardController:IsPlaytimeTierReady(tierIndex)
+						and not self._rewardController:IsPlaytimeTierClaimed(tierIndex)
+					then
+						SoundUtil.playSound("ClickOnUi")
+						self._rewardController:ClaimPlaytimeReward(tierIndex)
+					end
+				end
+
+				local claimConn: RBXScriptConnection? = nil
+				if claimBtn and claimBtn:IsA("GuiButton") then
+					claimConn = claimBtn.Activated:Connect(triggerTimedClaim)
+				end
+
+				local frameConn: RBXScriptConnection? = nil
+				if cardObj:IsA("GuiButton") then
+					frameConn = cardObj.Activated:Connect(triggerTimedClaim)
+				else
+					frameConn = cardObj.InputBegan:Connect(function(input)
+						if
+							input.UserInputType == Enum.UserInputType.MouseButton1
+							or input.UserInputType == Enum.UserInputType.Touch
+						then
+							triggerTimedClaim()
+						end
+					end)
+				end
+
+				self._timedCards[tierIndex] = {
+					Frame = cardObj,
+					ClaimButton = claimBtn,
+					ClaimLabel = claimLabel,
+					ClaimConn = claimConn,
+					FrameConn = frameConn,
+					RedGiftImage = redGift,
+					RewardIcon = rewardIcon,
+					TimerToGetTimedGift = timerLabel,
+				}
+			end
+		end
+	end
 end
 
+--[[
+    Binds the RightPanel.RightBar Daily and Timed buttons to open the respective Studio modals.
+]]
 function RewardsViewBinder:_bindHUDButton(): ()
 	local playerGui = self._playerGui or localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
 	if not playerGui then
 		return
 	end
 
-	local targetBtn: GuiButton? = nil
+	-- 1. DailyRewardsButton in RightPanel -> RightBar
+	local dailyBtn = playerGui:FindFirstChild("DailyRewardsButton", true)
+		or playerGui:FindFirstChild("DailyButton", true)
+	if dailyBtn and dailyBtn:IsA("GuiButton") then
+		self._dailyOpenBtn = dailyBtn
+		self._dailyBadge = NotificationBadgeUtil.findBadge(dailyBtn, "DailyRewards")
 
-	-- 1. Look for existing RewardsButton outside of any modal
-	for _, candidate in playerGui:GetDescendants() do
-		if candidate:IsA("GuiButton") and (candidate.Name == "RewardsButton" or candidate.Name == "DailyButton" or candidate.Name == "RewardsOpenButton") then
-			if not candidate:FindFirstAncestor("FortuneModal") and not candidate:FindFirstAncestor("WheelContainer") and not candidate:FindFirstAncestor("RewardsModal") then
-				targetBtn = candidate
-				break
-			end
+		if self._dailyOpenConn then
+			self._dailyOpenConn:Disconnect()
 		end
-	end
-
-	-- 2. If no RewardsButton exists, clone FortuneButton / QuestsButton in RightBar
-	if not targetBtn then
-		local fortuneBtn = playerGui:FindFirstChild("FortuneButton", true)
-			or playerGui:FindFirstChild("QuestsButton", true)
-			or playerGui:FindFirstChild("QuestsPanelOpenButton", true)
-			or playerGui:FindFirstChild("RebirthPanelOpenButton", true)
-
-		if fortuneBtn and fortuneBtn:IsA("GuiButton") and fortuneBtn.Parent then
-			local parentObj = fortuneBtn.Parent
-			local listLayout = parentObj:FindFirstChildOfClass("UIListLayout")
-
-			-- Find lowest existing button and max LayoutOrder in the container
-			local maxLayoutOrder = 0
-			local lowestBtn: GuiObject = fortuneBtn
-			local maxPosY = fortuneBtn.Position.Y.Offset
-
-			for _, child in parentObj:GetChildren() do
-				if child:IsA("GuiObject") and child ~= fortuneBtn then
-					if child.LayoutOrder > maxLayoutOrder then
-						maxLayoutOrder = child.LayoutOrder
-					end
-					if child.Position.Y.Offset > maxPosY then
-						maxPosY = child.Position.Y.Offset
-						lowestBtn = child
-					end
+		self._dailyOpenConn = dailyBtn.Activated:Connect(function()
+			if self._dailyModalFrame then
+				ModalUtil.toggle(self._dailyModalFrame)
+				if self._dailyModalFrame.Visible and self._timedModalFrame then
+					self._timedModalFrame.Visible = false
 				end
-			end
-			if fortuneBtn.LayoutOrder > maxLayoutOrder then
-				maxLayoutOrder = fortuneBtn.LayoutOrder
-			end
-
-			local clonedBtn = fortuneBtn:Clone()
-			clonedBtn.Name = "RewardsButton"
-			clonedBtn.Visible = true
-
-			-- Position below lowest button if manually positioned
-			local btnHeight = lowestBtn.Size.Y.Offset > 0 and lowestBtn.Size.Y.Offset or 50
-			local btnGap = 8
-			if not listLayout then
-				clonedBtn.Position = UDim2.new(
-					lowestBtn.Position.X.Scale,
-					lowestBtn.Position.X.Offset,
-					lowestBtn.Position.Y.Scale,
-					lowestBtn.Position.Y.Offset + btnHeight + btnGap
-				)
-			end
-			clonedBtn.LayoutOrder = maxLayoutOrder + 1
-
-			-- Remove any cloned notification badge
-			local oldBadge = clonedBtn:FindFirstChild("NotificationBadge") or clonedBtn:FindFirstChild("Badge")
-			if oldBadge then
-				oldBadge:Destroy()
-			end
-
-			-- Update text to "REWARDS"
-			if clonedBtn:IsA("TextButton") then
-				clonedBtn.Text = "REWARDS"
-			end
-			for _, desc in clonedBtn:GetDescendants() do
-				if desc:IsA("TextLabel") then
-					desc.Text = "REWARDS"
-				end
-			end
-
-			-- Apply vibrant amber/gold gradient if present
-			local gradient = clonedBtn:FindFirstChildOfClass("UIGradient")
-			if gradient then
-				gradient.Color = ColorSequence.new({
-					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 210, 60)),
-					ColorSequenceKeypoint.new(1, Color3.fromRGB(230, 130, 15)),
-				})
-			else
-				clonedBtn.BackgroundColor3 = Color3.fromRGB(243, 156, 18)
-			end
-
-			-- Ensure parent container expands and doesn't clip
-			if parentObj:IsA("GuiObject") then
-				parentObj.ClipsDescendants = false
-				if listLayout and parentObj.AutomaticSize == Enum.AutomaticSize.None then
-					parentObj.AutomaticSize = Enum.AutomaticSize.Y
-				elseif not listLayout and parentObj.Size.Y.Offset > 0 then
-					parentObj.Size = UDim2.new(parentObj.Size.X.Scale, parentObj.Size.X.Offset, parentObj.Size.Y.Scale, parentObj.Size.Y.Offset + btnHeight + btnGap)
-				end
-			end
-
-			clonedBtn.Parent = parentObj
-			targetBtn = clonedBtn
-		end
-	end
-
-	-- 3. Ultimate fallback: Create standalone button
-	if not targetBtn then
-		local screenGui = playerGui:FindFirstChildOfClass("ScreenGui")
-		if screenGui then
-			local btn = Instance.new("TextButton")
-			btn.Name = "RewardsButton"
-			btn.Size = UDim2.new(0, 110, 0, 44)
-			btn.Position = UDim2.new(1, -125, 0.5, 90)
-			btn.BackgroundColor3 = Color3.fromRGB(243, 156, 18)
-			btn.Font = Enum.Font.FredokaOne
-			btn.Text = "REWARDS"
-			btn.TextScaled = true
-			btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-			btn.ZIndex = 50
-			btn.Parent = screenGui
-
-			local corner = Instance.new("UICorner")
-			corner.CornerRadius = UDim.new(0, 12)
-			corner.Parent = btn
-
-			local stroke = Instance.new("UIStroke")
-			stroke.Thickness = 3
-			stroke.Color = Color3.fromRGB(15, 15, 20)
-			stroke.Parent = btn
-
-			targetBtn = btn
-		end
-	end
-
-	if not targetBtn then
-		return
-	end
-
-	if self._openButton ~= targetBtn then
-		self._openButton = targetBtn
-
-		if self._openButtonConn then
-			self._openButtonConn:Disconnect()
-		end
-
-		self._openButtonConn = targetBtn.Activated:Connect(function()
-			if self._modalFrame then
-				ModalUtil.toggle(self._modalFrame)
 				self:_updateUI()
 			end
 		end)
 	end
 
-	-- Attach Notification Badge (!) to HUD button
-	local badge = targetBtn:FindFirstChild("NotificationBadge") :: Frame?
-	if not badge then
-		badge = Instance.new("Frame")
-		badge.Name = "NotificationBadge"
-		badge.AnchorPoint = Vector2.new(1, 0)
-		badge.Position = UDim2.new(1, 6, 0, -6)
-		badge.Size = UDim2.new(0, 22, 0, 22)
-		badge.BackgroundColor3 = Color3.fromRGB(235, 59, 90) -- Vibrant Red
-		badge.ZIndex = math.max(targetBtn.ZIndex + 5, 60)
-		badge.Visible = false
-		badge.Parent = targetBtn
+	-- 2. TimedRewardsButton in RightPanel -> RightBar
+	local timedBtn = playerGui:FindFirstChild("TimedRewardsButton", true)
+		or playerGui:FindFirstChild("TimedButton", true)
+		or playerGui:FindFirstChild("RewardsButton", true)
+	if timedBtn and timedBtn:IsA("GuiButton") then
+		self._timedOpenBtn = timedBtn
+		self._timedBadge = NotificationBadgeUtil.findBadge(timedBtn, "TimedRewards")
 
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(1, 0)
-		corner.Parent = badge
+		local hudTimer = (timedBtn:FindFirstChild("TimerForTimedUiButton", true)
+			or timedBtn:FindFirstChildOfClass("TextLabel")) :: TextLabel?
+		self._timedHudTimerLabel = hudTimer
 
-		local stroke = Instance.new("UIStroke")
-		stroke.Thickness = 2
-		stroke.Color = Color3.fromRGB(255, 255, 255)
-		stroke.Parent = badge
-
-		local textLabel = Instance.new("TextLabel")
-		textLabel.Name = "Exclamation"
-		textLabel.Size = UDim2.new(1, 0, 1, 0)
-		textLabel.BackgroundTransparency = 1
-		textLabel.Font = Enum.Font.FredokaOne
-		textLabel.Text = "!"
-		textLabel.TextScaled = true
-		textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-		textLabel.ZIndex = badge.ZIndex + 1
-		textLabel.Parent = badge
-	end
-
-	self._badge = badge
-end
-
-function RewardsViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
-	local targetGui: Instance = (self._openButton and self._openButton:FindFirstAncestorOfClass("ScreenGui")) or mainGui
-
-	local existing = targetGui:FindFirstChild("RewardsModal", true)
-		or (self._playerGui and self._playerGui:FindFirstChild("RewardsModal", true)) :: GuiObject?
-	if existing then
-		existing:Destroy()
-	end
-
-	-- Master Modal Container
-	local modal = Instance.new("Frame")
-	modal.Name = "RewardsModal"
-	modal.AnchorPoint = Vector2.new(0.5, 0.5)
-	modal.Position = UDim2.new(0.5, 0, 0.5, 0)
-	modal.Size = UDim2.new(0, 560, 0, 500)
-	modal.BackgroundColor3 = Color3.fromRGB(24, 26, 36)
-	modal.Visible = false
-	modal.ZIndex = 110
-	modal.Parent = targetGui
-
-	local modalCorner = Instance.new("UICorner")
-	modalCorner.CornerRadius = UDim.new(0, 20)
-	modalCorner.Parent = modal
-
-	local modalStroke = Instance.new("UIStroke")
-	modalStroke.Thickness = 5
-	modalStroke.Color = Color3.fromRGB(15, 15, 22)
-	modalStroke.Parent = modal
-
-	-- Dynamic Responsive Scaling
-	local uiScale = Instance.new("UIScale")
-	uiScale.Name = "ResponsiveScale"
-	uiScale.Parent = modal
-	self._responsiveScale = uiScale
-
-	local function updateScale()
-		local camera = Workspace.CurrentCamera
-		if not camera then
-			return
+		if self._timedOpenConn then
+			self._timedOpenConn:Disconnect()
 		end
-		local viewport = camera.ViewportSize
-		local scaleH = viewport.Y / 720
-		local scaleW = viewport.X / 580
-		uiScale.Scale = math.clamp(math.min(scaleH, scaleW), 0.54, 1.15)
-	end
-
-	local camera = Workspace.CurrentCamera
-	if camera then
-		camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
-	end
-	updateScale()
-
-	-- Header Banner
-	local header = Instance.new("Frame")
-	header.Name = "Header"
-	header.Size = UDim2.new(1, 0, 0, 55)
-	header.BackgroundColor3 = Color3.fromRGB(32, 35, 50)
-	header.BorderSizePixel = 0
-	header.ZIndex = 112
-	header.Parent = modal
-
-	local headerCorner = Instance.new("UICorner")
-	headerCorner.CornerRadius = UDim.new(0, 20)
-	headerCorner.Parent = header
-
-	-- Square red [X] close button
-	local exitBtn = Instance.new("TextButton")
-	exitBtn.Name = "ExitButton"
-	exitBtn.AnchorPoint = Vector2.new(1, 0)
-	exitBtn.Position = UDim2.new(1, -12, 0, 8)
-	exitBtn.Size = UDim2.new(0, 40, 0, 40)
-	exitBtn.BackgroundColor3 = Color3.fromRGB(235, 59, 90)
-	exitBtn.Font = Enum.Font.FredokaOne
-	exitBtn.Text = "X"
-	exitBtn.TextScaled = true
-	exitBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	exitBtn.ZIndex = 115
-	exitBtn.Parent = header
-
-	local exitCorner = Instance.new("UICorner")
-	exitCorner.CornerRadius = UDim.new(0, 10)
-	exitCorner.Parent = exitBtn
-
-	local exitStroke = Instance.new("UIStroke")
-	exitStroke.Thickness = 3
-	exitStroke.Color = Color3.fromRGB(15, 15, 22)
-	exitStroke.Parent = exitBtn
-
-	exitBtn.Activated:Connect(function()
-		self:_closeModal()
-	end)
-
-	-- Title Label
-	local title = Instance.new("TextLabel")
-	title.Name = "TitleLabel"
-	title.AnchorPoint = Vector2.new(0.5, 0.5)
-	title.Position = UDim2.new(0.5, 0, 0.5, 0)
-	title.Size = UDim2.new(0.6, 0, 0, 36)
-	title.BackgroundTransparency = 1
-	title.Font = Enum.Font.FredokaOne
-	title.Text = "🎁 REWARDS & GIFTS"
-	title.TextScaled = true
-	title.TextColor3 = Color3.fromRGB(255, 215, 0)
-	title.ZIndex = 113
-	title.Parent = header
-
-	local titleStroke = Instance.new("UIStroke")
-	titleStroke.Thickness = 2.5
-	titleStroke.Color = Color3.fromRGB(20, 20, 30)
-	titleStroke.Parent = title
-
-	-- Tab Switcher Bar
-	local tabsRow = Instance.new("Frame")
-	tabsRow.Name = "TabsRow"
-	tabsRow.Position = UDim2.new(0, 16, 0, 62)
-	tabsRow.Size = UDim2.new(1, -32, 0, 42)
-	tabsRow.BackgroundTransparency = 1
-	tabsRow.ZIndex = 114
-	tabsRow.Parent = modal
-
-	local tabsLayout = Instance.new("UIListLayout")
-	tabsLayout.FillDirection = Enum.FillDirection.Horizontal
-	tabsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	tabsLayout.Padding = UDim.new(0, 14)
-	tabsLayout.Parent = tabsRow
-
-	-- Tab 1: [📅 DAILY LOGIN (7 DAYS)]
-	local dailyTabBtn = Instance.new("TextButton")
-	dailyTabBtn.Name = "DailyTabBtn"
-	dailyTabBtn.Size = UDim2.new(0.48, 0, 1, 0)
-	dailyTabBtn.BackgroundColor3 = Color3.fromRGB(243, 156, 18)
-	dailyTabBtn.Font = Enum.Font.FredokaOne
-	dailyTabBtn.Text = "📅 DAILY (7 DAYS)"
-	dailyTabBtn.TextScaled = true
-	dailyTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	dailyTabBtn.ZIndex = 115
-	dailyTabBtn.Parent = tabsRow
-
-	local dailyTabCorner = Instance.new("UICorner")
-	dailyTabCorner.CornerRadius = UDim.new(0, 12)
-	dailyTabCorner.Parent = dailyTabBtn
-
-	local dailyTabStroke = Instance.new("UIStroke")
-	dailyTabStroke.Thickness = 3
-	dailyTabStroke.Color = Color3.fromRGB(15, 15, 22)
-	dailyTabStroke.Parent = dailyTabBtn
-
-	-- Tab 2: [⏱️ TIMED REWARDS]
-	local timedTabBtn = Instance.new("TextButton")
-	timedTabBtn.Name = "TimedTabBtn"
-	timedTabBtn.Size = UDim2.new(0.48, 0, 1, 0)
-	timedTabBtn.BackgroundColor3 = Color3.fromRGB(41, 128, 185)
-	timedTabBtn.Font = Enum.Font.FredokaOne
-	timedTabBtn.Text = "⏱️ TIMED REWARDS"
-	timedTabBtn.TextScaled = true
-	timedTabBtn.TextColor3 = Color3.fromRGB(200, 220, 255)
-	timedTabBtn.ZIndex = 115
-	timedTabBtn.Parent = tabsRow
-
-	local timedTabCorner = Instance.new("UICorner")
-	timedTabCorner.CornerRadius = UDim.new(0, 12)
-	timedTabCorner.Parent = timedTabBtn
-
-	local timedTabStroke = Instance.new("UIStroke")
-	timedTabStroke.Thickness = 3
-	timedTabStroke.Color = Color3.fromRGB(15, 15, 22)
-	timedTabStroke.Parent = timedTabBtn
-
-	dailyTabBtn.Activated:Connect(function()
-		self:_switchTab("Daily")
-	end)
-
-	timedTabBtn.Activated:Connect(function()
-		self:_switchTab("Timed")
-	end)
-
-	-- Tab 1 Content Container (7-Day Daily Calendar)
-	local dailyContent = Instance.new("Frame")
-	dailyContent.Name = "DailyContent"
-	dailyContent.Position = UDim2.new(0, 16, 0, 112)
-	dailyContent.Size = UDim2.new(1, -32, 1, -124)
-	dailyContent.BackgroundTransparency = 1
-	dailyContent.Visible = true
-	dailyContent.ZIndex = 114
-	dailyContent.Parent = modal
-
-	self:_buildDailyCalendarCards(dailyContent)
-
-	-- Tab 2 Content Container (Timed Playtime Rewards)
-	local timedContent = Instance.new("Frame")
-	timedContent.Name = "TimedContent"
-	timedContent.Position = UDim2.new(0, 16, 0, 112)
-	timedContent.Size = UDim2.new(1, -32, 1, -124)
-	timedContent.BackgroundTransparency = 1
-	timedContent.Visible = false
-	timedContent.ZIndex = 114
-	timedContent.Parent = modal
-
-	self:_buildTimedRewardsContent(timedContent)
-
-	self._modalFrame = modal
-	self._exitButton = exitBtn
-	self._dailyTabBtn = dailyTabBtn
-	self._timedTabBtn = timedTabBtn
-	self._dailyContent = dailyContent
-	self._timedContent = timedContent
-end
-
---[[
-    Builds the 7 Daily Reward cards (Days 1-4 on row 1, Days 5-7 on row 2).
-]]
-function RewardsViewBinder:_buildDailyCalendarCards(parent: GuiObject): ()
-	local cardsContainer = Instance.new("Frame")
-	cardsContainer.Name = "CardsGrid"
-	cardsContainer.Size = UDim2.new(1, 0, 1, 0)
-	cardsContainer.BackgroundTransparency = 1
-	cardsContainer.Parent = parent
-
-	-- Row 1: Days 1 to 4 (4 Cards)
-	local row1 = Instance.new("Frame")
-	row1.Name = "Row1"
-	row1.Position = UDim2.new(0, 0, 0, 0)
-	row1.Size = UDim2.new(1, 0, 0.48, 0)
-	row1.BackgroundTransparency = 1
-	row1.Parent = cardsContainer
-
-	local row1Layout = Instance.new("UIListLayout")
-	row1Layout.FillDirection = Enum.FillDirection.Horizontal
-	row1Layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	row1Layout.Padding = UDim.new(0, 8)
-	row1Layout.Parent = row1
-
-	-- Row 2: Days 5 to 7 (3 Cards, with Day 7 being Grand Finale)
-	local row2 = Instance.new("Frame")
-	row2.Name = "Row2"
-	row2.Position = UDim2.new(0, 0, 0.52, 0)
-	row2.Size = UDim2.new(1, 0, 0.48, 0)
-	row2.BackgroundTransparency = 1
-	row2.Parent = cardsContainer
-
-	local row2Layout = Instance.new("UIListLayout")
-	row2Layout.FillDirection = Enum.FillDirection.Horizontal
-	row2Layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	row2Layout.Padding = UDim.new(0, 10)
-	row2Layout.Parent = row2
-
-	for idx, reward in RewardData.DailyRewards do
-		local card = Instance.new("Frame")
-		card.Name = `DayCard_{reward.Day}`
-		card.BackgroundColor3 = if reward.Day == 7 then Color3.fromRGB(45, 32, 60) else Color3.fromRGB(32, 35, 48)
-		card.ZIndex = 116
-
-		if reward.Day <= 4 then
-			card.Size = UDim2.new(0.235, -2, 1, 0)
-			card.Parent = row1
-		else
-			card.Size = if reward.Day == 7 then UDim2.new(0.38, 0, 1, 0) else UDim2.new(0.28, 0, 1, 0)
-			card.Parent = row2
-		end
-
-		local cardCorner = Instance.new("UICorner")
-		cardCorner.CornerRadius = UDim.new(0, 14)
-		cardCorner.Parent = card
-
-		local cardStroke = Instance.new("UIStroke")
-		cardStroke.Thickness = if reward.Day == 7 then 3.5 else 2.5
-		cardStroke.Color = if reward.Day == 7 then Color3.fromRGB(241, 196, 15) else Color3.fromRGB(48, 52, 70)
-		cardStroke.Parent = card
-
-		-- Day Header
-		local dayHeader = Instance.new("TextLabel")
-		dayHeader.Name = "DayHeader"
-		dayHeader.Size = UDim2.new(1, 0, 0, 24)
-		dayHeader.Position = UDim2.new(0, 0, 0, 4)
-		dayHeader.BackgroundTransparency = 1
-		dayHeader.Font = Enum.Font.FredokaOne
-		dayHeader.Text = if reward.Day == 7 then "⭐ DAY 7 FINALE ⭐" else `DAY {reward.Day}`
-		dayHeader.TextScaled = true
-		dayHeader.TextColor3 = if reward.Day == 7 then Color3.fromRGB(255, 220, 50) else Color3.fromRGB(240, 240, 240)
-		dayHeader.ZIndex = 117
-		dayHeader.Parent = card
-
-		-- Speed Label
-		local speedLabel = Instance.new("TextLabel")
-		speedLabel.Name = "SpeedLabel"
-		speedLabel.Size = UDim2.new(1, -6, 0, 22)
-		speedLabel.Position = UDim2.new(0, 3, 0, 32)
-		speedLabel.BackgroundTransparency = 1
-		speedLabel.Font = Enum.Font.FredokaOne
-		speedLabel.Text = `🏃 +{FormatUtil.formatNumber(reward.SpeedAmount)}`
-		speedLabel.TextScaled = true
-		speedLabel.TextColor3 = Color3.fromRGB(46, 204, 113)
-		speedLabel.ZIndex = 117
-		speedLabel.Parent = card
-
-		-- Gems Label
-		local gemsLabel = Instance.new("TextLabel")
-		gemsLabel.Name = "GemsLabel"
-		gemsLabel.Size = UDim2.new(1, -6, 0, 22)
-		gemsLabel.Position = UDim2.new(0, 3, 0, 56)
-		gemsLabel.BackgroundTransparency = 1
-		gemsLabel.Font = Enum.Font.FredokaOne
-		gemsLabel.Text = `💎 +{FormatUtil.formatNumber(reward.GemsAmount)}`
-		gemsLabel.TextScaled = true
-		gemsLabel.TextColor3 = Color3.fromRGB(52, 152, 219)
-		gemsLabel.ZIndex = 117
-		gemsLabel.Parent = card
-
-		-- Action / Status Button
-		local actionBtn = Instance.new("TextButton")
-		actionBtn.Name = "ActionBtn"
-		actionBtn.AnchorPoint = Vector2.new(0.5, 1)
-		actionBtn.Position = UDim2.new(0.5, 0, 1, -8)
-		actionBtn.Size = UDim2.new(1, -12, 0, 32)
-		actionBtn.BackgroundColor3 = Color3.fromRGB(85, 230, 25)
-		actionBtn.Font = Enum.Font.FredokaOne
-		actionBtn.Text = "CLAIM!"
-		actionBtn.TextScaled = true
-		actionBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		actionBtn.AutoButtonColor = false
-		actionBtn.ZIndex = 118
-		actionBtn.Parent = card
-
-		local btnCorner = Instance.new("UICorner")
-		btnCorner.CornerRadius = UDim.new(0, 10)
-		btnCorner.Parent = actionBtn
-
-		local btnStroke = Instance.new("UIStroke")
-		btnStroke.Thickness = 2.5
-		btnStroke.Color = Color3.fromRGB(15, 15, 22)
-		btnStroke.Parent = actionBtn
-
-		self._dailyCardButtons[reward.Day] = actionBtn
-
-		actionBtn.Activated:Connect(function()
-			self:_onDailyClaimClicked(reward.Day)
+		self._timedOpenConn = timedBtn.Activated:Connect(function()
+			if self._timedModalFrame then
+				ModalUtil.toggle(self._timedModalFrame)
+				if self._timedModalFrame.Visible and self._dailyModalFrame then
+					self._dailyModalFrame.Visible = false
+				end
+				self:_updateUI()
+			end
 		end)
 	end
 end
 
 --[[
-    Builds the Timed Playtime Rewards list and top status banner.
+    Stops any active shake animation on a timed reward ClaimButton and restores Rotation to 0.
 ]]
-function RewardsViewBinder:_buildTimedRewardsContent(parent: GuiObject): ()
-	-- Top Status Banner (Live Session Playtime + Cycle Info)
-	local banner = Instance.new("Frame")
-	banner.Name = "StatusBanner"
-	banner.Size = UDim2.new(1, 0, 0, 48)
-	banner.Position = UDim2.new(0, 0, 0, 0)
-	banner.BackgroundColor3 = Color3.fromRGB(32, 35, 50)
-	banner.ZIndex = 116
-	banner.Parent = parent
-
-	local bannerCorner = Instance.new("UICorner")
-	bannerCorner.CornerRadius = UDim.new(0, 14)
-	bannerCorner.Parent = banner
-
-	local bannerStroke = Instance.new("UIStroke")
-	bannerStroke.Thickness = 2.5
-	bannerStroke.Color = Color3.fromRGB(48, 52, 70)
-	bannerStroke.Parent = banner
-
-	local playLabel = Instance.new("TextLabel")
-	playLabel.Name = "PlaytimeLabel"
-	playLabel.Size = UDim2.new(0.55, 0, 1, 0)
-	playLabel.Position = UDim2.new(0, 12, 0, 0)
-	playLabel.BackgroundTransparency = 1
-	playLabel.Font = Enum.Font.FredokaOne
-	playLabel.Text = "⏱️ Playtime: 0m 00s"
-	playLabel.TextScaled = true
-	playLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-	playLabel.TextXAlignment = Enum.TextXAlignment.Left
-	playLabel.ZIndex = 117
-	playLabel.Parent = banner
-
-	local cycleLabel = Instance.new("TextLabel")
-	cycleLabel.Name = "CycleLabel"
-	cycleLabel.Size = UDim2.new(0.4, -12, 1, 0)
-	cycleLabel.Position = UDim2.new(0.6, 0, 0, 0)
-	cycleLabel.BackgroundTransparency = 1
-	cycleLabel.Font = Enum.Font.FredokaOne
-	cycleLabel.Text = "🌟 Cycle: 1 (Free Rebirth!)"
-	cycleLabel.TextScaled = true
-	cycleLabel.TextColor3 = Color3.fromRGB(255, 215, 0)
-	cycleLabel.TextXAlignment = Enum.TextXAlignment.Right
-	cycleLabel.ZIndex = 117
-	cycleLabel.Parent = banner
-
-	self._playtimeHeaderLabel = playLabel
-	self._cycleBadgeLabel = cycleLabel
-
-	-- Scrollable Tiers List Container
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Name = "TiersScroll"
-	scroll.Position = UDim2.new(0, 0, 0, 56)
-	scroll.Size = UDim2.new(1, 0, 1, -56)
-	scroll.BackgroundTransparency = 1
-	scroll.ScrollBarThickness = 6
-	scroll.ScrollBarImageColor3 = Color3.fromRGB(243, 156, 18)
-	scroll.CanvasSize = UDim2.new(0, 0, 0, (#RewardData.PlaytimeTiers * 48) + 10)
-	scroll.ZIndex = 116
-	scroll.Parent = parent
-
-	local scrollLayout = Instance.new("UIListLayout")
-	scrollLayout.Padding = UDim.new(0, 6)
-	scrollLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	scrollLayout.Parent = scroll
-
-	for _, tier in RewardData.PlaytimeTiers do
-		local card = Instance.new("Frame")
-		card.Name = `TierCard_{tier.Tier}`
-		card.Size = UDim2.new(1, -10, 0, 44)
-		card.BackgroundColor3 = if tier.IsRebirthTier then Color3.fromRGB(48, 34, 65) else Color3.fromRGB(32, 35, 48)
-		card.ZIndex = 117
-		card.Parent = scroll
-
-		local cardCorner = Instance.new("UICorner")
-		cardCorner.CornerRadius = UDim.new(0, 10)
-		cardCorner.Parent = card
-
-		local cardStroke = Instance.new("UIStroke")
-		cardStroke.Thickness = if tier.IsRebirthTier then 3 else 2
-		cardStroke.Color = if tier.IsRebirthTier then Color3.fromRGB(241, 196, 15) else Color3.fromRGB(48, 52, 70)
-		cardStroke.Parent = card
-
-		-- Time Badge
-		local badge = Instance.new("TextLabel")
-		badge.Name = "TimeBadge"
-		badge.Size = UDim2.new(0.24, 0, 1, 0)
-		badge.Position = UDim2.new(0, 8, 0, 0)
-		badge.BackgroundTransparency = 1
-		badge.Font = Enum.Font.FredokaOne
-		badge.Text = `⏱️ {tier.DisplayName}`
-		badge.TextScaled = true
-		badge.TextColor3 = Color3.fromRGB(255, 230, 100)
-		badge.TextXAlignment = Enum.TextXAlignment.Left
-		badge.ZIndex = 118
-		badge.Parent = card
-
-		-- Reward Preview Label
-		local rewardLabel = Instance.new("TextLabel")
-		rewardLabel.Name = "RewardPreview"
-		rewardLabel.Size = UDim2.new(0.48, 0, 1, 0)
-		rewardLabel.Position = UDim2.new(0.25, 0, 0, 0)
-		rewardLabel.BackgroundTransparency = 1
-		rewardLabel.Font = Enum.Font.FredokaOne
-		if tier.IsRebirthTier then
-			rewardLabel.Text = "🌟 +1 FREE REBIRTH (or 💎 5K)"
-			rewardLabel.TextColor3 = Color3.fromRGB(255, 215, 0)
-		else
-			rewardLabel.Text = `🏃 +{FormatUtil.formatNumber(tier.SpeedAmount)}  💎 +{FormatUtil.formatNumber(tier.GemsAmount)}`
-			rewardLabel.TextColor3 = Color3.fromRGB(240, 240, 240)
+function RewardsViewBinder:_stopButtonShake(tierIndex: number): ()
+	local thread = self._buttonShakeThreads[tierIndex]
+	if thread then
+		task.cancel(thread)
+		self._buttonShakeThreads[tierIndex] = nil
+	end
+	local activeTween = self._buttonShakeTweens[tierIndex]
+	if activeTween then
+		activeTween:Cancel()
+		self._buttonShakeTweens[tierIndex] = nil
+	end
+	local card = self._timedCards[tierIndex]
+	if card and card.ClaimButton then
+		card.ClaimButton.Rotation = 0
+		local uiScale = card.ClaimButton:FindFirstChild("ClaimButtonPulseScale") :: UIScale?
+		if uiScale then
+			uiScale.Scale = 1.0
 		end
-		rewardLabel.TextScaled = true
-		rewardLabel.ZIndex = 118
-		rewardLabel.Parent = card
-
-		-- Action / Claim Button
-		local btn = Instance.new("TextButton")
-		btn.Name = "ActionBtn"
-		btn.AnchorPoint = Vector2.new(1, 0.5)
-		btn.Position = UDim2.new(1, -8, 0.5, 0)
-		btn.Size = UDim2.new(0.24, 0, 0, 32)
-		btn.BackgroundColor3 = Color3.fromRGB(85, 230, 25)
-		btn.Font = Enum.Font.FredokaOne
-		btn.Text = "CLAIM"
-		btn.TextScaled = true
-		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		btn.AutoButtonColor = false
-		btn.ZIndex = 118
-		btn.Parent = card
-
-		local btnCorner = Instance.new("UICorner")
-		btnCorner.CornerRadius = UDim.new(0, 8)
-		btnCorner.Parent = btn
-
-		local btnStroke = Instance.new("UIStroke")
-		btnStroke.Thickness = 2
-		btnStroke.Color = Color3.fromRGB(15, 15, 22)
-		btnStroke.Parent = btn
-
-		self._timedCardButtons[tier.Tier] = btn
-
-		btn.Activated:Connect(function()
-			self:_onPlaytimeClaimClicked(tier.Tier)
-		end)
 	end
 end
 
-function RewardsViewBinder:_switchTab(tab: "Daily" | "Timed"): ()
-	self._activeTab = tab
-	SoundUtil.playSound("ClickOnUi")
-
-	if self._dailyTabBtn and self._timedTabBtn then
-		if tab == "Daily" then
-			self._dailyTabBtn.BackgroundColor3 = Color3.fromRGB(243, 156, 18)
-			self._dailyTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-			self._timedTabBtn.BackgroundColor3 = Color3.fromRGB(41, 128, 185)
-			self._timedTabBtn.TextColor3 = Color3.fromRGB(200, 220, 255)
-
-			if self._dailyContent then
-				self._dailyContent.Visible = true
-			end
-			if self._timedContent then
-				self._timedContent.Visible = false
-			end
-		else
-			self._timedTabBtn.BackgroundColor3 = Color3.fromRGB(41, 128, 185)
-			self._timedTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-			self._dailyTabBtn.BackgroundColor3 = Color3.fromRGB(180, 110, 15)
-			self._dailyTabBtn.TextColor3 = Color3.fromRGB(230, 210, 180)
-
-			if self._dailyContent then
-				self._dailyContent.Visible = false
-			end
-			if self._timedContent then
-				self._timedContent.Visible = true
-			end
-		end
+--[[
+    Starts periodic shake/wiggle animation on the currently ready ClaimButton.
+    Shakes 2-3 times back and forth every ~2.5 seconds until claimed or state changes.
+]]
+function RewardsViewBinder:_startButtonShake(tierIndex: number, button: GuiObject): ()
+	if self._buttonShakeThreads[tierIndex] then
+		return
 	end
 
-	self:_updateUI()
+	local uiScale = button:FindFirstChild("ClaimButtonPulseScale") :: UIScale?
+	if uiScale then
+		uiScale.Scale = 1.0
+	end
+
+	self._buttonShakeThreads[tierIndex] = task.spawn(function()
+		local shakeTweenInfo = TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		local angles = { -7, 7, -6, 6, -3, 3, 0 }
+
+		while true do
+			if not button or not button.Parent then
+				break
+			end
+
+			-- Play rapid tilt shakes
+			for _, angle in ipairs(angles) do
+				local tw = TweenService:Create(button, shakeTweenInfo, { Rotation = angle })
+				self._buttonShakeTweens[tierIndex] = tw
+				tw:Play()
+				tw.Completed:Wait()
+			end
+			self._buttonShakeTweens[tierIndex] = nil
+			button.Rotation = 0
+
+			-- Pause for 2.2 seconds before the next shake burst
+			task.wait(2.2)
+		end
+	end)
 end
 
+--[[
+    Updates Daily and Timed Rewards UI elements:
+    - Daily:
+        * Claimed: AfterClaimed = true, ClaimButton = false
+        * Claimable: AfterClaimed = false, ClaimButton = true
+        * Locked / Cooldown: AfterClaimed = false, ClaimButton = false
+    - Timed:
+        * Pending / Counting Down: RedGiftImage = true, TimerToGetTimedGift = true (MM:SS), ClaimButton = false, RewardIcon = false
+        * Claimable: RedGiftImage = true, TimerToGetTimedGift = false, ClaimButton = true, RewardIcon = false
+        * Claimed: RewardIcon = true, RedGiftImage = false, TimerToGetTimedGift = false, ClaimButton = false
+]]
 function RewardsViewBinder:_updateUI(): ()
 	if not self._rewardController then
 		return
 	end
 
-	-- 1. Update Notification Badge on HUD Button
-	local hasPending = self._rewardController:HasAnyPendingReward()
-	if self._badge then
-		self._badge.Visible = hasPending
+	-- Ensure Studio UI is bound
+	if not self._dailyModalFrame or not self._dailyModalFrame.Parent or not self._timedModalFrame or not self._timedModalFrame.Parent then
+		self:_bindStudioRewards()
 	end
 
-	-- 2. Update Daily Login Cards
+	-- 1. Update Daily Notification Badge on RightBar -> DailyRewardsButton
 	local dailyStatus = self._rewardController:GetDailyStatus()
+	local dailyReady = (dailyStatus.completed == false and dailyStatus.isReady == true)
+	if not self._dailyBadge or not self._dailyBadge.Parent then
+		if self._dailyOpenBtn then
+			self._dailyBadge = NotificationBadgeUtil.findBadge(self._dailyOpenBtn, "DailyRewards")
+		end
+	end
+	NotificationBadgeUtil.update(self._dailyBadge, dailyReady)
+
+	-- 2. Update Timed Notification Badge on RightBar -> TimedRewardsButton
+	local timedReady = false
+	for _, tier in ipairs(RewardData.PlaytimeTiers) do
+		if self._rewardController:IsPlaytimeTierReady(tier.Tier) then
+			timedReady = true
+			break
+		end
+	end
+	if not self._timedBadge or not self._timedBadge.Parent then
+		if self._timedOpenBtn then
+			self._timedBadge = NotificationBadgeUtil.findBadge(self._timedOpenBtn, "TimedRewards")
+		end
+	end
+	NotificationBadgeUtil.update(self._timedBadge, timedReady)
+
+	-- 3. Update Daily Reward Timer Header
+	if self._dailyTimerLabel then
+		if dailyStatus.completed then
+			self._dailyTimerLabel.Text = "All Daily Rewards Claimed!"
+		elseif dailyStatus.isReady then
+			self._dailyTimerLabel.Text = "Daily Reward Ready to Claim!"
+		else
+			self._dailyTimerLabel.Text = `Next Daily Reward in: {FormatUtil.formatTime(dailyStatus.secondsRemaining)}`
+		end
+	end
+
+	-- 4. Update 7 Daily Reward Cards Visibility
 	for day = 1, 7 do
-		local btn = self._dailyCardButtons[day]
-		if btn then
+		local card = self._dailyCards[day]
+		if card then
 			if dailyStatus.completed or day < dailyStatus.currentDay then
-				-- Already claimed
-				btn.BackgroundColor3 = Color3.fromRGB(40, 45, 55)
-				btn.Text = "CLAIMED"
-				btn.TextColor3 = Color3.fromRGB(46, 204, 113)
-			elseif day == dailyStatus.currentDay then
-				if dailyStatus.isReady then
-					btn.BackgroundColor3 = Color3.fromRGB(85, 230, 25)
-					btn.Text = "CLAIM!"
-					btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-				else
-					btn.BackgroundColor3 = Color3.fromRGB(60, 65, 80)
-					btn.Text = FormatUtil.formatTime(dailyStatus.secondsRemaining)
-					btn.TextColor3 = Color3.fromRGB(241, 196, 15)
+				-- 1. Already Claimed
+				if card.AfterClaimed then
+					card.AfterClaimed.Visible = true
+					card.AfterClaimed.ZIndex = 30
+					for _, desc in ipairs(card.AfterClaimed:GetDescendants()) do
+						if desc:IsA("GuiObject") then
+							desc.Visible = true
+							desc.ZIndex = math.max(desc.ZIndex, 30)
+						end
+					end
+				end
+				if card.ClaimButton then
+					card.ClaimButton.Visible = false
+				end
+			elseif day == dailyStatus.currentDay and dailyStatus.isReady then
+				-- 2. Claimable Right Now
+				if card.AfterClaimed then
+					card.AfterClaimed.Visible = false
+				end
+				if card.ClaimButton then
+					card.ClaimButton.Visible = true
+					card.ClaimButton.ZIndex = 30
+					for _, desc in ipairs(card.ClaimButton:GetDescendants()) do
+						if desc:IsA("GuiObject") then
+							desc.Visible = true
+							desc.ZIndex = math.max(desc.ZIndex, 30)
+						end
+					end
 				end
 			else
-				-- Locked future day
-				btn.BackgroundColor3 = Color3.fromRGB(40, 45, 55)
-				btn.Text = "LOCKED"
-				btn.TextColor3 = Color3.fromRGB(140, 145, 160)
+				-- 3. Not Claimed & Not Claimable (Locked future day or current day on cooldown)
+				if card.AfterClaimed then
+					card.AfterClaimed.Visible = false
+				end
+				if card.ClaimButton then
+					card.ClaimButton.Visible = false
+				end
 			end
 		end
 	end
 
-	-- 3. Update Timed Playtime Tiers
-	local elapsed = self._rewardController:GetCycleElapsedSeconds()
-	local cycleCount = self._rewardController:GetCycleCount()
+	-- 5. Update Timed Playtime Cards (8 Tiers)
+	local elapsed, cooldownRemaining = self._rewardController:GetCycleElapsedSeconds()
+	local nextUpcomingTier: RewardData.PlaytimeTier? = nil
 
-	if self._playtimeHeaderLabel then
-		self._playtimeHeaderLabel.Text = `⏱️ Playtime: {FormatUtil.formatTime(elapsed)}`
-	end
+	for tierIndex = 1, 8 do
+		local card = self._timedCards[tierIndex]
+		local tierDef = RewardData.PlaytimeTiers[tierIndex]
+		local isClaimed = self._rewardController:IsPlaytimeTierClaimed(tierIndex)
+		local isTimeElapsed = self._rewardController:IsPlaytimeTierTimeElapsed(tierIndex)
+		local isReady = self._rewardController:IsPlaytimeTierReady(tierIndex)
 
-	if self._cycleBadgeLabel then
-		if cycleCount == 0 then
-			self._cycleBadgeLabel.Text = "🌟 Cycle #1 (Free Rebirth!)"
-			self._cycleBadgeLabel.TextColor3 = Color3.fromRGB(255, 215, 0)
-		else
-			self._cycleBadgeLabel.Text = `Cycle #{cycleCount + 1} (5K Gems)`
-			self._cycleBadgeLabel.TextColor3 = Color3.fromRGB(52, 152, 219)
+		if not isClaimed and not isTimeElapsed and not nextUpcomingTier and tierDef and cooldownRemaining == 0 then
+			nextUpcomingTier = tierDef
 		end
-	end
 
-	for _, tier in RewardData.PlaytimeTiers do
-		local btn = self._timedCardButtons[tier.Tier]
-		if btn then
-			local claimed = self._rewardController:IsPlaytimeTierClaimed(tier.Tier)
-			if claimed then
-				btn.BackgroundColor3 = Color3.fromRGB(40, 45, 55)
-				btn.Text = "CLAIMED"
-				btn.TextColor3 = Color3.fromRGB(46, 204, 113)
-			elseif elapsed >= tier.RequiredSeconds then
-				btn.BackgroundColor3 = Color3.fromRGB(85, 230, 25)
-				btn.Text = "CLAIM!"
-				btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		if card then
+			if card.ClaimButton then
+				centerAnchorPoint(card.ClaimButton)
+			end
+
+			if isClaimed then
+				-- Stop shake animation
+				self:_stopButtonShake(tierIndex)
+
+				-- State 3: Claimed -> Show RewardIcon + ClaimButton with "Claimed!" text
+				if card.RewardIcon then
+					card.RewardIcon.Visible = true
+				end
+				if card.RedGiftImage then
+					card.RedGiftImage.Visible = false
+				end
+				if card.TimerToGetTimedGift then
+					card.TimerToGetTimedGift.Visible = false
+				end
+				if card.ClaimButton then
+					card.ClaimButton.Visible = true
+					if card.ClaimButton:IsA("TextButton") then
+						card.ClaimButton.Text = "Claimed!"
+					end
+				end
+				if card.ClaimLabel then
+					card.ClaimLabel.Text = "Claimed!"
+				end
+			elseif isTimeElapsed then
+				-- State 2: Time reached -> Show RedGiftImage + ClaimButton with "Claim!" text
+				-- (If previous reward is not claimed yet, button displays "Claim!" but clicking it does nothing until order is satisfied)
+				if card.RedGiftImage then
+					card.RedGiftImage.Visible = true
+				end
+				if card.RewardIcon then
+					card.RewardIcon.Visible = false
+				end
+				if card.TimerToGetTimedGift then
+					card.TimerToGetTimedGift.Visible = false
+				end
+
+				if card.ClaimButton then
+					card.ClaimButton.Visible = true
+					if card.ClaimButton:IsA("TextButton") then
+						card.ClaimButton.Text = "Claim!"
+					end
+
+					if isReady then
+						-- ONLY the currently claimable reward (isReady == true) shakes periodically every 2-3s
+						self:_startButtonShake(tierIndex, card.ClaimButton)
+					else
+						-- Other completed-by-time rewards (isReady == false) display static "Claim!" with NO animation
+						self:_stopButtonShake(tierIndex)
+					end
+				end
+				if card.ClaimLabel then
+					card.ClaimLabel.Text = "Claim!"
+				end
 			else
-				local remaining = tier.RequiredSeconds - elapsed
-				btn.BackgroundColor3 = Color3.fromRGB(60, 65, 80)
-				btn.Text = FormatUtil.formatTime(remaining)
-				btn.TextColor3 = Color3.fromRGB(241, 196, 15)
+				-- Stop shake animation
+				self:_stopButtonShake(tierIndex)
+
+				-- State 1: Pending / Locked (Time not reached or in cycle reset cooldown)
+				if card.RedGiftImage then
+					card.RedGiftImage.Visible = true
+				end
+				if card.TimerToGetTimedGift then
+					card.TimerToGetTimedGift.Visible = true
+					if tierDef then
+						if cooldownRemaining > 0 then
+							card.TimerToGetTimedGift.Text = `Reset in: {cooldownRemaining}s`
+						else
+							local remaining = math.max(0, tierDef.RequiredSeconds - elapsed)
+							card.TimerToGetTimedGift.Text = FormatUtil.formatTime(remaining)
+						end
+					end
+				end
+				if card.ClaimButton then
+					card.ClaimButton.Visible = false
+				end
+				if card.RewardIcon then
+					card.RewardIcon.Visible = false
+				end
 			end
+		end
+	end
+
+	-- 6. Update Timed Rewards Header Timer
+	if self._timedTimerLabel then
+		if cooldownRemaining > 0 then
+			self._timedTimerLabel.Text = string.format("Next Cycle in: %02d:%02d", math.floor(cooldownRemaining / 60), cooldownRemaining % 60)
+		elseif timedReady then
+			self._timedTimerLabel.Text = "Free Gift Ready to Claim!"
+		elseif nextUpcomingTier then
+			local remaining = math.max(0, nextUpcomingTier.RequiredSeconds - elapsed)
+			self._timedTimerLabel.Text = `Next Gift in: {FormatUtil.formatTime(remaining)}`
+		else
+			self._timedTimerLabel.Text = "All Gifts Claimed!"
+		end
+	end
+
+	-- 7. Update RightPanel.RightBar.TimedRewardsButton.TimerForTimedUiButton
+	if self._timedHudTimerLabel then
+		if cooldownRemaining > 0 then
+			self._timedHudTimerLabel.Text = string.format("%d:%02d", math.floor(cooldownRemaining / 60), cooldownRemaining % 60)
+		elseif timedReady then
+			self._timedHudTimerLabel.Text = "CLAIM!"
+		elseif nextUpcomingTier then
+			local remaining = math.max(0, nextUpcomingTier.RequiredSeconds - elapsed)
+			self._timedHudTimerLabel.Text = FormatUtil.formatTime(remaining)
+		else
+			self._timedHudTimerLabel.Text = "CLAIMED"
 		end
 	end
 end
 
-function RewardsViewBinder:_onDailyClaimClicked(day: number): ()
-	local dailyStatus = self._rewardController:GetDailyStatus()
-	if day ~= dailyStatus.currentDay or not dailyStatus.isReady then
-		SoundUtil.playSound("ClickOnUi")
-		return
-	end
-
-	SoundUtil.playSound("ClickOnUi")
-	self._rewardController:ClaimDailyReward()
-end
-
-function RewardsViewBinder:_onPlaytimeClaimClicked(tierNumber: number): ()
-	if not self._rewardController:IsPlaytimeTierReady(tierNumber) then
-		SoundUtil.playSound("ClickOnUi")
-		return
-	end
-
-	SoundUtil.playSound("ClickOnUi")
-	self._rewardController:ClaimPlaytimeReward(tierNumber)
-end
-
-function RewardsViewBinder:_openModal(): ()
-	if self._modalFrame then
-		ModalUtil.open(self._modalFrame)
-		self:_updateUI()
-		SoundUtil.playSound("ClickOnUi")
-	end
-end
-
-function RewardsViewBinder:_closeModal(): ()
-	if self._modalFrame then
-		ModalUtil.close(self._modalFrame)
-		SoundUtil.playSound("ClickOnUi")
-	end
-end
-
+--[[
+    Plays reward toast celebration animation.
+]]
 function RewardsViewBinder:_celebrateClaim(titleText: string, subText: string): ()
 	SoundUtil.playSound("ClaimingHoop", 1.0)
 
@@ -1061,6 +1130,41 @@ function RewardsViewBinder:Destroy(): ()
 		conn:Disconnect()
 	end
 	table.clear(self._connections)
+
+	if self._dailyOpenConn then
+		self._dailyOpenConn:Disconnect()
+	end
+	if self._timedOpenConn then
+		self._timedOpenConn:Disconnect()
+	end
+	if self._dailyExitConn then
+		self._dailyExitConn:Disconnect()
+	end
+	if self._timedExitConn then
+		self._timedExitConn:Disconnect()
+	end
+
+	for _, card in pairs(self._dailyCards) do
+		if card.ClaimConn then
+			card.ClaimConn:Disconnect()
+		end
+		if card.FrameConn then
+			card.FrameConn:Disconnect()
+		end
+	end
+
+	for _, card in pairs(self._timedCards) do
+		if card.ClaimConn then
+			card.ClaimConn:Disconnect()
+		end
+		if card.FrameConn then
+			card.FrameConn:Disconnect()
+		end
+	end
+
+	for tierIndex = 1, 8 do
+		self:_stopButtonShake(tierIndex)
+	end
 end
 
 return RewardsViewBinder

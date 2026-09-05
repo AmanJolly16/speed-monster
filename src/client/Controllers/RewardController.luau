@@ -36,13 +36,33 @@ function RewardController.new(dataController: any)
 end
 
 function RewardController:Init(): ()
+	self._lastCycleCount = nil :: number?
+	self._lastCompletionTimestamp = nil :: number?
+
+	local function onProfileUpdated()
+		local profile = self._dataController and self._dataController:GetProfile()
+		if profile and profile.PlaytimeRewards then
+			local currentCycle = profile.PlaytimeRewards.CycleCount or 0
+			local completionTime = profile.PlaytimeRewards.CycleCompletionTimestamp or 0
+
+			if self._lastCycleCount ~= nil and currentCycle ~= self._lastCycleCount then
+				-- Cycle has incremented / reset! Reset session start for the new cycle
+				self._sessionStart = os.clock()
+			elseif self._lastCompletionTimestamp ~= nil and self._lastCompletionTimestamp > 0 and completionTime == 0 then
+				-- 1-minute cooldown finished and reset back to 0! Reset session start
+				self._sessionStart = os.clock()
+			end
+
+			self._lastCycleCount = currentCycle
+			self._lastCompletionTimestamp = completionTime
+		end
+
+		self.RewardsStateChanged:Fire()
+	end
+
 	if self._dataController then
-		self._dataController.DataChanged:Connect(function()
-			self.RewardsStateChanged:Fire()
-		end)
-		self._dataController.ProfileLoaded:Connect(function()
-			self.RewardsStateChanged:Fire()
-		end)
+		self._dataController.DataChanged:Connect(onProfileUpdated)
+		self._dataController.ProfileLoaded:Connect(onProfileUpdated)
 	end
 end
 
@@ -54,25 +74,73 @@ function RewardController:Start(): ()
 			local now = os.clock()
 			if now - lastTick >= 1.0 then
 				lastTick = now
-				local elapsed = self:GetCycleElapsedSeconds()
+				local elapsed, cooldownRemaining = self:GetCycleElapsedSeconds()
 				self.PlaytimeTick:Fire(elapsed)
+
+				-- Check if 1-minute cycle cooldown has expired locally to request cycle reset from server
+				local profile = self._dataController and self._dataController:GetProfile()
+				if profile and profile.PlaytimeRewards then
+					local completionTime = profile.PlaytimeRewards.CycleCompletionTimestamp or 0
+					if completionTime > 0 and (os.time() - completionTime) >= RewardData.CYCLE_COOLDOWN_SECONDS then
+						if not self._resetRequestInFlight then
+							self._resetRequestInFlight = true
+							task.spawn(function()
+								RetentionRemotes.ResetPlaytimeCycle:InvokeServer()
+								task.wait(2.0)
+								self._resetRequestInFlight = false
+							end)
+						end
+					end
+				end
 			end
 		end)
 	)
 end
 
 --[[
-    Returns total seconds elapsed in the current 60m reward cycle.
+    Returns total seconds elapsed in the current 60m reward cycle and any active post-completion cooldown.
+    Returns: (elapsedSeconds: number, cooldownSecondsRemaining: number)
 ]]
-function RewardController:GetCycleElapsedSeconds(): number
+function RewardController:GetCycleElapsedSeconds(): (number, number)
 	local profile = self._dataController and self._dataController:GetProfile()
+	if profile and profile.PlaytimeRewards then
+		local completionTime = profile.PlaytimeRewards.CycleCompletionTimestamp or 0
+		if completionTime > 0 then
+			local elapsedSince = os.time() - completionTime
+			if elapsedSince < RewardData.CYCLE_COOLDOWN_SECONDS then
+				local cooldownLeft = math.max(0, RewardData.CYCLE_COOLDOWN_SECONDS - elapsedSince)
+				return RewardData.CYCLE_DURATION_SECONDS, cooldownLeft
+			else
+				-- Cooldown expired locally (server reset in flight)
+				return 0, 0
+			end
+		end
+	end
+
 	local base = 0
 	if profile and profile.PlaytimeRewards then
 		base = profile.PlaytimeRewards.SessionPlaytime or 0
 	end
-	local sessionElapsed = os.clock() - self._sessionStart
+	local sessionElapsed = math.max(0, os.clock() - self._sessionStart)
 	local total = math.floor(base + sessionElapsed)
-	return math.min(total, RewardData.CYCLE_DURATION_SECONDS)
+	return math.min(total, RewardData.CYCLE_DURATION_SECONDS), 0
+end
+
+--[[
+    Returns seconds remaining in the 1-minute wait before starting next cycle (or 0 if not waiting).
+]]
+function RewardController:GetCycleCooldownRemaining(): number
+	local profile = self._dataController and self._dataController:GetProfile()
+	if profile and profile.PlaytimeRewards then
+		local completionTime = profile.PlaytimeRewards.CycleCompletionTimestamp or 0
+		if completionTime > 0 then
+			local elapsedSince = os.time() - completionTime
+			if elapsedSince < RewardData.CYCLE_COOLDOWN_SECONDS then
+				return math.max(0, RewardData.CYCLE_COOLDOWN_SECONDS - elapsedSince)
+			end
+		end
+	end
+	return 0
 end
 
 --[[
@@ -143,18 +211,40 @@ end
 ]]
 function RewardController:IsPlaytimeTierClaimed(tierNumber: number): boolean
 	local profile = self._dataController and self._dataController:GetProfile()
-	if profile and profile.PlaytimeRewards and profile.PlaytimeRewards.ClaimedTiers then
-		local tiers = profile.PlaytimeRewards.ClaimedTiers
+	if not profile or not profile.PlaytimeRewards then
+		return false
+	end
+
+	-- During the 1-minute cycle cooldown, all 8 tiers show as "Claimed!"
+	local completionTime = profile.PlaytimeRewards.CycleCompletionTimestamp or 0
+	if completionTime > 0 then
+		local elapsedSince = os.time() - completionTime
+		if elapsedSince < RewardData.CYCLE_COOLDOWN_SECONDS then
+			return true
+		else
+			-- Cooldown expired: treat as fresh cycle!
+			return false
+		end
+	end
+
+	local tiers = profile.PlaytimeRewards.ClaimedTiers
+	if tiers then
 		return tiers[tierNumber] == true or tiers[tostring(tierNumber)] == true
 	end
 	return false
 end
 
 --[[
-    Checks if a playtime milestone tier is unlocked and ready to claim.
+    Checks if the time requirement for a playtime milestone tier has been reached in this cycle.
+    Does NOT check whether prior tiers are claimed (used to determine if "Claim!" text should be visible).
 ]]
-function RewardController:IsPlaytimeTierReady(tierNumber: number): boolean
+function RewardController:IsPlaytimeTierTimeElapsed(tierNumber: number): boolean
 	if self:IsPlaytimeTierClaimed(tierNumber) then
+		return false
+	end
+
+	local cooldownRemaining = self:GetCycleCooldownRemaining()
+	if cooldownRemaining > 0 then
 		return false
 	end
 
@@ -172,6 +262,25 @@ function RewardController:IsPlaytimeTierReady(tierNumber: number): boolean
 
 	local elapsed = self:GetCycleElapsedSeconds()
 	return elapsed >= tierDef.RequiredSeconds
+end
+
+--[[
+    Checks if a playtime milestone tier is unlocked and ready to be claimed RIGHT NOW.
+    Strict sequential claiming rule: tier N is ONLY ready if all tiers 1..(N-1) are already claimed!
+]]
+function RewardController:IsPlaytimeTierReady(tierNumber: number): boolean
+	if not self:IsPlaytimeTierTimeElapsed(tierNumber) then
+		return false
+	end
+
+	-- 1. All prior tiers must be claimed first
+	for prevTier = 1, tierNumber - 1 do
+		if not self:IsPlaytimeTierClaimed(prevTier) then
+			return false
+		end
+	end
+
+	return true
 end
 
 --[[
@@ -230,12 +339,17 @@ end
 
 --[[
     Claims a playtime milestone tier.
+    Strict sequential claiming rule: does nothing if prior tiers are not yet claimed.
 ]]
 function RewardController:ClaimPlaytimeReward(tierNumber: number): (boolean, string)
+	if not self:IsPlaytimeTierReady(tierNumber) then
+		return false, "Previous reward must be claimed first."
+	end
+
 	local result = RetentionRemotes.ClaimPlaytimeReward:InvokeServer(tierNumber)
 	if typeof(result) == "table" then
 		if result.success then
-			self.PlaytimeClaimed:Fire(tierNumber)
+			self.PlaytimeClaimed:Fire(tierNumber, result.awardedSpeed, result.awardedGems)
 			self.RewardsStateChanged:Fire()
 		end
 		return result.success == true, result.message or ""

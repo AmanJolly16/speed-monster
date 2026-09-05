@@ -168,8 +168,10 @@ function SpeedService:_handleSpeedTick(player: Player, payload: unknown): ()
 	self._playerDataService:Mutate(player, function(p)
 		p.Speed += speedGain
 
+		local hasUnlimitedLevels = self._monetizationService and self._monetizationService:HasUnlimitedLevels(player) or false
+		local hasDoubleLevels = self._monetizationService and self._monetizationService:HasDoubleLevels(player) or false
 		local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
-		local calculatedLevel = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel)
+		local calculatedLevel = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel, hasUnlimitedLevels, hasDoubleLevels)
 
 		if calculatedLevel > p.Level then
 			p.Level = calculatedLevel

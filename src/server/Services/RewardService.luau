@@ -10,10 +10,12 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local RewardData = require(ReplicatedStorage.Shared.Config.RewardData)
 local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
+local MultiplierUtil = require(ReplicatedStorage.Shared.Utility.MultiplierUtil)
 local RetentionRemotes = require(ReplicatedStorage.Shared.Utility.Network.RetentionRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
 
@@ -23,11 +25,12 @@ type PlaytimeTier = RewardData.PlaytimeTier
 local RewardService = {}
 RewardService.__index = RewardService
 
-function RewardService.new(playerDataService: any, equipmentService: any, rebirthService: any?)
+function RewardService.new(playerDataService: any, equipmentService: any, rebirthService: any?, monetizationService: any?)
 	local self = setmetatable({}, RewardService)
 	self._playerDataService = playerDataService
 	self._equipmentService = equipmentService
 	self._rebirthService = rebirthService
+	self._monetizationService = monetizationService
 
 	self._sessionStart = {} :: { [Player]: number }
 	self._connections = {} :: { RBXScriptConnection }
@@ -48,6 +51,10 @@ function RewardService:Init(): ()
 			return { success = false, message = "Invalid tier." }
 		end
 		return self:ClaimPlaytimeReward(player, tierNumber)
+	end
+
+	RetentionRemotes.ResetPlaytimeCycle.OnServerInvoke = function(player: Player)
+		return self:ResetPlaytimeCycleIfEligible(player)
 	end
 
 	table.insert(
@@ -75,6 +82,18 @@ function RewardService:Start(): ()
 	for _, player in Players:GetPlayers() do
 		self:_onPlayerAdded(player)
 	end
+
+	-- Live cycle cooldown monitor: checks every 1.0s and automatically resets cycle when 1m cooldown expires
+	task.spawn(function()
+		while true do
+			task.wait(1.0)
+			for _, player in Players:GetPlayers() do
+				if player.Parent == Players then
+					self:GetCycleElapsed(player)
+				end
+			end
+		end
+	end)
 end
 
 function RewardService:_onPlayerAdded(player: Player): ()
@@ -102,6 +121,51 @@ function RewardService:_onPlayerAdded(player: Player): ()
 			end
 		end
 	end)
+
+	-- Developer / Debug Chat Command listener for testing Rewards (Studio only - 100% disabled in production)
+	if RunService:IsStudio() then
+		table.insert(
+			self._connections,
+			player.Chatted:Connect(function(message: string)
+				local msgClean = string.gsub(message, "^%s*(.-)%s*$", "%1")
+				local msgLower = string.lower(msgClean)
+				local prefix = string.sub(msgLower, 1, 1)
+				local cmd = if prefix == "/" or prefix == ";" or prefix == ":" then string.sub(msgLower, 2) else msgLower
+
+				if cmd == "skip" or cmd == "skipdaily" or cmd == "skip10s" or cmd == "skip10" then
+					-- Sets exactly 10 seconds remaining regardless of prior claim time
+					self:DebugSetDailySecondsRemaining(player, 10)
+					print(`[RewardService DEBUG] Daily reward timer set to 10 SECONDS REMAINING for {player.Name}`)
+				elseif string.sub(cmd, 1, 5) == "skip " then
+					local numStr = string.sub(cmd, 6)
+					local secondsRemaining = tonumber(numStr) or 10
+					self:DebugSetDailySecondsRemaining(player, secondsRemaining)
+					print(`[RewardService DEBUG] Daily reward timer set to {secondsRemaining} SECONDS REMAINING for {player.Name}`)
+				elseif string.sub(cmd, 1, 10) == "skipdaily " then
+					local numStr = string.sub(cmd, 11)
+					local secondsRemaining = tonumber(numStr) or 10
+					self:DebugSetDailySecondsRemaining(player, secondsRemaining)
+					print(`[RewardService DEBUG] Daily reward timer set to {secondsRemaining} SECONDS REMAINING for {player.Name}`)
+				elseif cmd == "resetdaily" or cmd == "ready" or cmd == "instant" then
+					self:DebugResetDaily(player)
+					print(`[RewardService DEBUG] Daily reward set to IMMEDIATELY READY for {player.Name}`)
+				elseif cmd == "skipcooldown" or cmd == "finishcooldown" or cmd == "resetcooldown" then
+					self:DebugSkipCycleCooldown(player)
+					print(`[RewardService DEBUG] Timed reward 1-minute cycle cooldown finished for {player.Name}`)
+				elseif cmd == "skiptimed" or cmd == "timedready" then
+					self:DebugSetPlaytimeElapsed(player, RewardData.CYCLE_DURATION_SECONDS)
+					print(`[RewardService DEBUG] Timed reward playtime elapsed set to 3600s (ALL TIERS READY) for {player.Name}`)
+				elseif string.sub(cmd, 1, 10) == "skiptimed " then
+					local sec = tonumber(string.sub(cmd, 11)) or 3600
+					self:DebugSetPlaytimeElapsed(player, sec)
+					print(`[RewardService DEBUG] Timed reward playtime elapsed set to {sec}s for {player.Name}`)
+				elseif cmd == "resettimed" or cmd == "resetcycle" then
+					self:DebugResetPlaytimeCycle(player)
+					print(`[RewardService DEBUG] Timed reward cycle fully reset for {player.Name}`)
+				end
+			end)
+		)
+	end
 end
 
 function RewardService:_onPlayerRemoving(player: Player): ()
@@ -117,15 +181,65 @@ function RewardService:_onPlayerRemoving(player: Player): ()
 end
 
 --[[
+    Checks if a player is eligible for the 1-minute cycle reset and executes it.
+]]
+function RewardService:ResetPlaytimeCycleIfEligible(player: Player): { success: boolean, message: string }
+	local profile = self._playerDataService:Get(player)
+	if not profile or not profile.PlaytimeRewards then
+		return { success = false, message = "Profile not loaded." }
+	end
+
+	local pRewards = profile.PlaytimeRewards
+	local completionTime = pRewards.CycleCompletionTimestamp or 0
+
+	if completionTime > 0 then
+		local elapsedSince = os.time() - completionTime
+		if elapsedSince >= RewardData.CYCLE_COOLDOWN_SECONDS then
+			local nextCycleCount = (pRewards.CycleCount or 0) + 1
+			self._playerDataService:Mutate(player, function(p)
+				p.PlaytimeRewards.ClaimedTiers = {}
+				p.PlaytimeRewards.SessionPlaytime = 0
+				p.PlaytimeRewards.CycleCompletionTimestamp = 0
+				p.PlaytimeRewards.CycleCount = nextCycleCount
+			end)
+			self._sessionStart[player] = os.clock()
+			print(`[RewardService] Playtime cycle reset for {player.Name}! Starting Cycle #{nextCycleCount}.`)
+			return { success = true, message = `Cycle #{nextCycleCount} started!` }
+		else
+			local remaining = math.max(1, RewardData.CYCLE_COOLDOWN_SECONDS - elapsedSince)
+			return { success = false, message = `Cooldown remaining: {remaining}s` }
+		end
+	end
+
+	return { success = false, message = "No cycle completion active." }
+end
+
+--[[
     Returns total accumulated playtime in seconds for the current 60m cycle.
-    Caps at 3600s (60 minutes) until Tier 7 is claimed.
+    Caps at 3600s (60 minutes) until all tiers are claimed.
+    When last tier is claimed, holds for 60s (CYCLE_COOLDOWN_SECONDS) then resets cycle automatically.
 ]]
 function RewardService:GetCycleElapsed(player: Player): number
 	local profile = self._playerDataService:Get(player)
-	local base = 0
-	if profile and profile.PlaytimeRewards then
-		base = profile.PlaytimeRewards.SessionPlaytime or 0
+	if not profile or not profile.PlaytimeRewards then
+		return 0
 	end
+
+	local pRewards = profile.PlaytimeRewards
+	local completionTime = pRewards.CycleCompletionTimestamp or 0
+
+	if completionTime > 0 then
+		local elapsedSinceCompletion = os.time() - completionTime
+		if elapsedSinceCompletion >= RewardData.CYCLE_COOLDOWN_SECONDS then
+			self:ResetPlaytimeCycleIfEligible(player)
+			return 0
+		else
+			-- Still in 1-minute cooldown
+			return RewardData.CYCLE_DURATION_SECONDS
+		end
+	end
+
+	local base = pRewards.SessionPlaytime or 0
 	local start = self._sessionStart[player]
 	local sessionElapsed = if start then (os.clock() - start) else 0
 	local total = math.floor(base + sessionElapsed)
@@ -161,12 +275,35 @@ function RewardService:ClaimDailyReward(player: Player): { success: boolean, mes
 		return { success = false, message = "Daily reward configuration error." }
 	end
 
+	local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player)
+		or { ShoeMultiplier = 1.0, TrailMultiplier = 1.0, AuraMultiplier = 1.0 }
+	local speedPassMult = self._monetizationService and self._monetizationService:GetSpeedMultiplier(player) or 1.0
+	local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
+
+	local speedToAward = 0
+	if reward.SpeedAmount > 0 then
+		speedToAward = MultiplierUtil.calculateSpeedGain(reward.SpeedAmount, {
+			Rebirths = profile.Rebirths,
+			ShoeMultiplier = equipMults.ShoeMultiplier,
+			TrailMultiplier = equipMults.TrailMultiplier,
+			AuraMultiplier = equipMults.AuraMultiplier,
+			GamepassMultiplier = speedPassMult,
+		})
+	end
+	local gemsToAward = math.floor(reward.GemsAmount * gemMult)
+
 	-- Mutate player profile with Speed + Gems + Level recalculation
 	self._playerDataService:Mutate(player, function(p)
-		p.Speed += reward.SpeedAmount
+		p.Speed += speedToAward
+
+		local hasUnlimitedLevels = self._monetizationService and self._monetizationService:HasUnlimitedLevels(player) or false
+		local hasDoubleLevels = self._monetizationService and self._monetizationService:HasDoubleLevels(player) or false
 		local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
-		p.Level = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel)
-		p.Gems += reward.GemsAmount
+		local calculatedLevel = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel, hasUnlimitedLevels, hasDoubleLevels)
+		if calculatedLevel > p.Level then
+			p.Level = calculatedLevel
+		end
+		p.Gems += gemsToAward
 		p.DailyLogin.LastClaimTimestamp = now
 		p.DailyLogin.Streak = (p.DailyLogin.Streak or 0) + 1
 
@@ -191,17 +328,17 @@ function RewardService:ClaimDailyReward(player: Player): { success: boolean, mes
 	self.DailyClaimed:Fire(player, dayIndex, reward.DisplayName)
 	return {
 		success = true,
-		message = `Claimed Day {dayIndex}: +{reward.SpeedAmount} Speed & +{reward.GemsAmount} Gems!`,
+		message = `Claimed Day {dayIndex}: +{speedToAward} Speed & +{gemsToAward} Gems!`,
 		reward = reward,
 	}
 end
 
 --[[
-    Processes Playtime Milestone Tier claim (1m, 5m, 10m, 15m, 30m, 45m, 60m).
-    Tier 7 awards Free Rebirth on Cycle 1 of the day; 5,000 Gems on consecutive cycles.
-    Auto-claims all prior unclaimed tiers when Tier 7 is claimed, and resets cycle for continuous play.
+    Processes Playtime Milestone Tier claim in strict sequential order (1st, 2nd, 3rd...).
+    Tier 8 awards Free Rebirth on Cycle 1 of the day; 5,000 Gems on consecutive cycles.
+    When the last tier is claimed, starts a 1-minute (60s) cooldown before starting the next cycle.
 ]]
-function RewardService:ClaimPlaytimeReward(player: Player, tierNumber: number): { success: boolean, message: string }
+function RewardService:ClaimPlaytimeReward(player: Player, tierNumber: number): { success: boolean, message: string, awardedSpeed: number?, awardedGems: number? }
 	local profile = self._playerDataService:Get(player)
 	if not profile then
 		return { success = false, message = "Profile not loaded." }
@@ -223,107 +360,178 @@ function RewardService:ClaimPlaytimeReward(player: Player, tierNumber: number): 
 		return { success = false, message = "Tier already claimed in this cycle." }
 	end
 
+	-- 1. STRICT SEQUENTIAL CLAIMING: All previous tiers must be claimed first
+	for prevTier = 1, tierNumber - 1 do
+		if profile.PlaytimeRewards.ClaimedTiers[tostring(prevTier)] ~= true then
+			return { success = false, message = `You must claim Tier {prevTier} first!` }
+		end
+	end
+
 	local cycleElapsed = self:GetCycleElapsed(player)
 	if cycleElapsed < tierDef.RequiredSeconds then
 		local secondsLeft = math.ceil(tierDef.RequiredSeconds - cycleElapsed)
 		return { success = false, message = `Requires {secondsLeft} more seconds of playtime!` }
 	end
 
-	local claimMessage = ""
+	local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player)
+		or { ShoeMultiplier = 1.0, TrailMultiplier = 1.0, AuraMultiplier = 1.0 }
+	local speedPassMult = self._monetizationService and self._monetizationService:GetSpeedMultiplier(player) or 1.0
+	local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
+	local isLastTier = (tierNumber == #RewardData.PlaytimeTiers)
 
-	if tierDef.IsRebirthTier then
-		-- 1. Auto-claim any previous unclaimed tiers (1 to 6)
-		local autoClaimedCount = 0
-		local autoSpeed = 0
-		local autoGems = 0
+	-- Award Speed + Gems + Level recalculation for all tiers (1 to 8)
+	local tierSpeed = 0
+	if tierDef.SpeedAmount > 0 then
+		tierSpeed = MultiplierUtil.calculateSpeedGain(tierDef.SpeedAmount, {
+			Rebirths = profile.Rebirths,
+			ShoeMultiplier = equipMults.ShoeMultiplier,
+			TrailMultiplier = equipMults.TrailMultiplier,
+			AuraMultiplier = equipMults.AuraMultiplier,
+			GamepassMultiplier = speedPassMult,
+		})
+	end
+	local tierGems = math.floor(tierDef.GemsAmount * gemMult)
 
-		for _, prevTier in RewardData.PlaytimeTiers do
-			local isClaimed = profile.PlaytimeRewards.ClaimedTiers[tostring(prevTier.Tier)] == true
-			if prevTier.Tier < 7 and not isClaimed then
-				autoSpeed += prevTier.SpeedAmount
-				autoGems += prevTier.GemsAmount
-				autoClaimedCount += 1
+	self._playerDataService:Mutate(player, function(p)
+		p.PlaytimeRewards.ClaimedTiers[tostring(tierNumber)] = true
+		p.Speed += tierSpeed
+
+		local hasUnlimitedLevels = self._monetizationService and self._monetizationService:HasUnlimitedLevels(player) or false
+		local hasDoubleLevels = self._monetizationService and self._monetizationService:HasDoubleLevels(player) or false
+		local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
+		local calculatedLevel = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel, hasUnlimitedLevels, hasDoubleLevels)
+		if calculatedLevel > p.Level then
+			p.Level = calculatedLevel
+		end
+		p.Gems += tierGems
+
+		if isLastTier then
+			p.PlaytimeRewards.CycleCompletionTimestamp = os.time()
+		end
+	end)
+
+	-- Update physical character WalkSpeed
+	if player.Character then
+		local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			local updatedProfile = self._playerDataService:Get(player)
+			if updatedProfile then
+				humanoid.WalkSpeed = MathUtil.calculateWalkSpeed(updatedProfile.Speed)
 			end
 		end
+	end
 
-		if autoGems > 0 then
-			self._playerDataService:Mutate(player, function(p)
-				p.Gems += autoGems
-			end)
-		end
+	local rewardParts = {}
+	if tierSpeed > 0 then
+		table.insert(rewardParts, `+{tierSpeed} Speed`)
+	end
+	if tierGems > 0 then
+		table.insert(rewardParts, `+{tierGems} Gems`)
+	end
+	local rewardStr = if #rewardParts > 0 then table.concat(rewardParts, " & ") else "Reward Claimed"
 
-		local cycleCount = profile.PlaytimeRewards.CycleCount or 0
-		if cycleCount == 0 and self._rebirthService then
-			-- Cycle 1 of the day: Award Free Rebirth (full rebirth execution)!
-			self._rebirthService:AwardFreeRebirth(player)
-			claimMessage = `🎉 Claimed 60-Minute Tier: +1 FREE REBIRTH!`
-			if autoClaimedCount > 0 then
-				claimMessage ..= ` (+{autoClaimedCount} prior tiers auto-claimed: +{autoGems} Gems!)`
-			end
-		else
-			-- Consecutive cycles of the day: Award 5,000 Gems!
-			local gemBonus = tierDef.SecondaryGemsAmount or 5000
-			self._playerDataService:Mutate(player, function(p)
-				p.Gems += gemBonus
-				if autoSpeed > 0 then
-					p.Speed += autoSpeed
-					local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
-					p.Level = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel)
-				end
-			end)
-
-			-- Update physical character WalkSpeed
-			if player.Character then
-				local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
-				if humanoid then
-					local updatedProfile = self._playerDataService:Get(player)
-					if updatedProfile then
-						humanoid.WalkSpeed = MathUtil.calculateWalkSpeed(updatedProfile.Speed)
-					end
-				end
-			end
-
-			claimMessage = `🎉 Claimed 60-Minute Tier: +{gemBonus} GEMS!`
-			if autoClaimedCount > 0 then
-				claimMessage ..= ` (+{autoClaimedCount} prior tiers auto-claimed: +{autoSpeed} Speed & +{autoGems} Gems!)`
-			end
-		end
-
-		-- Reset Playtime Cycle for continuous loop
-		self._playerDataService:Mutate(player, function(p)
-			table.clear(p.PlaytimeRewards.ClaimedTiers)
-			p.PlaytimeRewards.SessionPlaytime = 0
-			p.PlaytimeRewards.CycleCount = (p.PlaytimeRewards.CycleCount or 0) + 1
-		end)
-
-		self._sessionStart[player] = os.clock()
-		claimMessage ..= " Cycle reset! Starting next 60m reward cycle."
-	else
-		-- Tiers 1-6: Award Speed + Gems + Level recalculation
-		self._playerDataService:Mutate(player, function(p)
-			p.PlaytimeRewards.ClaimedTiers[tostring(tierNumber)] = true
-			p.Speed += tierDef.SpeedAmount
-			local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
-			p.Level = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel)
-			p.Gems += tierDef.GemsAmount
-		end)
-
-		-- Update physical character WalkSpeed
-		if player.Character then
-			local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
-			if humanoid then
-				local updatedProfile = self._playerDataService:Get(player)
-				if updatedProfile then
-					humanoid.WalkSpeed = MathUtil.calculateWalkSpeed(updatedProfile.Speed)
-				end
-			end
-		end
-
-		claimMessage = `Claimed {tierDef.DisplayName}: +{tierDef.SpeedAmount} Speed & +{tierDef.GemsAmount} Gems!`
+	local claimMessage = `Claimed {tierDef.DisplayName}: {rewardStr}!`
+	if isLastTier then
+		claimMessage ..= " All rewards claimed! Next cycle starts in 1 minute."
 	end
 
 	self.PlaytimeClaimed:Fire(player, tierNumber, tierDef.DisplayName)
-	return { success = true, message = claimMessage }
+	return {
+		success = true,
+		message = claimMessage,
+		awardedSpeed = tierSpeed,
+		awardedGems = tierGems,
+	}
+end
+
+--[[
+    DEBUG HELPER: Sets daily login countdown so exactly `secondsRemaining` remain (Studio only).
+]]
+function RewardService:DebugSetDailySecondsRemaining(player: Player, secondsRemaining: number): ()
+	self._playerDataService:Mutate(player, function(p)
+		if not p.DailyLogin then
+			p.DailyLogin = { CurrentDay = 1, LastClaimTimestamp = 0, Streak = 1, Completed = false }
+		end
+		if secondsRemaining <= 0 then
+			p.DailyLogin.LastClaimTimestamp = 0
+		else
+			local cooldown = RewardData.DAILY_RESET_COOLDOWN
+			p.DailyLogin.LastClaimTimestamp = os.time() - math.max(0, cooldown - secondsRemaining)
+		end
+	end)
+end
+
+--[[
+    DEBUG HELPER: Fast-forwards daily login timestamp by X seconds.
+]]
+function RewardService:DebugFastForwardDaily(player: Player, seconds: number): ()
+	self._playerDataService:Mutate(player, function(p)
+		local currentLast = p.DailyLogin.LastClaimTimestamp or os.time()
+		p.DailyLogin.LastClaimTimestamp = currentLast - seconds
+	end)
+end
+
+--[[
+    DEBUG HELPER: Resets daily login timestamp so it is immediately ready.
+]]
+function RewardService:DebugResetDaily(player: Player): ()
+	self._playerDataService:Mutate(player, function(p)
+		p.DailyLogin.LastClaimTimestamp = 0
+	end)
+end
+
+--[[
+    DEBUG HELPER: Sets playtime elapsed seconds for testing (Studio only).
+]]
+function RewardService:DebugSetPlaytimeElapsed(player: Player, seconds: number): ()
+	self._sessionStart[player] = os.clock()
+	self._playerDataService:Mutate(player, function(p)
+		if not p.PlaytimeRewards then
+			p.PlaytimeRewards = {
+				SessionPlaytime = 0,
+				ClaimedTiers = {},
+				CycleCount = 0,
+				LastCycleResetTimestamp = os.time(),
+				CycleCompletionTimestamp = 0,
+			}
+		end
+		p.PlaytimeRewards.SessionPlaytime = seconds
+	end)
+end
+
+--[[
+    DEBUG HELPER: Fast-forwards / skips the 1-minute cycle cooldown (Studio only).
+]]
+function RewardService:DebugSkipCycleCooldown(player: Player): ()
+	local profile = self._playerDataService:Get(player)
+	if profile and profile.PlaytimeRewards and (profile.PlaytimeRewards.CycleCompletionTimestamp or 0) > 0 then
+		self._playerDataService:Mutate(player, function(p)
+			p.PlaytimeRewards.CycleCompletionTimestamp = os.time() - RewardData.CYCLE_COOLDOWN_SECONDS - 1
+		end)
+		self:GetCycleElapsed(player)
+	end
+end
+
+--[[
+    DEBUG HELPER: Fully resets the playtime cycle (Studio only).
+]]
+function RewardService:DebugResetPlaytimeCycle(player: Player): ()
+	self._sessionStart[player] = os.clock()
+	self._playerDataService:Mutate(player, function(p)
+		if not p.PlaytimeRewards then
+			p.PlaytimeRewards = {
+				SessionPlaytime = 0,
+				ClaimedTiers = {},
+				CycleCount = 0,
+				LastCycleResetTimestamp = os.time(),
+				CycleCompletionTimestamp = 0,
+			}
+		else
+			table.clear(p.PlaytimeRewards.ClaimedTiers)
+			p.PlaytimeRewards.SessionPlaytime = 0
+			p.PlaytimeRewards.CycleCompletionTimestamp = 0
+		end
+	end)
 end
 
 function RewardService:Destroy(): ()

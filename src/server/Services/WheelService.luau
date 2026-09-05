@@ -8,6 +8,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
+local MultiplierUtil = require(ReplicatedStorage.Shared.Utility.MultiplierUtil)
 local MonetizationConfig = require(ReplicatedStorage.Shared.Config.MonetizationConfig)
 local RetentionRemotes = require(ReplicatedStorage.Shared.Utility.Network.RetentionRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
@@ -19,10 +20,11 @@ type WheelPrize = MonetizationConfig.WheelPrize
 local WheelService = {}
 WheelService.__index = WheelService
 
-function WheelService.new(playerDataService: any, equipmentService: any)
+function WheelService.new(playerDataService: any, equipmentService: any, monetizationService: any?)
 	local self = setmetatable({}, WheelService)
 	self._playerDataService = playerDataService
 	self._equipmentService = equipmentService
+	self._monetizationService = monetizationService
 	self._pendingPrizes = {} :: { [Player]: WheelPrize }
 
 	self.PrizeWon = Signal.new() :: Signal.Signal<Player, WheelPrize>
@@ -114,14 +116,32 @@ function WheelService:ClaimPendingPrize(player: Player): ()
 	end
 	self._pendingPrizes[player] = nil
 
-	-- Apply the actual prize stats to the player's profile
+	-- Apply the actual prize stats to the player's profile with GamePass multipliers
 	self._playerDataService:Mutate(player, function(p)
 		if prize.Type == "Gems" then
-			p.Gems += prize.Amount
+			local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
+			local awardedGems = math.floor(prize.Amount * gemMult)
+			p.Gems += awardedGems
 		elseif prize.Type == "Speed" then
-			p.Speed += prize.Amount
+			local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player)
+				or { ShoeMultiplier = 1.0, TrailMultiplier = 1.0, AuraMultiplier = 1.0 }
+			local speedMult = self._monetizationService and self._monetizationService:GetSpeedMultiplier(player) or 1.0
+			local awardedSpeed = MultiplierUtil.calculateSpeedGain(prize.Amount, {
+				Rebirths = p.Rebirths,
+				ShoeMultiplier = equipMults.ShoeMultiplier,
+				TrailMultiplier = equipMults.TrailMultiplier,
+				AuraMultiplier = equipMults.AuraMultiplier,
+				GamepassMultiplier = speedMult,
+			})
+			p.Speed += awardedSpeed
+
+			local hasUnlimitedLevels = self._monetizationService and self._monetizationService:HasUnlimitedLevels(player) or false
+			local hasDoubleLevels = self._monetizationService and self._monetizationService:HasDoubleLevels(player) or false
 			local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
-			p.Level = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel)
+			local calculatedLevel = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel, hasUnlimitedLevels, hasDoubleLevels)
+			if calculatedLevel > p.Level then
+				p.Level = calculatedLevel
+			end
 		elseif prize.Type == "Spins" then
 			p.Wheel.AvailablePaidSpins = (p.Wheel.AvailablePaidSpins or 0) + prize.Amount
 		elseif prize.Type == "Trail" and prize.ItemId then

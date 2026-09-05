@@ -14,6 +14,7 @@ local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
 local ModalUtil = require(script.Parent.ModalUtil)
+local NotificationBadgeUtil = require(script.Parent.NotificationBadgeUtil)
 
 local localPlayer = Players.LocalPlayer
 
@@ -29,6 +30,7 @@ function RebirthViewBinder.new(dataController: any, rebirthController: any)
 
 	-- Cached UI references
 	self._openButton = nil :: GuiButton?
+	self._badge = nil :: GuiObject?
 	self._modalFrame = nil :: GuiObject?
 	self._confirmButton = nil :: GuiButton?
 	self._exitButton = nil :: GuiButton?
@@ -105,6 +107,7 @@ function RebirthViewBinder:_attemptBind(): ()
 	local openBtn = self._playerGui:FindFirstChild("RebirthPanelOpenButton", true) :: GuiButton?
 	if openBtn and openBtn ~= self._openButton then
 		self._openButton = openBtn
+		self._badge = NotificationBadgeUtil.findBadge(openBtn, "Rebirth")
 		if self._openConn then
 			self._openConn:Disconnect()
 			self._openConn = nil
@@ -185,9 +188,16 @@ function RebirthViewBinder:_updateView(): ()
 	local currentLevel = profile.Level or 1
 	local currentRebirths = profile.Rebirths or 0
 	local maxLevel = MathUtil.calculateMaxLevel(currentRebirths)
-	local nextRebirthCount = currentRebirths + 1
+
+	local hasDoubleRebirths = (profile.OwnedGamepasses and (profile.OwnedGamepasses["DoubleRebirths"] == true or profile.OwnedGamepasses["1966321575"] == true)) or false
+	local hasDoubleGems = (profile.OwnedGamepasses and (profile.OwnedGamepasses["DoubleGems"] == true or profile.OwnedGamepasses["1964083852"] == true)) or false
+	local hasVIP = (profile.OwnedGamepasses and (profile.OwnedGamepasses["VIP"] == true or profile.OwnedGamepasses["1966507407"] == true)) or false
+
+	local rebirthGain = if hasDoubleRebirths then 2 else 1
+	local nextRebirthCount = currentRebirths + rebirthGain
 	local nextMaxLevel = MathUtil.calculateMaxLevel(nextRebirthCount)
-	local gemReward = nextRebirthCount * GameConfig.REBIRTH_GEM_REWARD_BASE
+	local gemMult = (if hasDoubleGems then 2.0 else 1.0) * (if hasVIP then 1.5 else 1.0)
+	local gemReward = math.floor(nextRebirthCount * GameConfig.REBIRTH_GEM_REWARD_BASE * gemMult)
 	local currentMult = 1 + (currentRebirths * GameConfig.REBIRTH_MULTIPLIER_STEP)
 	local canRebirth = currentLevel >= maxLevel
 
@@ -211,7 +221,7 @@ function RebirthViewBinder:_updateView(): ()
 	end
 
 	if self._multiplierRewardLabel then
-		self._multiplierRewardLabel.Text = "x1 Multiplier (stacks)"
+		self._multiplierRewardLabel.Text = if hasDoubleRebirths then "+2 Rebirths (x2 Boost)" else "+1 Rebirth (stacks)"
 	end
 
 	if self._newMaxLevelLabel then
@@ -236,6 +246,14 @@ function RebirthViewBinder:_updateView(): ()
 			self._confirmButton.AutoButtonColor = false
 		end
 	end
+
+	-- 5. Notification Badge on RebirthPanelOpenButton (Active when at/above Max Level)
+	if not self._badge or not self._badge.Parent then
+		if self._openButton then
+			self._badge = NotificationBadgeUtil.findBadge(self._openButton, "Rebirth")
+		end
+	end
+	NotificationBadgeUtil.update(self._badge, canRebirth)
 end
 
 function RebirthViewBinder:_onConfirmClicked(): ()

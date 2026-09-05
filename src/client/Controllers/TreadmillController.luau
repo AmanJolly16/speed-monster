@@ -247,12 +247,31 @@ function TreadmillController:_attemptMount(beltPart: BasePart): ()
 					print(`GamePass lookup: success={infoPassSuccess}, info=`, passInfo)
 
 					if infoPassSuccess and passInfo and (not infoProdSuccess or (prodInfo and prodInfo.ProductType ~= "Developer Product")) then
-						print(`[TreadmillController] Detected GamePass ID {targetId}. Prompting PromptGamePassPurchase...`)
-						local promptOk, promptErr = pcall(function()
-							MarketplaceService:PromptGamePassPurchase(localPlayer, targetId)
+						-- Check if already owned before prompting to prevent "You already own this item" error
+						local alreadyOwns = false
+						local checkOk, owns = pcall(function()
+							return MarketplaceService:UserOwnsGamePassAsync(localPlayer.UserId, targetId)
 						end)
-						if not promptOk then
-							warn(`[TreadmillController] PromptGamePassPurchase error:`, promptErr)
+						if checkOk and owns then
+							alreadyOwns = true
+						end
+
+						if alreadyOwns then
+							print(`[TreadmillController] Player already owns GamePass {targetId}! Retrying mount...`)
+							task.wait(0.2)
+							local retryRes = WorldRemotes.RequestTreadmillMount:InvokeServer(treadmillId)
+							if retryRes and retryRes.success == true then
+								self:_startAFKGrind(treadmillId, beltPart, retryRes.stepsPerSecond or 4)
+								return
+							end
+						else
+							print(`[TreadmillController] Detected GamePass ID {targetId}. Prompting PromptGamePassPurchase...`)
+							local promptOk, promptErr = pcall(function()
+								MarketplaceService:PromptGamePassPurchase(localPlayer, targetId)
+							end)
+							if not promptOk then
+								warn(`[TreadmillController] PromptGamePassPurchase error:`, promptErr)
+							end
 						end
 					else
 						print(`[TreadmillController] Prompting PromptProductPurchase for Developer Product ID {targetId}...`)

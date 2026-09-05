@@ -106,14 +106,20 @@ function MathUtil.calculateSpeedRequiredForLevel(level: number): number
 	local growth = GameConfig.LEVEL_MULTIPLIER or 1.15
 	local base = GameConfig.BASE_LEVEL_XP or 100
 	local total = base * ((growth ^ (level - 1) - 1) / (growth - 1))
-	return math.floor(total)
+	return math.ceil(total)
 end
 
 --[[
-    Calculates current level given a total accumulated speed stat, capped at maxLevel.
-    Inverse of the geometric progression formula.
+    Calculates current level given a total accumulated speed stat, capped at maxLevel
+    (or uncapped if player owns UnlimitedLevels game pass).
+    Supports DoubleLevels game pass (+2 levels awarded per step interval: Level 1 -> 3 -> 5 -> 7 ... -> 25).
 ]]
-function MathUtil.calculateLevelFromSpeed(speedStat: number, maxLevel: number): number
+function MathUtil.calculateLevelFromSpeed(
+	speedStat: number,
+	maxLevel: number,
+	hasUnlimitedLevels: boolean?,
+	hasDoubleLevels: boolean?
+): number
 	local base = GameConfig.BASE_LEVEL_XP or 100
 	if speedStat < base then
 		return 1
@@ -122,8 +128,43 @@ function MathUtil.calculateLevelFromSpeed(speedStat: number, maxLevel: number): 
 	local growth = GameConfig.LEVEL_MULTIPLIER or 1.15
 	local ratio = ((growth - 1) * speedStat / base) + 1
 
-	local estimatedLevel = math.floor(math.log(ratio) / math.log(growth)) + 1
-	return math.clamp(estimatedLevel, 1, maxLevel)
+	local baseSteps = math.floor((math.log(ratio) / math.log(growth)) + 1e-4)
+	local estimatedLevel: number
+	if hasDoubleLevels == true then
+		-- Each single step interval awards +2 levels (Level 1 -> 3 -> 5 -> 7 ...)
+		estimatedLevel = 1 + (baseSteps * 2)
+	else
+		estimatedLevel = 1 + baseSteps
+	end
+
+	if hasUnlimitedLevels == true then
+		return math.max(1, estimatedLevel)
+	else
+		return math.clamp(estimatedLevel, 1, maxLevel)
+	end
+end
+
+--[[
+    Calculates the speed required for the current level start threshold and next level threshold.
+    Correctly accounts for DoubleLevels game pass (+2 levels awarded per step) so XP bar never breaks or gets stuck at 0.
+]]
+function MathUtil.calculateLevelXpBounds(level: number, hasDoubleLevels: boolean?): (number, number)
+	if level <= 1 then
+		local nextBase = MathUtil.calculateSpeedRequiredForLevel(2)
+		return 0, nextBase
+	end
+
+	local baseStep: number
+	if hasDoubleLevels == true then
+		-- When 2x Levels is active, Level = 1 + 2 * baseStep
+		baseStep = math.floor((level - 1) / 2)
+	else
+		baseStep = level - 1
+	end
+
+	local currentBase = MathUtil.calculateSpeedRequiredForLevel(baseStep + 1)
+	local nextBase = MathUtil.calculateSpeedRequiredForLevel(baseStep + 2)
+	return currentBase, nextBase
 end
 
 --[[

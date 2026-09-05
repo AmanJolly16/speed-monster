@@ -59,9 +59,10 @@ end
 local RaceService = {}
 RaceService.__index = RaceService
 
-function RaceService.new(playerDataService: any)
+function RaceService.new(playerDataService: any, monetizationService: any?)
 	local self = setmetatable({}, RaceService)
 	self._playerDataService = playerDataService
+	self._monetizationService = monetizationService
 	self._state = "Idle" :: RaceState
 	self._currentMapIndex = 1
 	self._currentMapName = ""
@@ -544,10 +545,19 @@ function RaceService:_handlePodiumAndRewards(mapName: string, activeRacers: { Pl
 	-- 1. Award Winners
 	for placing, player in ipairs(self._finishers) do
 		local reward = RaceConfig.PODIUM_REWARDS[placing]
-		local gemsAwarded = reward and reward.Gems or RaceConfig.PARTICIPATION_GEMS
+		local baseGems = reward and reward.Gems or RaceConfig.PARTICIPATION_GEMS
+		local baseGemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
+		local isPodium = placing <= 3
+		local racePassMult = if (isPodium and self._monetizationService and self._monetizationService:HasDoubleRaces(player)) then 2.0 else 1.0
+		local totalGemMult = baseGemMult * racePassMult
+		local gemsAwarded = math.floor(baseGems * totalGemMult)
+		local racesWonGain = if placing == 1 then (if (self._monetizationService and self._monetizationService:HasDoubleRaces(player)) then 2 else 1) else 0
 
 		self._playerDataService:Mutate(player, function(p)
 			p.Gems += gemsAwarded
+			if placing == 1 then
+				p.RacesWon = (p.RacesWon or 0) + racesWonGain
+			end
 		end)
 
 		table.insert(podiumResults, {
@@ -562,8 +572,11 @@ function RaceService:_handlePodiumAndRewards(mapName: string, activeRacers: { Pl
 	-- 2. Award Non-Finishing Participants
 	for _, player in ipairs(activeRacers) do
 		if not table.find(self._finishers, player) then
+			local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
+			local participantGems = math.floor(RaceConfig.PARTICIPATION_GEMS * gemMult)
+
 			self._playerDataService:Mutate(player, function(p)
-				p.Gems += RaceConfig.PARTICIPATION_GEMS
+				p.Gems += participantGems
 			end)
 
 			table.insert(podiumResults, {
@@ -571,7 +584,7 @@ function RaceService:_handlePodiumAndRewards(mapName: string, activeRacers: { Pl
 				DisplayName = player.DisplayName,
 				UserId = player.UserId,
 				Placing = 0, -- DNF / Participant
-				Gems = RaceConfig.PARTICIPATION_GEMS,
+				Gems = participantGems,
 			})
 		end
 	end

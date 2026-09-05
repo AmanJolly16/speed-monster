@@ -32,6 +32,7 @@ local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
 local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
 local MonetizationConfig = require(ReplicatedStorage.Shared.Config.MonetizationConfig)
 local ModalUtil = require(script.Parent.ModalUtil)
+local NotificationBadgeUtil = require(script.Parent.NotificationBadgeUtil)
 
 local localPlayer = Players.LocalPlayer
 
@@ -190,41 +191,8 @@ function WheelViewBinder:_bindHUDButton(): ()
 		end)
 	end
 
-	-- Attach Notification Badge (!) to FortuneButton
-	local badge = targetBtn:FindFirstChild("NotificationBadge") :: Frame?
-	if not badge then
-		badge = Instance.new("Frame")
-		badge.Name = "NotificationBadge"
-		badge.AnchorPoint = Vector2.new(1, 0)
-		badge.Position = UDim2.new(1, 4, 0, -4)
-		badge.Size = UDim2.new(0, 22, 0, 22)
-		badge.BackgroundColor3 = Color3.fromRGB(235, 59, 90) -- Vibrant Red
-		badge.ZIndex = math.max(targetBtn.ZIndex + 5, 60)
-		badge.Visible = false
-		badge.Parent = targetBtn
-
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(1, 0)
-		corner.Parent = badge
-
-		local stroke = Instance.new("UIStroke")
-		stroke.Thickness = 2
-		stroke.Color = Color3.fromRGB(255, 255, 255)
-		stroke.Parent = badge
-
-		local textLabel = Instance.new("TextLabel")
-		textLabel.Name = "Exclamation"
-		textLabel.Size = UDim2.new(1, 0, 1, 0)
-		textLabel.BackgroundTransparency = 1
-		textLabel.Font = Enum.Font.FredokaOne
-		textLabel.Text = "!"
-		textLabel.TextScaled = true
-		textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-		textLabel.ZIndex = badge.ZIndex + 1
-		textLabel.Parent = badge
-	end
-
-	self._badge = badge
+	-- Discover and bind user-created Studio notification badge / exclamation mark
+	self._badge = NotificationBadgeUtil.findBadge(targetBtn, "Fortune")
 end
 
 function WheelViewBinder:_buildModalDialog(mainGui: ScreenGui): ()
@@ -809,9 +777,10 @@ function WheelViewBinder:_updateControls(): ()
 	local totalAvailableSpins = (if isFree then 1 else 0) + paidSpins
 
 	-- Update the "!" badge on RightPanel -> RightBar -> FortuneButton
-	if self._badge then
-		self._badge.Visible = totalAvailableSpins > 0
+	if not self._badge or not self._badge.Parent then
+		self._badge = NotificationBadgeUtil.findBadge(self._openButton, "Fortune")
 	end
+	NotificationBadgeUtil.update(self._badge, totalAvailableSpins > 0)
 
 	if self._spinsCountLabel then
 		self._spinsCountLabel.Text = `You have: <font color="#f39c12"><b>{totalAvailableSpins} Spins</b></font>`

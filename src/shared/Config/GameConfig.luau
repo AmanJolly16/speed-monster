@@ -47,6 +47,7 @@ local GameConfig = {
 		Level = 1,
 		Rebirths = 0,
 		Gems = 0,
+		RacesWon = 0,
 
 		EquippedShoe = "Default",
 		OwnedShoes = { ["Default"] = true },
@@ -57,6 +58,7 @@ local GameConfig = {
 
 		UnlockedWorlds = { ["MainIsland"] = true, ["TreadmillWorld"] = true },
 		UnlockedTreadmills = {},
+		OwnedGamepasses = {},
 		CompletedObbyChests = {},
 
 		DailyLogin = {
@@ -70,6 +72,7 @@ local GameConfig = {
 			SessionPlaytime = 0,
 			CycleCount = 0,
 			LastCycleResetTimestamp = 0,
+			CycleCompletionTimestamp = 0,
 			SessionStart = 0,
 		},
 		Wheel = {

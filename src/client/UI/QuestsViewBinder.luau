@@ -18,6 +18,7 @@ local TweenService = game:GetService("TweenService")
 
 local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
 local ModalUtil = require(script.Parent.ModalUtil)
+local NotificationBadgeUtil = require(script.Parent.NotificationBadgeUtil)
 local QuestData = require(ReplicatedStorage.Shared.Config.QuestData)
 local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
 local StepFeedbackViewBinder = require(script.Parent.StepFeedbackViewBinder)
@@ -44,6 +45,7 @@ function QuestsViewBinder.new(dataController: any, questController: any)
 
 	-- Cached UI references
 	self._openButton = nil :: GuiButton?
+	self._badge = nil :: GuiObject?
 	self._modalFrame = nil :: GuiObject?
 	self._exitButton = nil :: GuiButton?
 	self._dailyTabButton = nil :: GuiButton?
@@ -110,7 +112,7 @@ function QuestsViewBinder:Start(): ()
 		self._modalFrame.Visible = false
 	end
 
-	-- Live countdown ticker
+	-- Live countdown ticker & badge refresh loop
 	local lastTicker = 0
 	table.insert(
 		self._connections,
@@ -119,6 +121,7 @@ function QuestsViewBinder:Start(): ()
 			if (now - lastTicker) >= 0.5 then
 				lastTicker = now
 				self:_updateTimer()
+				self:_updateBadge()
 			end
 		end)
 	)
@@ -134,7 +137,8 @@ function QuestsViewBinder:_attemptBind(): ()
 
 	-- 1. Find HUD Open Button
 	if not self._openButton or not self._openButton:IsDescendantOf(self._playerGui) then
-		local hudOpen = self._playerGui:FindFirstChild("QuestsPanelOpenButton", true)
+		local hudOpen = self._playerGui:FindFirstChild("QuestsOpenButton", true)
+			or self._playerGui:FindFirstChild("QuestsPanelOpenButton", true)
 			or self._playerGui:FindFirstChild("QuestsButton", true)
 			or self._playerGui:FindFirstChild("QuestButton", true)
 
@@ -153,6 +157,8 @@ function QuestsViewBinder:_attemptBind(): ()
 
 		if hudOpen and hudOpen:IsA("GuiButton") then
 			self._openButton = hudOpen
+			self._badge = NotificationBadgeUtil.findBadge(hudOpen, "Quests")
+
 			if self._openConn then
 				self._openConn:Disconnect()
 			end
@@ -423,6 +429,7 @@ end
 function QuestsViewBinder:_renderActiveQuests(): ()
 	self:_attemptBind()
 	self:_updateTabVisuals()
+	self:_updateBadge()
 
 	if not self._questContainer or not self._rewardContainer then
 		return
@@ -721,6 +728,16 @@ function QuestsViewBinder:_playClaimFeedback(questId: string, gemsAwarded: numbe
 			Color3.fromRGB(0, 150, 255)
 		)
 	end
+end
+
+function QuestsViewBinder:_updateBadge(): ()
+	if not self._badge or not self._badge.Parent then
+		if self._openButton then
+			self._badge = NotificationBadgeUtil.findBadge(self._openButton, "Quests")
+		end
+	end
+	local hasUnclaimed = self._questController and self._questController:HasUnclaimedCompletedQuests()
+	NotificationBadgeUtil.update(self._badge, hasUnclaimed == true)
 end
 
 function QuestsViewBinder:Destroy(): ()

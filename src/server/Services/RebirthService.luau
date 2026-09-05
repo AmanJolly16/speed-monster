@@ -15,9 +15,10 @@ local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
 local RebirthService = {}
 RebirthService.__index = RebirthService
 
-function RebirthService.new(playerDataService: any)
+function RebirthService.new(playerDataService: any, monetizationService: any?)
 	local self = setmetatable({}, RebirthService)
 	self._playerDataService = playerDataService
+	self._monetizationService = monetizationService
 
 	self.PlayerRebirthed = Signal.new() :: Signal.Signal<Player, number>
 
@@ -48,8 +49,10 @@ function RebirthService:ExecuteRebirth(player: Player): { success: boolean, mess
 		}
 	end
 
-	local newRebirthCount = profile.Rebirths + 1
-	local gemReward = newRebirthCount * GameConfig.REBIRTH_GEM_REWARD_BASE
+	local rebirthGain = if self._monetizationService and self._monetizationService:HasDoubleRebirths(player) then 2 else 1
+	local newRebirthCount = profile.Rebirths + rebirthGain
+	local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
+	local gemReward = math.floor(newRebirthCount * GameConfig.REBIRTH_GEM_REWARD_BASE * gemMult)
 	local newMaxLevel = MathUtil.calculateMaxLevel(newRebirthCount)
 
 	self._playerDataService:Mutate(player, function(p)
@@ -82,11 +85,11 @@ function RebirthService:ExecuteRebirth(player: Player): { success: boolean, mess
 		GemsAwarded = gemReward,
 	})
 
-	print(`[RebirthService] {player.Name} rebirthed! Total Rebirths: {newRebirthCount}`)
+	print(`[RebirthService] {player.Name} rebirthed! (+{rebirthGain} Rebirths) Total Rebirths: {newRebirthCount}`)
 
 	return {
 		success = true,
-		message = `Rebirthed successfully! +{gemReward} Gems awarded. New Level Cap: {newMaxLevel}.`,
+		message = `Rebirthed successfully! +{rebirthGain} Rebirths, +{gemReward} Gems awarded. New Level Cap: {newMaxLevel}.`,
 		newRebirths = newRebirthCount,
 	}
 end
@@ -101,8 +104,10 @@ function RebirthService:AwardFreeRebirth(player: Player): { success: boolean, me
 		return { success = false, message = "Profile not loaded." }
 	end
 
-	local newRebirthCount = profile.Rebirths + 1
-	local gemReward = newRebirthCount * GameConfig.REBIRTH_GEM_REWARD_BASE
+	local rebirthGain = if self._monetizationService and self._monetizationService:HasDoubleRebirths(player) then 2 else 1
+	local newRebirthCount = profile.Rebirths + rebirthGain
+	local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
+	local gemReward = math.floor(newRebirthCount * GameConfig.REBIRTH_GEM_REWARD_BASE * gemMult)
 	local newMaxLevel = MathUtil.calculateMaxLevel(newRebirthCount)
 
 	self._playerDataService:Mutate(player, function(p)
@@ -135,11 +140,11 @@ function RebirthService:AwardFreeRebirth(player: Player): { success: boolean, me
 		GemsAwarded = gemReward,
 	})
 
-	print(`[RebirthService] Awarded FREE Rebirth to {player.Name}! Total Rebirths: {newRebirthCount}`)
+	print(`[RebirthService] Awarded FREE Rebirth to {player.Name}! (+{rebirthGain} Rebirths) Total Rebirths: {newRebirthCount}`)
 
 	return {
 		success = true,
-		message = `Free Rebirth Granted! Total Rebirths: {newRebirthCount}, +{gemReward} Gems awarded! Speed reset to 0.`,
+		message = `Free Rebirth Granted! +{rebirthGain} Rebirths (Total: {newRebirthCount}), +{gemReward} Gems awarded! Speed reset to 0.`,
 		newRebirths = newRebirthCount,
 	}
 end

@@ -130,22 +130,28 @@ function PlayerDataService:Start(): ()
 
 		if RunService:IsStudio() then
 			player.Chatted:Connect(function(message)
-				local lower = string.lower(string.gsub(message, "^%s*(.-)%s*$", "%1"))
-				if lower == "/nuke" or lower == "/reset" then
+				local trimmed = string.gsub(message, "^%s*(.-)%s*$", "%1")
+				local lower = string.lower(trimmed)
+				local cmd = lower
+				if string.sub(cmd, 1, 1) == "/" or string.sub(cmd, 1, 1) == ";" or string.sub(cmd, 1, 1) == ":" then
+					cmd = string.sub(cmd, 2)
+				end
+
+				if cmd == "nuke" or cmd == "reset" or cmd == "resetdata" then
 					self:ResetData(player)
-				elseif lower == "/max" or lower == "/level25" then
+				elseif cmd == "max" or cmd == "level25" or cmd == "maxlevel" then
 					self:Mutate(player, function(p)
 						local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
 						p.Level = maxLevel
 						p.Speed = MathUtil.calculateSpeedRequiredForLevel(maxLevel)
 					end)
 					print(`[PlayerDataService Dev] Set {player.Name} to Max Level!`)
-				elseif lower == "/gems" or lower == "/addgems" then
+				elseif cmd == "gems" or cmd == "addgems" or cmd == "freegems" then
 					self:Mutate(player, function(p)
 						p.Gems += 50000
 					end)
 					print(`[PlayerDataService Dev] Granted 50,000 Gems to {player.Name}!`)
-				elseif lower == "/spin" or lower == "/freespin" or lower == "/resetspin" or lower == "/addspins" then
+				elseif cmd == "spin" or cmd == "freespin" or cmd == "resetspin" or cmd == "addspins" then
 					self:Mutate(player, function(p)
 						if not p.Wheel then
 							p.Wheel = { LastFreeSpinTimestamp = 0, AvailablePaidSpins = 0 }
@@ -154,7 +160,7 @@ function PlayerDataService:Start(): ()
 						p.Wheel.AvailablePaidSpins = (p.Wheel.AvailablePaidSpins or 0) + 5
 					end)
 					print(`[PlayerDataService Dev] Reset wheel cooldown & granted +5 spins to {player.Name}!`)
-				elseif lower == "/daily" or lower == "/resetdaily" then
+				elseif cmd == "daily" or cmd == "resetdaily" then
 					self:Mutate(player, function(p)
 						if not p.DailyLogin then
 							p.DailyLogin = { CurrentDay = 1, LastClaimTimestamp = 0, Streak = 1, Completed = false }
@@ -163,7 +169,7 @@ function PlayerDataService:Start(): ()
 						p.DailyLogin.Completed = false
 					end)
 					print(`[PlayerDataService Dev] Reset daily login cooldown for {player.Name}!`)
-				elseif lower == "/playtime" or lower == "/addplaytime" or lower == "/time" then
+				elseif cmd == "playtime" or cmd == "addplaytime" or cmd == "time" then
 					self:Mutate(player, function(p)
 						if not p.PlaytimeRewards then
 							p.PlaytimeRewards = { ClaimedTiers = {}, SessionPlaytime = 0, CycleCount = 0, LastCycleResetTimestamp = 0, SessionStart = 0 }
@@ -240,10 +246,74 @@ function PlayerDataService:_loadProfile(player: Player): ()
 	reconcile(data, GameConfig.DEFAULT_PROFILE)
 	self._data[player] = data
 
+	-- Initialize Roblox CoreGui leaderstats
+	self:_setupLeaderstats(player, data)
+
 	-- Sync to client
 	PlayerRemotes.SyncData:FireClient(player, { Data = data })
 	self.ProfileLoaded:Fire(player, data)
 	print(`[PlayerDataService] Loaded profile for {player.Name} (UserId: {player.UserId})`)
+end
+
+--[[
+    Creates the official Roblox leaderstats folder and columns (Speed, Gems, Rebirths, Races Won)
+]]
+function PlayerDataService:_setupLeaderstats(player: Player, data: PlayerProfile): ()
+	local leaderstats = player:FindFirstChild("leaderstats") :: Folder?
+	if not leaderstats then
+		leaderstats = Instance.new("Folder")
+		leaderstats.Name = "leaderstats"
+		leaderstats.Parent = player
+	end
+
+	local function getOrMakeInt(name: string, initialVal: number): IntValue
+		local val = leaderstats:FindFirstChild(name) :: IntValue?
+		if not val then
+			val = Instance.new("IntValue")
+			val.Name = name
+			val.Value = math.floor(initialVal)
+			val.Parent = leaderstats
+		else
+			val.Value = math.floor(initialVal)
+		end
+		return val
+	end
+
+	getOrMakeInt("Speed", data.Speed or 0)
+	getOrMakeInt("Gems", data.Gems or 0)
+	getOrMakeInt("Rebirths", data.Rebirths or 0)
+	getOrMakeInt("Races Won", data.RacesWon or 0)
+end
+
+--[[
+    Updates values in the player's leaderstats folder.
+]]
+function PlayerDataService:_updateLeaderstats(player: Player, data: PlayerProfile): ()
+	local leaderstats = player:FindFirstChild("leaderstats")
+	if not leaderstats then
+		self:_setupLeaderstats(player, data)
+		return
+	end
+
+	local speedVal = leaderstats:FindFirstChild("Speed") :: IntValue?
+	if speedVal then
+		speedVal.Value = math.floor(data.Speed or 0)
+	end
+
+	local gemsVal = leaderstats:FindFirstChild("Gems") :: IntValue?
+	if gemsVal then
+		gemsVal.Value = math.floor(data.Gems or 0)
+	end
+
+	local rebirthsVal = leaderstats:FindFirstChild("Rebirths") :: IntValue?
+	if rebirthsVal then
+		rebirthsVal.Value = math.floor(data.Rebirths or 0)
+	end
+
+	local racesWonVal = leaderstats:FindFirstChild("Races Won") :: IntValue?
+	if racesWonVal then
+		racesWonVal.Value = math.floor(data.RacesWon or 0)
+	end
 end
 
 function PlayerDataService:_unloadProfile(player: Player): ()
@@ -276,6 +346,9 @@ function PlayerDataService:Mutate(player: Player, mutator: (profile: PlayerProfi
 	if newSpeed > oldSpeed then
 		self.SpeedGained:Fire(player, newSpeed - oldSpeed)
 	end
+
+	-- Update Roblox default leaderstats
+	self:_updateLeaderstats(player, data)
 
 	PlayerRemotes.SyncData:FireClient(player, { Data = data })
 	return true

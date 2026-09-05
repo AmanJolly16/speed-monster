@@ -28,6 +28,7 @@ local WheelControllerModule = require(ControllersFolder:WaitForChild("WheelContr
 local MonetizationControllerModule = require(ControllersFolder:WaitForChild("MonetizationController") :: ModuleScript)
 local UIControllerModule = require(ControllersFolder:WaitForChild("UIController") :: ModuleScript)
 local AudioControllerModule = require(ControllersFolder:WaitForChild("AudioController") :: ModuleScript)
+local LeaderboardControllerModule = require(ControllersFolder:WaitForChild("LeaderboardController") :: ModuleScript)
 
 print("[Client] Initializing SpeedMonster controllers...")
 
@@ -40,13 +41,14 @@ local rebirthController = RebirthControllerModule.new(dataController)
 local movementController = MovementControllerModule.new(dataController, settingsController)
 local worldController = WorldControllerModule.new(dataController)
 local treadmillController = TreadmillControllerModule.new(dataController, settingsController)
-local monetizationController = MonetizationControllerModule.new()
+local monetizationController = MonetizationControllerModule.new(dataController)
 local collectibleController = CollectibleControllerModule.new(dataController, monetizationController)
 local rampAndHoopController = RampAndHoopControllerModule.new(dataController, monetizationController)
 local raceController = RaceControllerModule.new()
 local rewardController = RewardControllerModule.new(dataController)
 local questController = QuestControllerModule.new(dataController)
 local wheelController = WheelControllerModule.new(dataController)
+local leaderboardController = LeaderboardControllerModule.new()
 local uiController = UIControllerModule.new(dataController, rebirthController, equipmentController, raceController, questController, wheelController, rewardController)
 local audioController = AudioControllerModule.new(dataController, settingsController)
 
@@ -65,6 +67,7 @@ local controllers = {
 	rewardController,
 	questController,
 	wheelController,
+	leaderboardController,
 	monetizationController,
 	uiController,
 	audioController,
