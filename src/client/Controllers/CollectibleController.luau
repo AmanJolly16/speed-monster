@@ -20,6 +20,7 @@ local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
 local MultiplierUtil = require(ReplicatedStorage.Shared.Utility.MultiplierUtil)
 local ShoeData = require(ReplicatedStorage.Shared.Config.ShoeData)
 local TrailData = require(ReplicatedStorage.Shared.Config.TrailData)
+local AuraData = require(ReplicatedStorage.Shared.Config.AuraData)
 local OrbConfig = require(ReplicatedStorage.Shared.Config.OrbConfig)
 local WorldRemotes = require(ReplicatedStorage.Shared.Utility.Network.WorldRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
@@ -118,7 +119,7 @@ function CollectibleController:Start(): ()
 			local vacuumRadiusSq = vacuumRadius * vacuumRadius
 
 			for id, orb in pairs(self._orbs) do
-				if orb.IsClaimed or not orb.PrimaryPart or not orb.PrimaryPart.Parent then
+				if orb.IsClaimed or not orb.PrimaryPart or not orb.PrimaryPart.Parent or not orb.PrimaryPart:IsDescendantOf(Workspace) then
 					continue
 				end
 
@@ -214,14 +215,17 @@ function CollectibleController:_claimOrb(orb: TrackedOrb): ()
 		if profile then
 			local shoeDef = ShoeData.getShoe(profile.EquippedShoe or "Default")
 			local trailDef = TrailData.getTrail(profile.EquippedTrail or "None")
+			local auraDef = AuraData.getAura(profile.EquippedAura or "None")
 			local shoeMult = shoeDef and shoeDef.Multiplier or 1.0
 			local trailMult = trailDef and trailDef.Multiplier or 1.0
+			local auraMult = auraDef and auraDef.Multiplier or 1.0
 			local speedPassMult = self._monetizationController and self._monetizationController:GetSpeedMultiplier() or 1.0
 
 			finalReward = MultiplierUtil.calculateSpeedGain(orbDef.BaseReward, {
 				Rebirths = profile.Rebirths,
 				ShoeMultiplier = shoeMult,
 				TrailMultiplier = trailMult,
+				AuraMultiplier = auraMult,
 				GamepassMultiplier = speedPassMult,
 			})
 		end

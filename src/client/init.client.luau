@@ -29,6 +29,9 @@ local MonetizationControllerModule = require(ControllersFolder:WaitForChild("Mon
 local UIControllerModule = require(ControllersFolder:WaitForChild("UIController") :: ModuleScript)
 local AudioControllerModule = require(ControllersFolder:WaitForChild("AudioController") :: ModuleScript)
 local LeaderboardControllerModule = require(ControllersFolder:WaitForChild("LeaderboardController") :: ModuleScript)
+local ChatControllerModule = require(ControllersFolder:WaitForChild("ChatController") :: ModuleScript)
+local OverheadControllerModule = require(ControllersFolder:WaitForChild("OverheadController") :: ModuleScript)
+local ZoneControllerModule = require(ControllersFolder:WaitForChild("ZoneController") :: ModuleScript)
 
 print("[Client] Initializing SpeedMonster controllers...")
 
@@ -39,18 +42,21 @@ local equipmentController = EquipmentControllerModule.new(dataController)
 local shoePadController = ShoePadControllerModule.new(dataController)
 local rebirthController = RebirthControllerModule.new(dataController)
 local movementController = MovementControllerModule.new(dataController, settingsController)
-local worldController = WorldControllerModule.new(dataController)
+local raceController = RaceControllerModule.new()
+local zoneController = ZoneControllerModule.new(raceController)
+local worldController = WorldControllerModule.new(dataController, zoneController)
 local treadmillController = TreadmillControllerModule.new(dataController, settingsController)
 local monetizationController = MonetizationControllerModule.new(dataController)
 local collectibleController = CollectibleControllerModule.new(dataController, monetizationController)
 local rampAndHoopController = RampAndHoopControllerModule.new(dataController, monetizationController)
-local raceController = RaceControllerModule.new()
 local rewardController = RewardControllerModule.new(dataController)
 local questController = QuestControllerModule.new(dataController)
 local wheelController = WheelControllerModule.new(dataController)
 local leaderboardController = LeaderboardControllerModule.new()
-local uiController = UIControllerModule.new(dataController, rebirthController, equipmentController, raceController, questController, wheelController, rewardController)
+local uiController = UIControllerModule.new(dataController, rebirthController, equipmentController, raceController, questController, wheelController, rewardController, monetizationController, leaderboardController)
 local audioController = AudioControllerModule.new(dataController, settingsController)
+local chatController = ChatControllerModule.new(dataController, monetizationController)
+local overheadController = OverheadControllerModule.new()
 
 local controllers = {
 	dataController,
@@ -59,6 +65,7 @@ local controllers = {
 	shoePadController,
 	rebirthController,
 	movementController,
+	zoneController,
 	worldController,
 	treadmillController,
 	collectibleController,
@@ -71,6 +78,8 @@ local controllers = {
 	monetizationController,
 	uiController,
 	audioController,
+	chatController,
+	overheadController,
 }
 
 -- 2. Init phase (wire internal signals & network listeners)

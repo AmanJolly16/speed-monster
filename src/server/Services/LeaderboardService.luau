@@ -13,6 +13,7 @@
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local UserService = game:GetService("UserService")
 
 local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
@@ -62,7 +63,7 @@ function LeaderboardService:Init(): ()
 		return self:GetAllLeaderboardData()
 	end
 
-	-- 3. Track player connections for flushing
+	-- 3. Track player connections for flushing & rank tags
 	table.insert(
 		self._connections,
 		Players.PlayerAdded:Connect(function(player)
@@ -72,6 +73,8 @@ function LeaderboardService:Init(): ()
 				Rebirths = 0,
 				RacesWon = 0,
 			}
+			self:_setupPlayerChatCommands(player)
+			self:_updatePlayerRank(player)
 		end)
 	)
 
@@ -82,6 +85,17 @@ function LeaderboardService:Init(): ()
 			self._lastFlushedScores[player] = nil
 		end)
 	)
+
+	for _, player in Players:GetPlayers() do
+		self._lastFlushedScores[player] = {
+			Speed = 0,
+			Gems = 0,
+			Rebirths = 0,
+			RacesWon = 0,
+		}
+		self:_setupPlayerChatCommands(player)
+		self:_updatePlayerRank(player)
+	end
 
 	game:BindToClose(function()
 		for _, player in Players:GetPlayers() do
@@ -144,8 +158,8 @@ function LeaderboardService:_flushPlayer(player: Player): ()
 	end
 
 	local currentScores: { [LeaderboardCategory]: number } = {
-		Speed = math.max(0, math.floor(profile.Speed or 0)),
-		Gems = math.max(0, math.floor(profile.Gems or 0)),
+		Speed = math.max(0, math.floor(profile.TotalSpeedEarned or profile.Speed or 0)),
+		Gems = math.max(0, math.floor(profile.TotalGemsEarned or profile.Gems or 0)),
 		Rebirths = math.max(0, math.floor(profile.Rebirths or 0)),
 		RacesWon = math.max(0, math.floor(profile.RacesWon or 0)),
 	}
@@ -232,6 +246,10 @@ function LeaderboardService:_refreshAllLeaderboards(): ()
 	-- Broadcast updated global rankings to all connected clients
 	local payload = self:GetAllLeaderboardData()
 	LeaderboardRemotes.LeaderboardDataUpdated:FireAllClients(payload)
+
+	-- Update online player rank tags
+	self:_updateOnlinePlayerRanks()
+
 	print("[LeaderboardService] Global Leaderboards refreshed and published to all clients.")
 end
 
@@ -295,6 +313,111 @@ function LeaderboardService:GetAllLeaderboardData(): { [string]: LeaderboardCate
 	end
 
 	return payload
+end
+
+--[[
+    Evaluates each online player's highest (lowest numerical) leaderboard rank across all 4 categories.
+    If in Top 100, sets replicated attributes LeaderboardTag, LeaderboardRank, LeaderboardCategory.
+]]
+function LeaderboardService:_updateOnlinePlayerRanks(): ()
+	for _, player in Players:GetPlayers() do
+		self:_updatePlayerRank(player)
+	end
+end
+
+function LeaderboardService:_updatePlayerRank(player: Player): ()
+	local bestRank: number? = nil
+	local bestCategory: LeaderboardCategory? = nil
+	local bestIcon: string? = nil
+
+	for category, def in pairs(LeaderboardConfig.Categories) do
+		local entries = self._cache[category]
+		if entries then
+			for rank, entry in ipairs(entries) do
+				if entry.UserId == player.UserId then
+					if not bestRank or rank < bestRank then
+						bestRank = rank
+						bestCategory = category
+						bestIcon = def.Icon
+					end
+					break
+				end
+			end
+		end
+	end
+
+	if bestRank and bestRank <= LeaderboardConfig.TOP_COUNT and bestIcon then
+		local tag = `[{bestIcon} #{bestRank}]`
+		player:SetAttribute("LeaderboardTag", tag)
+		player:SetAttribute("LeaderboardRank", bestRank)
+		player:SetAttribute("LeaderboardCategory", bestCategory)
+		player:SetAttribute("LeaderboardIcon", bestIcon)
+	else
+		-- Preserve manual debug override if present in Studio
+		if not player:GetAttribute("IsManualRank") then
+			player:SetAttribute("LeaderboardTag", nil)
+			player:SetAttribute("LeaderboardRank", nil)
+			player:SetAttribute("LeaderboardCategory", nil)
+			player:SetAttribute("LeaderboardIcon", nil)
+		end
+	end
+end
+
+--[[
+    Chat command setup for developer testing (;setrank, /setrank, ;clearrank).
+]]
+function LeaderboardService:_setupPlayerChatCommands(player: Player): ()
+	player.Chatted:Connect(function(msg: string)
+		if not RunService:IsStudio() then
+			return
+		end
+
+		local trimmed = string.gsub(msg, "^%s*(.-)%s*$", "%1")
+		local lower = string.lower(trimmed)
+
+		local firstWord = string.split(lower, " ")[1] or ""
+		local prefix = string.sub(firstWord, 1, 1)
+		local baseWord = if prefix == "/" or prefix == ";" or prefix == ":" then string.sub(firstWord, 2) else firstWord
+
+		if baseWord == "setrank" or baseWord == "rank" then
+			local args = string.split(trimmed, " ")
+			local catArg = string.lower(args[2] or "speed")
+			local rankNum = tonumber(args[3]) or 5
+
+			local matchedCategory: LeaderboardCategory = "Speed"
+			local matchedIcon = "⚡"
+
+			if string.find(catArg, "gem") then
+				matchedCategory = "Gems"
+				matchedIcon = "💎"
+			elseif string.find(catArg, "rebirth") then
+				matchedCategory = "Rebirths"
+				matchedIcon = "🔄"
+			elseif string.find(catArg, "race") or string.find(catArg, "win") then
+				matchedCategory = "RacesWon"
+				matchedIcon = "🏆"
+			else
+				matchedCategory = "Speed"
+				matchedIcon = "⚡"
+			end
+
+			local tag = `[{matchedIcon} #{rankNum}]`
+			player:SetAttribute("LeaderboardTag", tag)
+			player:SetAttribute("LeaderboardRank", rankNum)
+			player:SetAttribute("LeaderboardCategory", matchedCategory)
+			player:SetAttribute("LeaderboardIcon", matchedIcon)
+			player:SetAttribute("IsManualRank", true)
+
+			print(`[LeaderboardService] 🛠️ [DEV COMMAND] Set Top 100 Rank tag to '{tag}' ({matchedCategory} #{rankNum}) for '{player.Name}'!`)
+		elseif baseWord == "clearrank" or baseWord == "resetrank" then
+			player:SetAttribute("LeaderboardTag", nil)
+			player:SetAttribute("LeaderboardRank", nil)
+			player:SetAttribute("LeaderboardCategory", nil)
+			player:SetAttribute("LeaderboardIcon", nil)
+			player:SetAttribute("IsManualRank", nil)
+			print(`[LeaderboardService] 🛠️ [DEV COMMAND] Cleared Leaderboard Rank tag for '{player.Name}'!`)
+		end
+	end)
 end
 
 function LeaderboardService:Destroy(): ()

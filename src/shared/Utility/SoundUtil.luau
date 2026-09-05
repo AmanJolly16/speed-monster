@@ -14,7 +14,7 @@ local FALLBACK_SOUND_IDS: { [string]: string } = {
 	LevelUp = "rbxassetid://5153734608",
 	RebirthAudio = "rbxassetid://5153734608",
 	ClickOnUi = "rbxassetid://6895079853",
-	ClaimingHoop = "rbxassetid://9114223170",
+	ClaimingHoop = "rbxassetid://9069609200",
 	CollectingOrbs = "rbxassetid://9069609200",
 	CollectingGems = "rbxassetid://9069609200",
 }

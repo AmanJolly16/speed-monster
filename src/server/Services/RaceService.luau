@@ -522,13 +522,25 @@ function RaceService:_wireFinishLine(finishTriggers: { BasePart }, activeRacers:
 				table.insert(self._finishers, player)
 				print(`[RaceService] Racer '{player.Name}' crossed finish line! Placing: {placing}`)
 
-				-- Instant return teleport to saved pre-race coordinates so finished racer cannot roam the course
+				-- 1. Notify finisher's client immediately so ZoneController restores MAIN_MAP
+				RaceRemotes.RaceFinished:FireClient(player, {
+					Finished = true,
+					Placing = placing,
+					MapName = mapModel.Name,
+				})
+
+				-- 2. Teleport racer back to the main island immediately
 				local savedPos = self._savedPositions[player]
 				if character and character.PrimaryPart then
 					if savedPos then
-						character:PivotTo(savedPos)
+						character:PivotTo(savedPos + Vector3.new(0, 3.5, 0))
 					else
-						character:PivotTo(CFrame.new(0, 5, 0))
+						local spawnLoc = Workspace:FindFirstChildOfClass("SpawnLocation") or Workspace:FindFirstChild("SpawnLocation", true) :: BasePart?
+						if spawnLoc and spawnLoc:IsA("BasePart") then
+							character:PivotTo(spawnLoc.CFrame + Vector3.new(0, 4.0, 0))
+						else
+							character:PivotTo(CFrame.new(0, 50, 0))
+						end
 					end
 				end
 				self:_restorePlayerSpeed(player)
@@ -604,19 +616,21 @@ end
 
 function RaceService:_returnRacers(activeRacers: { Player }): ()
 	for _, player in ipairs(activeRacers) do
-		-- Teleport any racers who have not yet been returned (e.g. DNF participants)
-		if not table.find(self._finishers, player) then
-			local character = player.Character
-			if character and character.PrimaryPart then
-				local savedPos = self._savedPositions[player]
-				if savedPos then
-					character:PivotTo(savedPos)
+		local character = player.Character
+		if character and character.PrimaryPart then
+			local savedPos = self._savedPositions[player]
+			if savedPos then
+				character:PivotTo(savedPos + Vector3.new(0, 3.5, 0))
+			else
+				local spawnLoc = Workspace:FindFirstChildOfClass("SpawnLocation") or Workspace:FindFirstChild("SpawnLocation", true) :: BasePart?
+				if spawnLoc and spawnLoc:IsA("BasePart") then
+					character:PivotTo(spawnLoc.CFrame + Vector3.new(0, 4.0, 0))
 				else
-					character:PivotTo(CFrame.new(0, 5, 0))
+					character:PivotTo(CFrame.new(0, 50, 0))
 				end
 			end
-			self:_restorePlayerSpeed(player)
 		end
+		self:_restorePlayerSpeed(player)
 	end
 end
 

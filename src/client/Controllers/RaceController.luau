@@ -53,9 +53,15 @@ function RaceController:Init(): ()
 
 	RaceRemotes.RaceFinished.OnClientEvent:Connect(function(payload: unknown)
 		print("[RaceController] Received RaceFinished event:", payload)
-		if typeof(payload) == "table" and typeof((payload :: any).Podium) == "table" then
-			local mapName = (payload :: any).MapName or self._currentMapName
-			self.PodiumReceived:Fire((payload :: any).Podium, mapName)
+		if typeof(payload) == "table" then
+			if (payload :: any).Finished == true then
+				self._isJoined = false
+				self.RaceEnded:Fire()
+			end
+			if typeof((payload :: any).Podium) == "table" then
+				local mapName = (payload :: any).MapName or self._currentMapName
+				self.PodiumReceived:Fire((payload :: any).Podium, mapName)
+			end
 		end
 	end)
 end
@@ -91,6 +97,7 @@ function RaceController:_handleStatePayload(payload: any): ()
 
 	if state == "Idle" then
 		self._isJoined = false
+		self.RaceEnded:Fire()
 		self.IdleCountdownStarted:Fire(duration, mapName)
 	elseif state == "Invite" then
 		self._isJoined = false
@@ -99,7 +106,8 @@ function RaceController:_handleStatePayload(payload: any): ()
 		self.CountdownStarted:Fire(duration, mapName)
 	elseif state == "ActiveRace" then
 		self.RaceStarted:Fire(duration, mapName)
-	elseif state == "Ended" or state == "Podium" then
+	elseif state == "Ended" then
+		self._isJoined = false
 		self.RaceEnded:Fire()
 	end
 end

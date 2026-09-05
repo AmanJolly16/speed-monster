@@ -20,6 +20,7 @@ local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
 local MultiplierUtil = require(ReplicatedStorage.Shared.Utility.MultiplierUtil)
 local ShoeData = require(ReplicatedStorage.Shared.Config.ShoeData)
 local TrailData = require(ReplicatedStorage.Shared.Config.TrailData)
+local AuraData = require(ReplicatedStorage.Shared.Config.AuraData)
 local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
 local WorldConfig = require(ReplicatedStorage.Shared.Config.WorldConfig)
 local WorldRemotes = require(ReplicatedStorage.Shared.Utility.Network.WorldRemotes)
@@ -386,12 +387,17 @@ function RampAndHoopController:_setupHoopBillboard(inst: Instance, primaryPart: 
 	end
 
 	local _, hoopColor, readyText = getHoopRewardInfo(inst, primaryPart)
+	local hoopData = self._hoopRegistry[inst]
+	local radius = hoopData and hoopData.radius or 12
+
+	local bbWidth = math.clamp(radius * 1.8, 20.0, 36.0)
+	local bbHeight = math.clamp(radius * 0.6, 6.5, 12.0)
 
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = `HoopBillboard_{inst.Name}`
-	billboard.Size = UDim2.new(0, 130, 0, 36)
+	billboard.Size = UDim2.new(bbWidth, 0, bbHeight, 0) -- Sized in 3D World Studs to fit boldly inside the hoop
 	billboard.AlwaysOnTop = true
-	billboard.MaxDistance = 300 -- Visible from far across the island
+	billboard.MaxDistance = 250 -- Clear visibility across approach distance
 	billboard.Adornee = primaryPart
 	billboard.LightInfluence = 0
 	billboard.Enabled = true -- Visible when ready
@@ -406,7 +412,7 @@ function RampAndHoopController:_setupHoopBillboard(inst: Instance, primaryPart: 
 	label.Text = readyText
 
 	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 3.0
+	stroke.Thickness = 3.5
 	stroke.Color = Color3.fromRGB(10, 10, 15)
 	stroke.Parent = label
 
@@ -576,7 +582,7 @@ function RampAndHoopController:_startHoopCooldownCountdown(inst: Instance, prima
 
 	if billboard then
 		local timerLabel = billboard:FindFirstChild("TimerLabel") :: TextLabel?
-		billboard.MaxDistance = 140 -- Cooldown visible when approaching
+		billboard.MaxDistance = 250 -- Cooldown visible when approaching
 		billboard.Enabled = true
 
 		local duration = self:_getHoopCooldown()
@@ -601,8 +607,8 @@ function RampAndHoopController:_startHoopCooldownCountdown(inst: Instance, prima
 				task.wait(0.03) -- 30 FPS update for live millisecond precision (5:00, 4:99 or 2:50, 2:49...)
 			end
 
-			-- Cooldown finished: restore "+X Speed" label and extended viewing distance (300 studs)
-			billboard.MaxDistance = 300
+			-- Cooldown finished: restore "+X Speed" label and viewing distance (250 studs)
+			billboard.MaxDistance = 250
 			if timerLabel then
 				timerLabel.Text = readyText
 				timerLabel.TextColor3 = hoopColor
@@ -640,14 +646,17 @@ function RampAndHoopController:_onHoopCollected(position: Vector3, color: Color3
 		if profile then
 			local shoeDef = ShoeData.getShoe(profile.EquippedShoe or "Default")
 			local trailDef = TrailData.getTrail(profile.EquippedTrail or "None")
+			local auraDef = AuraData.getAura(profile.EquippedAura or "None")
 			local shoeMult = shoeDef and shoeDef.Multiplier or 1.0
 			local trailMult = trailDef and trailDef.Multiplier or 1.0
+			local auraMult = auraDef and auraDef.Multiplier or 1.0
 			local speedPassMult = self._monetizationController and self._monetizationController:GetSpeedMultiplier() or 1.0
 
 			finalSpeedReward = MultiplierUtil.calculateSpeedGain(base, {
 				Rebirths = profile.Rebirths,
 				ShoeMultiplier = shoeMult,
 				TrailMultiplier = trailMult,
+				AuraMultiplier = auraMult,
 				GamepassMultiplier = speedPassMult,
 			})
 		end

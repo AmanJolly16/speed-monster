@@ -18,6 +18,7 @@ export type TreadmillDefinition = {
 	DisplayName: string,
 	Aliases: { string },
 	StepsPerSecond: number, -- How many steps awarded per second (e.g. 5 = 5 steps/sec)
+	PopupsPerSecond: number, -- How many floating UI popups to spawn per second (2-3 slow, 5-7 mid, 10-12 fast)
 	BaseSpeedPerStep: number, -- Multiplier granted per step before player multipliers (1x, 2x, 4x, 6x, 10x, 5x, 20x, 50x)
 	RequiredRebirths: number, -- Minimum rebirths required to use (for free progression treadmills)
 	IsRobux: boolean, -- Whether this treadmill requires a one-time DevProduct purchase
@@ -33,6 +34,7 @@ local TREADMILL_CATALOG: { [string]: TreadmillDefinition } = {
 		DisplayName = "Green Treadmill",
 		Aliases = { "GreenTreadmill", "Green Treadmill", "Green", "Starter", "Basic" },
 		StepsPerSecond = 2, -- 1 step every 500ms
+		PopupsPerSecond = 2, -- 2 popups/sec
 		BaseSpeedPerStep = 1, -- 1x Multiplier
 		RequiredRebirths = 0,
 		IsRobux = false,
@@ -44,6 +46,7 @@ local TREADMILL_CATALOG: { [string]: TreadmillDefinition } = {
 		DisplayName = "Blue Treadmill",
 		Aliases = { "BlueTreadmill", "Blue Treadmill", "Blue", "CyanTreadmill" },
 		StepsPerSecond = 4, -- 1 step every 250ms
+		PopupsPerSecond = 3, -- 3 popups/sec
 		BaseSpeedPerStep = 2, -- 2x Multiplier
 		RequiredRebirths = 2,
 		IsRobux = false,
@@ -55,6 +58,7 @@ local TREADMILL_CATALOG: { [string]: TreadmillDefinition } = {
 		DisplayName = "Red Treadmill",
 		Aliases = { "RedTreadmill", "Red Treadmill", "Red" },
 		StepsPerSecond = 6, -- 1 step every 166ms
+		PopupsPerSecond = 4, -- 4 popups/sec
 		BaseSpeedPerStep = 4, -- 4x Multiplier
 		RequiredRebirths = 4,
 		IsRobux = false,
@@ -66,6 +70,7 @@ local TREADMILL_CATALOG: { [string]: TreadmillDefinition } = {
 		DisplayName = "Black Treadmill",
 		Aliases = { "BlackTreadmill", "Black Treadmill", "Black" },
 		StepsPerSecond = 8, -- 1 step every 125ms
+		PopupsPerSecond = 5, -- 5 popups/sec
 		BaseSpeedPerStep = 6, -- 6x Multiplier
 		RequiredRebirths = 6,
 		IsRobux = false,
@@ -77,6 +82,7 @@ local TREADMILL_CATALOG: { [string]: TreadmillDefinition } = {
 		DisplayName = "Purple Treadmill",
 		Aliases = { "PurpleTreadmill", "Purple Treadmill", "Purple" },
 		StepsPerSecond = 12, -- 1 step every 83ms
+		PopupsPerSecond = 6, -- 6 popups/sec
 		BaseSpeedPerStep = 10, -- 10x Multiplier
 		RequiredRebirths = 10,
 		IsRobux = false,
@@ -90,6 +96,7 @@ local TREADMILL_CATALOG: { [string]: TreadmillDefinition } = {
 		DisplayName = "Silver Treadmill (Robux)",
 		Aliases = { "SilverTreadmillRobux", "Silver Treadmill", "Silver", "SilverTreadmill" },
 		StepsPerSecond = 15,
+		PopupsPerSecond = 6, -- 6 popups/sec
 		BaseSpeedPerStep = 5, -- 5x Multiplier
 		RequiredRebirths = 0,
 		IsRobux = true,
@@ -112,6 +119,7 @@ local TREADMILL_CATALOG: { [string]: TreadmillDefinition } = {
 			"PurpleTreadmill",
 		},
 		StepsPerSecond = 25,
+		PopupsPerSecond = 7, -- 7 popups/sec
 		BaseSpeedPerStep = 20, -- 20x Multiplier
 		RequiredRebirths = 0,
 		IsRobux = true,
@@ -124,6 +132,7 @@ local TREADMILL_CATALOG: { [string]: TreadmillDefinition } = {
 		DisplayName = "Golden Treadmill (Robux)",
 		Aliases = { "GoldenTreadmillRobux", "Golden Treadmill", "Gold Treadmill", "Gold", "Golden" },
 		StepsPerSecond = 40,
+		PopupsPerSecond = 8, -- 8 popups/sec (Max cap)
 		BaseSpeedPerStep = 50, -- 50x Multiplier
 		RequiredRebirths = 0,
 		IsRobux = true,

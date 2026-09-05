@@ -17,9 +17,10 @@ local localPlayer = Players.LocalPlayer
 local WorldController = {}
 WorldController.__index = WorldController
 
-function WorldController.new(dataController: any)
+function WorldController.new(dataController: any, zoneController: any?)
 	local self = setmetatable({}, WorldController)
 	self._dataController = dataController
+	self._zoneController = zoneController
 	self._currentTreadmillTier = nil :: number?
 	self._connections = {} :: { RBXScriptConnection }
 

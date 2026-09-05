@@ -74,9 +74,7 @@ function StepFeedbackViewBinder.new(dataController: any)
 	self._template = nil :: GuiObject?
 	self._connections = {} :: { RBXScriptConnection }
 
-	-- High-frequency batch queue for fast treadmills
-	self._accumulatedTreadmillGain = 0
-	self._lastPopupTime = 0
+	self._lastTreadmillGainTime = 0
 	self._stepCounter = 0
 	self._nextTrigger = math.random(2, 3)
 
@@ -93,34 +91,24 @@ function StepFeedbackViewBinder:Init(): ()
 		self:_locateTemplate()
 	end)
 
-	-- Direct Treadmill step event listener: queues speed gain and displays batched popup
+	-- Direct Treadmill step event listener: displays consistent, exact speed popup on each tick
 	WorldRemotes.TreadmillStep.OnClientEvent:Connect(function(speedGain: number)
 		if speedGain > 0 then
-			self._accumulatedTreadmillGain += speedGain
-			self:_processPendingFeedback()
+			self._lastTreadmillGainTime = os.clock()
+			self:ShowFeedback(speedGain)
 		end
 	end)
 
-	-- Heartbeat processor to flush accumulated treadmill gains at a smooth rate
-	table.insert(
-		self._connections,
-		RunService.Heartbeat:Connect(function()
-			if self._accumulatedTreadmillGain > 0 then
-				local now = os.clock()
-				if (now - self._lastPopupTime) >= 0.18 then
-					local amount = self._accumulatedTreadmillGain
-					self._accumulatedTreadmillGain = 0
-					self._lastPopupTime = now
-					self:ShowFeedback(amount)
-				end
-			end
-		end)
-	)
-
-	-- Listen for walking Speed gains on 2-3 step cadence
+	-- Listen for walking Speed gains on 2-3 step cadence (suppressed while on treadmills)
 	self._dataController.SpeedChanged:Connect(function(_newSpeed: number, delta: number?)
 		local gain = delta or 0
 		if gain > 0 then
+			local now = os.clock()
+			-- Ignore walking step feedback if treadmill gains were recently received
+			if (now - self._lastTreadmillGainTime) < 1.2 then
+				return
+			end
+
 			self._stepCounter += 1
 			if self._stepCounter >= self._nextTrigger then
 				self._stepCounter = 0
@@ -131,16 +119,6 @@ function StepFeedbackViewBinder:Init(): ()
 	end)
 
 	print("[StepFeedbackViewBinder] Initialized universal floating feedback engine.")
-end
-
-function StepFeedbackViewBinder:_processPendingFeedback(): ()
-	local now = os.clock()
-	if (now - self._lastPopupTime) >= 0.18 then
-		local amount = self._accumulatedTreadmillGain
-		self._accumulatedTreadmillGain = 0
-		self._lastPopupTime = now
-		self:ShowFeedback(amount)
-	end
 end
 
 function StepFeedbackViewBinder:_locateTemplate(): GuiObject?

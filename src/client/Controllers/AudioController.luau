@@ -17,14 +17,11 @@ local RebirthRemotes = require(ReplicatedStorage.Shared.Utility.Network.RebirthR
 
 local localPlayer = Players.LocalPlayer
 
--- Standard Roblox built-in sound fallback assets
 local SOUND_IDS = {
-	WindRush = "rbxassetid://9114223171", -- Dynamic wind rush loop
 	LevelUp = "rbxassetid://5153734608", -- Fanfare chime
 	RebirthAudio = "rbxassetid://5153734608", -- Rebirth celebration sound
 	OrbPickup = "rbxassetid://9069609200", -- Speed orb pickup
 	GemPickup = "rbxassetid://9069609200", -- Gem crystal chime
-	RampLaunch = "rbxassetid://9114223171", -- Launch impulse whoosh
 	ButtonClick = "rbxassetid://6895079853", -- UI click
 }
 

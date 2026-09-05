@@ -28,6 +28,8 @@ local RacePodiumViewBinderModule = require(UIFolder:WaitForChild("RacePodiumView
 local WheelViewBinderModule = require(UIFolder:WaitForChild("WheelViewBinder") :: ModuleScript)
 local RewardsViewBinderModule = require(UIFolder:WaitForChild("RewardsViewBinder") :: ModuleScript)
 local MilestonePopupViewBinderModule = require(UIFolder:WaitForChild("MilestonePopupViewBinder") :: ModuleScript)
+local ShopViewBinderModule = require(UIFolder:WaitForChild("ShopViewBinder") :: ModuleScript)
+local LeaderboardViewBinderModule = require(UIFolder:WaitForChild("LeaderboardViewBinder") :: ModuleScript)
 
 local UIController = {}
 UIController.__index = UIController
@@ -39,7 +41,9 @@ function UIController.new(
 	raceController: any,
 	questController: any,
 	wheelController: any?,
-	rewardController: any?
+	rewardController: any?,
+	monetizationController: any?,
+	leaderboardController: any?
 )
 	local self = setmetatable({}, UIController)
 	self._dataController = dataController
@@ -49,6 +53,8 @@ function UIController.new(
 	self._questController = questController
 	self._wheelController = wheelController
 	self._rewardController = rewardController
+	self._monetizationController = monetizationController
+	self._leaderboardController = leaderboardController
 
 	self._hudBinder = HUDViewBinderModule.new(dataController)
 	self._rebirthBinder = RebirthViewBinderModule.new(dataController, rebirthController)
@@ -61,6 +67,8 @@ function UIController.new(
 	self._wheelBinder = WheelViewBinderModule.new(dataController, wheelController)
 	self._rewardsBinder = RewardsViewBinderModule.new(dataController, rewardController)
 	self._milestonePopupBinder = MilestonePopupViewBinderModule.new(dataController, rebirthController, equipmentController)
+	self._shopBinder = ShopViewBinderModule.new(dataController, monetizationController)
+	self._leaderboardBinder = LeaderboardViewBinderModule.new(leaderboardController)
 
 	self._connections = {} :: { RBXScriptConnection }
 
@@ -81,6 +89,8 @@ function UIController:Init(): ()
 	self._wheelBinder:Init()
 	self._rewardsBinder:Init()
 	self._milestonePopupBinder:Init()
+	self._shopBinder:Init()
+	self._leaderboardBinder:Init()
 
 	-- Global button click sound handler (plays ClickOnUi for any GuiButton in PlayerGui)
 	self:_setupGlobalButtonClickSounds()
@@ -127,7 +137,9 @@ function UIController:Start(): ()
 	self._wheelBinder:Start()
 	self._rewardsBinder:Start()
 	self._milestonePopupBinder:Start()
-	print("[UIController] Initialized HUD, Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards (7-Day & Timed), Step Feedback, Milestone Popups, and Race view binders.")
+	self._shopBinder:Start()
+	self._leaderboardBinder:Start()
+	print("[UIController] Initialized HUD, Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards (7-Day & Timed), Robux Shop, Step Feedback, Milestone Popups, Race, and Leaderboard view binders.")
 end
 
 --[[
@@ -182,6 +194,14 @@ function UIController:_onCharacterRespawned(): ()
 	end
 	if self._milestonePopupBinder and typeof(self._milestonePopupBinder._updateView) == "function" then
 		self._milestonePopupBinder:_updateView()
+	end
+	if self._shopBinder then
+		if typeof(self._shopBinder._attemptBind) == "function" then
+			self._shopBinder:_attemptBind()
+		end
+		if typeof(self._shopBinder._updateUI) == "function" then
+			self._shopBinder:_updateUI()
+		end
 	end
 
 	self:_setupGlobalButtonClickSounds()
@@ -238,6 +258,7 @@ function UIController:Destroy(): ()
 	self._wheelBinder:Destroy()
 	self._rewardsBinder:Destroy()
 	self._milestonePopupBinder:Destroy()
+	self._shopBinder:Destroy()
 end
 
 return UIController

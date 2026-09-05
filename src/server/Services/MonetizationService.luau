@@ -18,6 +18,7 @@
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
 local MultiplierUtil = require(ReplicatedStorage.Shared.Utility.MultiplierUtil)
@@ -83,6 +84,7 @@ function MonetizationService:Init(): ()
 
 			MonetizationRemotes.GamePassPurchased:FireClient(player, passKey or tostring(gamePassId), gamePassId)
 			self.GamePassPurchased:Fire(player, passKey or tostring(gamePassId), gamePassId)
+			self:_updateVipStatus(player)
 		end
 	end)
 
@@ -152,6 +154,15 @@ function MonetizationService:GetSpeedMultiplier(player: Player): number
 	if self:UserOwnsGamepass(player, "VIP") then
 		mult *= (MonetizationConfig.Gamepasses.VIP.Multiplier or 1.5)
 	end
+
+	-- Check active speed boosts (BoostPack1, BoostPack2, BoostPack3)
+	local profile = self._playerDataService:Get(player)
+	if profile and profile.ActiveBoosts and profile.ActiveBoosts["Speed"] then
+		if profile.ActiveBoosts["Speed"] > os.time() then
+			mult *= 2.0
+		end
+	end
+
 	return mult
 end
 
@@ -189,6 +200,69 @@ end
 
 function MonetizationService:HasDoubleRaces(player: Player): boolean
 	return self:UserOwnsGamepass(player, "DoubleRaces")
+end
+
+function MonetizationService:HasVIP(player: Player): boolean
+	return self:UserOwnsGamepass(player, "VIP")
+end
+
+function MonetizationService:_updateVipStatus(player: Player): ()
+	local isVIP = self:HasVIP(player)
+	player:SetAttribute("IsVIP", isVIP)
+	if isVIP then
+		self:_applyLegacyChatVip(player)
+	else
+		self:_removeLegacyChatVip(player)
+	end
+end
+
+function MonetizationService:_applyLegacyChatVip(player: Player): ()
+	local ServerScriptService = game:GetService("ServerScriptService")
+	task.spawn(function()
+		local chatServiceRunner = ServerScriptService:FindFirstChild("ChatServiceRunner")
+		if chatServiceRunner then
+			local chatServiceModule = chatServiceRunner:FindFirstChild("ChatService")
+			if chatServiceModule then
+				local success, ChatService = pcall(function()
+					return require(chatServiceModule)
+				end)
+				if success and ChatService then
+					local speaker = ChatService:GetSpeaker(player.Name)
+					if speaker then
+						speaker:SetExtraData("Tags", {
+							{
+								TagText = "👑VIP",
+								TagColor = Color3.fromRGB(255, 215, 0),
+							},
+						})
+						speaker:SetExtraData("NameColor", Color3.fromRGB(255, 215, 0))
+					end
+				end
+			end
+		end
+	end)
+end
+
+function MonetizationService:_removeLegacyChatVip(player: Player): ()
+	local ServerScriptService = game:GetService("ServerScriptService")
+	task.spawn(function()
+		local chatServiceRunner = ServerScriptService:FindFirstChild("ChatServiceRunner")
+		if chatServiceRunner then
+			local chatServiceModule = chatServiceRunner:FindFirstChild("ChatService")
+			if chatServiceModule then
+				local success, ChatService = pcall(function()
+					return require(chatServiceModule)
+				end)
+				if success and ChatService then
+					local speaker = ChatService:GetSpeaker(player.Name)
+					if speaker then
+						speaker:SetExtraData("Tags", {})
+						speaker:SetExtraData("NameColor", nil)
+					end
+				end
+			end
+		end
+	end)
 end
 
 --[[
@@ -254,6 +328,7 @@ function MonetizationService:_loadGamepasses(player: Player): ()
 		end)
 	end
 
+	self:_updateVipStatus(player)
 	print(`[MonetizationService] Loaded and cached GamePasses for '{player.Name}'.`)
 end
 
@@ -284,6 +359,24 @@ function MonetizationService:_setupPlayerChatCommands(player: Player): ()
 			self:_grantGamepassDebug(player, targetPass, false)
 		elseif baseWord == "cleargamepasses" or baseWord == "cleargamepass" or baseWord == "resetgamepasses" then
 			self:_grantGamepassDebug(player, "all", false)
+		elseif baseWord == "giveboost" or baseWord == "boost" or baseWord == "speedboost" then
+			local args = string.split(trimmed, " ")
+			local duration = tonumber(args[2]) or 600
+			self._playerDataService:Mutate(player, function(p)
+				if not p.ActiveBoosts then
+					p.ActiveBoosts = {}
+				end
+				local currentEnd = p.ActiveBoosts["Speed"] or 0
+				p.ActiveBoosts["Speed"] = math.max(os.time(), currentEnd) + duration
+			end)
+			print(`[MonetizationService] 🛠️ [DEV COMMAND] Granted 2x Speed Boost for {duration}s to '{player.Name}'!`)
+		elseif baseWord == "givegems" or baseWord == "gems" or baseWord == "addgems" then
+			local args = string.split(trimmed, " ")
+			local amount = tonumber(args[2]) or 1000
+			self._playerDataService:Mutate(player, function(p)
+				p.Gems += amount
+			end)
+			print(`[MonetizationService] 🛠️ [DEV COMMAND] Granted {amount} Gems to '{player.Name}'!`)
 		end
 	end)
 end
@@ -305,28 +398,30 @@ function MonetizationService:_grantGamepassDebug(player: Player, passIdentifier:
 		for k, _ in pairs(MonetizationConfig.Gamepasses) do
 			table.insert(keysToUpdate, k)
 		end
-	elseif normalized == "2xspeed" or normalized == "doublespeed" or normalized == "speed" then
+	elseif normalized == "2xspeed" or normalized == "doublespeed" or normalized == "speed" or normalized == "x2speedpass" then
 		table.insert(keysToUpdate, "DoubleSpeed")
-	elseif normalized == "2xgems" or normalized == "doublegems" or normalized == "gems" then
+	elseif normalized == "2xgems" or normalized == "doublegems" or normalized == "gems" or normalized == "x2gems" then
 		table.insert(keysToUpdate, "DoubleGems")
 	elseif normalized == "fasterhoops" or normalized == "hoops" or normalized == "fast" then
 		table.insert(keysToUpdate, "FasterHoops")
-	elseif normalized == "2xrebirths" or normalized == "doublerebirths" or normalized == "rebirths" then
+	elseif normalized == "2xrebirths" or normalized == "doublerebirths" or normalized == "rebirths" or normalized == "x2rebirths" then
 		table.insert(keysToUpdate, "DoubleRebirths")
 	elseif normalized == "unlimitedlevels" or normalized == "unlimited" or normalized == "levels" then
 		table.insert(keysToUpdate, "UnlimitedLevels")
-	elseif normalized == "2xlevels" or normalized == "doublelevels" then
+	elseif normalized == "2xlevels" or normalized == "doublelevels" or normalized == "x2levelspass" then
 		table.insert(keysToUpdate, "DoubleLevels")
-	elseif normalized == "2xraces" or normalized == "doubleraces" or normalized == "races" then
+	elseif normalized == "2xraces" or normalized == "doubleraces" or normalized == "races" or normalized == "x2races" then
 		table.insert(keysToUpdate, "DoubleRaces")
 	elseif normalized == "vip" or normalized == "vippass" then
 		table.insert(keysToUpdate, "VIP")
 	elseif normalized == "silvertreadmill" then
 		table.insert(keysToUpdate, "SilverTreadmill")
-	elseif normalized == "purpletreadmill" then
+	elseif normalized == "purpletreadmill" or normalized == "plasmatreadmill" then
 		table.insert(keysToUpdate, "PurpleTreadmill")
-	elseif normalized == "goldentreadmill" then
+		table.insert(keysToUpdate, "PlasmaTreadmill")
+	elseif normalized == "goldentreadmill" or normalized == "goldtreadmill" then
 		table.insert(keysToUpdate, "GoldenTreadmill")
+		table.insert(keysToUpdate, "GoldTreadmill")
 	else
 		-- Direct key lookup
 		for k, _ in pairs(MonetizationConfig.Gamepasses) do
@@ -353,6 +448,8 @@ function MonetizationService:_grantGamepassDebug(player: Player, passIdentifier:
 			p.OwnedGamepasses[key] = grantState
 		end
 	end)
+
+	self:_updateVipStatus(player)
 
 	local actionWord = if grantState then "GRANTED" else "REMOVED"
 	local passListStr = table.concat(keysToUpdate, ", ")
@@ -385,41 +482,56 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 	local productId = receiptInfo.ProductId
 	local granted = false
 
-	-- Check DevProduct types
-	if productId == MonetizationConfig.DeveloperProducts.ExtraSpins_1.Id then
+	-- 1. Check GemPacks (GemPack1 .. GemPack6)
+	local gemPackDef: MonetizationConfig.GemPackDefinition? = nil
+	for _, pack in pairs(MonetizationConfig.GemPacks) do
+		if pack.Id > 0 and pack.Id == productId then
+			gemPackDef = pack
+			break
+		end
+	end
+
+	-- 2. Check BoostPacks (BoostPack1 .. BoostPack3)
+	local boostPackDef: MonetizationConfig.BoostPackDefinition? = nil
+	for _, pack in pairs(MonetizationConfig.BoostPacks) do
+		if pack.Id > 0 and pack.Id == productId then
+			boostPackDef = pack
+			break
+		end
+	end
+
+	if gemPackDef then
+		local gemMult = self:GetGemsMultiplier(player)
+		local amount = math.floor(gemPackDef.BaseGems * gemMult)
+		self._playerDataService:Mutate(player, function(p)
+			p.Gems += amount
+		end)
+		granted = true
+		print(`[MonetizationService] Granted {amount} gems (base {gemPackDef.BaseGems} * {gemMult}x) to '{player.Name}' for purchasing '{gemPackDef.DisplayName}'!`)
+	elseif boostPackDef then
+		self._playerDataService:Mutate(player, function(p)
+			if not p.ActiveBoosts then
+				p.ActiveBoosts = {}
+			end
+			local currentEnd = p.ActiveBoosts[boostPackDef.Type] or 0
+			p.ActiveBoosts[boostPackDef.Type] = math.max(os.time(), currentEnd) + boostPackDef.Duration
+		end)
+		granted = true
+		print(`[MonetizationService] Activated {boostPackDef.DisplayName} ({boostPackDef.Duration}s) for '{player.Name}'!`)
+	-- 3. Check Wheel Spins
+	elseif productId == MonetizationConfig.DeveloperProducts.ExtraSpins_1.Id and productId > 0 then
 		self._playerDataService:Mutate(player, function(p)
 			p.Wheel.AvailablePaidSpins += 1
 		end)
 		granted = true
-	elseif productId == MonetizationConfig.DeveloperProducts.ExtraSpins_3.Id then
+	elseif productId == MonetizationConfig.DeveloperProducts.ExtraSpins_3.Id and productId > 0 then
 		self._playerDataService:Mutate(player, function(p)
 			p.Wheel.AvailablePaidSpins += 3
 		end)
 		granted = true
-	elseif productId == MonetizationConfig.DeveloperProducts.ExtraSpins_10.Id then
+	elseif productId == MonetizationConfig.DeveloperProducts.ExtraSpins_10.Id and productId > 0 then
 		self._playerDataService:Mutate(player, function(p)
 			p.Wheel.AvailablePaidSpins += 10
-		end)
-		granted = true
-	elseif productId == MonetizationConfig.DeveloperProducts.GemPack_Small.Id then
-		local gemMult = self:GetGemsMultiplier(player)
-		local amount = math.floor(500 * gemMult)
-		self._playerDataService:Mutate(player, function(p)
-			p.Gems += amount
-		end)
-		granted = true
-	elseif productId == MonetizationConfig.DeveloperProducts.GemPack_Medium.Id then
-		local gemMult = self:GetGemsMultiplier(player)
-		local amount = math.floor(2000 * gemMult)
-		self._playerDataService:Mutate(player, function(p)
-			p.Gems += amount
-		end)
-		granted = true
-	elseif productId == MonetizationConfig.DeveloperProducts.GemPack_Large.Id then
-		local gemMult = self:GetGemsMultiplier(player)
-		local amount = math.floor(10000 * gemMult)
-		self._playerDataService:Mutate(player, function(p)
-			p.Gems += amount
 		end)
 		granted = true
 	else
@@ -434,7 +546,7 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 			granted = true
 			print(`[MonetizationService] Player '{player.Name}' permanently unlocked treadmill '{treadmillDef.DisplayName}'!`)
 		else
-			-- Generic / Mock test product grant
+			-- Generic fallback
 			self._playerDataService:Mutate(player, function(p)
 				p.Wheel.AvailablePaidSpins += 1
 			end)

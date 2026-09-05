@@ -26,9 +26,11 @@ export type QuestCategory = {
 export type PlayerProfile = {
 	-- Core Progression
 	Speed: number,
+	TotalSpeedEarned: number, -- Cumulative all-time speed gained (persists across rebirths for Global Leaderboards)
 	Level: number,
 	Rebirths: number,
 	Gems: number,
+	TotalGemsEarned: number, -- Cumulative all-time gems earned (persists across spending for Global Leaderboards)
 	RacesWon: number,
 
 	-- Equipment & Inventory
@@ -43,9 +45,11 @@ export type PlayerProfile = {
 	UnlockedWorlds: { [string]: boolean },
 	UnlockedTreadmills: { [string]: boolean }, -- [TreadmillId] = true for Robux treadmill purchases
 	OwnedGamepasses: { [string]: boolean }, -- [PassKey] = true (e.g. DoubleSpeed, DoubleGems, FasterHoops, DoubleRebirths, UnlimitedLevels, DoubleLevels, DoubleRaces)
+	ActiveBoosts: { [string]: number }?, -- [BoostKey e.g. "Speed"] = expirationTimestamp
 	CompletedObbyChests: { [string]: number }, -- [ObbyId] = timestamp
 
 	-- Retention & Time Systems
+	TotalPlaytime: number, -- Cumulative all-time career playtime in seconds across all sessions
 	DailyLogin: {
 		CurrentDay: number, -- 1 to 7
 		LastClaimTimestamp: number,

@@ -173,36 +173,67 @@ end
 function MonetizationController:GetSpeedMultiplier(): number
 	local mult = 1.0
 	if self:HasDoubleSpeed() then
-		local def = MonetizationConfig.Gamepasses.DoubleSpeed
+		local def = MonetizationConfig.getGamepassByKey("DoubleSpeed")
 		mult *= (def and def.Multiplier) or 2.0
 	end
 	if self:UserOwnsGamepass("VIP") then
-		local def = MonetizationConfig.Gamepasses.VIP
+		local def = MonetizationConfig.getGamepassByKey("VIP")
 		mult *= (def and def.Multiplier) or 1.5
 	end
+
+	-- Check active speed boosts (BoostPack1, BoostPack2, BoostPack3)
+	if self._dataController then
+		local profile = self._dataController:GetProfile()
+		if profile and profile.ActiveBoosts and profile.ActiveBoosts["Speed"] then
+			if profile.ActiveBoosts["Speed"] > os.time() then
+				mult *= 2.0
+			end
+		end
+	end
+
 	return mult
 end
 
-function MonetizationController:PromptGamepass(passKey: string): ()
-	local passDef = MonetizationConfig.Gamepasses[passKey]
+function MonetizationController:PromptGamepass(passKeyOrCardName: string): ()
+	local passDef = MonetizationConfig.getGamepassByKey(passKeyOrCardName)
 	if not passDef then
-		local _, foundDef = MonetizationConfig.getGamepassById(tonumber(passKey) or 0)
+		local _, foundDef = MonetizationConfig.getGamepassById(tonumber(passKeyOrCardName) or 0)
 		passDef = foundDef
 	end
 
 	if passDef and passDef.Id and passDef.Id > 0 then
 		MarketplaceService:PromptGamePassPurchase(localPlayer, passDef.Id)
 	else
-		warn(`[MonetizationController] Gamepass ID for '{passKey}' is not configured or invalid.`)
+		warn(`[MonetizationController] Gamepass ID for '{passKeyOrCardName}' is not configured or invalid.`)
 	end
 end
 
-function MonetizationController:PromptDevProduct(prodKey: string): ()
-	local prodDef = MonetizationConfig.DeveloperProducts[prodKey]
-	if prodDef and prodDef.Id and prodDef.Id > 0 then
-		MarketplaceService:PromptProductPurchase(localPlayer, prodDef.Id)
+function MonetizationController:PromptDevProduct(prodKeyOrCardName: string): ()
+	local prodId = 0
+	local displayName = prodKeyOrCardName
+
+	local devProdDef = (MonetizationConfig.DeveloperProducts :: any)[prodKeyOrCardName]
+	if devProdDef and devProdDef.Id and devProdDef.Id > 0 then
+		prodId = devProdDef.Id
+		displayName = devProdDef.Name or displayName
 	else
-		warn(`[MonetizationController] Developer Product ID for '{prodKey}' is not configured yet.`)
+		local gemPack = MonetizationConfig.getGemPack(prodKeyOrCardName)
+		if gemPack then
+			prodId = gemPack.Id
+			displayName = gemPack.DisplayName
+		else
+			local boostPack = MonetizationConfig.getBoostPack(prodKeyOrCardName)
+			if boostPack then
+				prodId = boostPack.Id
+				displayName = boostPack.DisplayName
+			end
+		end
+	end
+
+	if prodId > 0 then
+		MarketplaceService:PromptProductPurchase(localPlayer, prodId)
+	else
+		print(`[MonetizationController] Product '{displayName}' ({prodKeyOrCardName}) Developer Product ID is not set yet (ID: 0).`)
 	end
 end
 

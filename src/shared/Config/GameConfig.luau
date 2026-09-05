@@ -44,9 +44,11 @@ local GameConfig = {
 	-- Default Persistent Profile Template
 	DEFAULT_PROFILE = {
 		Speed = 0,
+		TotalSpeedEarned = 0,
 		Level = 1,
 		Rebirths = 0,
 		Gems = 0,
+		TotalGemsEarned = 0,
 		RacesWon = 0,
 
 		EquippedShoe = "Default",
@@ -59,8 +61,10 @@ local GameConfig = {
 		UnlockedWorlds = { ["MainIsland"] = true, ["TreadmillWorld"] = true },
 		UnlockedTreadmills = {},
 		OwnedGamepasses = {},
+		ActiveBoosts = {},
 		CompletedObbyChests = {},
 
+		TotalPlaytime = 0,
 		DailyLogin = {
 			CurrentDay = 1,
 			LastClaimTimestamp = 0,

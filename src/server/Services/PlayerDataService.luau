@@ -13,6 +13,7 @@ local Types = require(ReplicatedStorage.Shared.Types.PlayerTypes)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
 local PlayerRemotes = require(ReplicatedStorage.Shared.Utility.Network.PlayerRemotes)
+local RankConfig = require(ReplicatedStorage.Shared.Config.RankConfig)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
 
 export type PlayerProfile = Types.PlayerProfile
@@ -58,6 +59,7 @@ function PlayerDataService.new()
 	local self = setmetatable({}, PlayerDataService)
 	self._profiles = {} :: { [Player]: any }
 	self._data = {} :: { [Player]: PlayerProfile }
+	self._sessionStarts = {} :: { [Player]: number }
 	self._connections = {} :: { RBXScriptConnection }
 	self._profileStore = nil :: any
 
@@ -169,14 +171,52 @@ function PlayerDataService:Start(): ()
 						p.DailyLogin.Completed = false
 					end)
 					print(`[PlayerDataService Dev] Reset daily login cooldown for {player.Name}!`)
-				elseif cmd == "playtime" or cmd == "addplaytime" or cmd == "time" then
+				elseif string.sub(cmd, 1, 12) == "setplaytime " then
+					local sec = tonumber(string.sub(cmd, 13)) or 0
+					self:Mutate(player, function(p)
+						p.TotalPlaytime = sec
+					end)
+					self._sessionStarts[player] = os.clock()
+					print(`[PlayerDataService Dev] Set TotalPlaytime to {sec}s ({math.floor(sec / 60)} mins) for {player.Name}!`)
+				elseif cmd == "playtime" or string.sub(cmd, 1, 9) == "playtime " then
+					local sec = tonumber(string.sub(cmd, 10))
+					if sec then
+						self:Mutate(player, function(p)
+							p.TotalPlaytime = sec
+						end)
+						self._sessionStarts[player] = os.clock()
+						print(`[PlayerDataService Dev] Set TotalPlaytime to {sec}s for {player.Name}!`)
+					else
+						local cur = (self._data[player] and self._data[player].TotalPlaytime or 0)
+						print(`[PlayerDataService Dev] TotalPlaytime for {player.Name} is {cur}s ({math.floor(cur / 60)} mins)`)
+					end
+				elseif cmd == "addplaytime" or cmd == "time" then
 					self:Mutate(player, function(p)
 						if not p.PlaytimeRewards then
-							p.PlaytimeRewards = { ClaimedTiers = {}, SessionPlaytime = 0, CycleCount = 0, LastCycleResetTimestamp = 0, SessionStart = 0 }
+							p.PlaytimeRewards = { ClaimedTiers = {}, SessionPlaytime = 0, CycleCount = 0, LastCycleResetTimestamp = 0, SessionStart = 0, CycleCompletionTimestamp = 0 }
 						end
 						p.PlaytimeRewards.SessionPlaytime = (p.PlaytimeRewards.SessionPlaytime or 0) + 900
 					end)
-					print(`[PlayerDataService Dev] Added +15 minutes playtime to {player.Name}!`)
+					print(`[PlayerDataService Dev] Added +15 minutes timed rewards playtime to {player.Name}!`)
+				elseif string.sub(cmd, 1, 9) == "setraces " or string.sub(cmd, 1, 6) == "races " then
+					local argStr = if string.sub(cmd, 1, 9) == "setraces " then string.sub(cmd, 10) else string.sub(cmd, 7)
+					local racesNum = tonumber(argStr) or 0
+					self:Mutate(player, function(p)
+						p.RacesWon = racesNum
+					end)
+					local rank = RankConfig.getRankForRaces(racesNum)
+					print(`[PlayerDataService Dev] Set RacesWon to {racesNum} (Rank: {rank.Title}) for {player.Name}!`)
+				elseif string.sub(cmd, 1, 13) == "setranktitle " or string.sub(cmd, 1, 9) == "settitle " then
+					local searchTitle = if string.sub(cmd, 1, 13) == "setranktitle " then string.sub(trimmed, 14) else string.sub(trimmed, 10)
+					local rank = RankConfig.getRankByTitle(searchTitle)
+					if rank then
+						self:Mutate(player, function(p)
+							p.RacesWon = rank.RequiredRaces
+						end)
+						print(`[PlayerDataService Dev] Set Rank to '{rank.Title}' ({rank.RequiredRaces} races) for {player.Name}!`)
+					else
+						print(`[PlayerDataService Dev] Rank title '{searchTitle}' not found.`)
+					end
 				end
 			end)
 		end
@@ -199,6 +239,24 @@ function PlayerDataService:Start(): ()
 			onPlayerAdded(player)
 		end)
 	end
+
+	-- Periodic TotalPlaytime persistence loop (flushes session elapsed seconds every 30s)
+	task.spawn(function()
+		while true do
+			task.wait(30)
+			for _, player in Players:GetPlayers() do
+				local start = self._sessionStarts[player]
+				local data = self._data[player]
+				if start and data then
+					local delta = math.floor(os.clock() - start)
+					if delta > 0 then
+						data.TotalPlaytime = (data.TotalPlaytime or 0) + delta
+						self._sessionStarts[player] = os.clock()
+					end
+				end
+			end
+		end
+	end)
 
 	game:BindToClose(function()
 		for _, player in Players:GetPlayers() do
@@ -244,15 +302,41 @@ function PlayerDataService:_loadProfile(player: Player): ()
 	end
 
 	reconcile(data, GameConfig.DEFAULT_PROFILE)
+
+	-- Guarantee TotalSpeedEarned and TotalGemsEarned are initialized
+	if not data.TotalSpeedEarned or data.TotalSpeedEarned < (data.Speed or 0) then
+		data.TotalSpeedEarned = data.Speed or 0
+	end
+	if not data.TotalGemsEarned or data.TotalGemsEarned < (data.Gems or 0) then
+		data.TotalGemsEarned = data.Gems or 0
+	end
+	if not data.TotalPlaytime then
+		data.TotalPlaytime = 0
+	end
+
+	self._sessionStarts[player] = os.clock()
 	self._data[player] = data
 
-	-- Initialize Roblox CoreGui leaderstats
+	-- Initialize Roblox CoreGui leaderstats & Overhead Rank attributes
 	self:_setupLeaderstats(player, data)
+	self:_updateRankAttributes(player, data.RacesWon or 0)
 
 	-- Sync to client
 	PlayerRemotes.SyncData:FireClient(player, { Data = data })
 	self.ProfileLoaded:Fire(player, data)
-	print(`[PlayerDataService] Loaded profile for {player.Name} (UserId: {player.UserId})`)
+	print(`[PlayerDataService] Loaded profile for {player.Name} (UserId: {player.UserId}) | TotalPlaytime: {data.TotalPlaytime}s`)
+end
+
+--[[
+    Updates authoritative RankTitle, RankColor, and RacesWon replicated attributes on player.
+]]
+function PlayerDataService:_updateRankAttributes(player: Player, racesWon: number): ()
+	local rank = RankConfig.getRankForRaces(racesWon)
+	player:SetAttribute("RankTitle", rank.Title)
+	player:SetAttribute("RankColor", rank.Color)
+	player:SetAttribute("RankTextColor", rank.TextColor)
+	player:SetAttribute("RankStrokeColor", rank.StrokeColor)
+	player:SetAttribute("RacesWon", math.max(0, math.floor(racesWon or 0)))
 end
 
 --[[
@@ -319,6 +403,16 @@ end
 function PlayerDataService:_unloadProfile(player: Player): ()
 	self.ProfileRemoving:Fire(player)
 
+	local start = self._sessionStarts[player]
+	local profileData = self._data[player]
+	if start and profileData then
+		local delta = math.floor(os.clock() - start)
+		if delta > 0 then
+			profileData.TotalPlaytime = (profileData.TotalPlaytime or 0) + delta
+		end
+		self._sessionStarts[player] = nil
+	end
+
 	local profile = self._profiles[player]
 	if profile then
 		profile:EndSession()
@@ -332,6 +426,17 @@ function PlayerDataService:Get(player: Player): PlayerProfile?
 	return self._data[player]
 end
 
+function PlayerDataService:GetTotalPlaytime(player: Player): number
+	local data = self._data[player]
+	if not data then
+		return 0
+	end
+	local base = data.TotalPlaytime or 0
+	local start = self._sessionStarts[player]
+	local sessionElapsed = if start then math.floor(os.clock() - start) else 0
+	return base + sessionElapsed
+end
+
 function PlayerDataService:Mutate(player: Player, mutator: (profile: PlayerProfile) -> ()): boolean
 	local data = self._data[player]
 	if not data then
@@ -339,16 +444,34 @@ function PlayerDataService:Mutate(player: Player, mutator: (profile: PlayerProfi
 	end
 
 	local oldSpeed = data.Speed or 0
+	local oldGems = data.Gems or 0
 
 	mutator(data)
 
 	local newSpeed = data.Speed or 0
 	if newSpeed > oldSpeed then
-		self.SpeedGained:Fire(player, newSpeed - oldSpeed)
+		local gain = newSpeed - oldSpeed
+		data.TotalSpeedEarned = (data.TotalSpeedEarned or oldSpeed) + gain
+		self.SpeedGained:Fire(player, gain)
 	end
 
-	-- Update Roblox default leaderstats
+	local newGems = data.Gems or 0
+	if newGems > oldGems then
+		local gemGain = newGems - oldGems
+		data.TotalGemsEarned = (data.TotalGemsEarned or oldGems) + gemGain
+	end
+
+	-- Safety floor: Total earned should always be at least current amount
+	if (data.TotalSpeedEarned or 0) < newSpeed then
+		data.TotalSpeedEarned = newSpeed
+	end
+	if (data.TotalGemsEarned or 0) < newGems then
+		data.TotalGemsEarned = newGems
+	end
+
+	-- Update Roblox default leaderstats & Overhead Rank attributes
 	self:_updateLeaderstats(player, data)
+	self:_updateRankAttributes(player, data.RacesWon or 0)
 
 	PlayerRemotes.SyncData:FireClient(player, { Data = data })
 	return true
@@ -360,6 +483,9 @@ function PlayerDataService:ResetData(player: Player): boolean
 	if self._profiles[player] then
 		self._profiles[player].Data = data
 	end
+
+	self:_updateLeaderstats(player, data)
+	self:_updateRankAttributes(player, data.RacesWon or 0)
 
 	-- Reset character physical movement stats
 	if player.Character then

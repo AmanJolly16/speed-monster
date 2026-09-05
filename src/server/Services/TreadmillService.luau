@@ -354,7 +354,7 @@ function TreadmillService:DismountPlayer(player: Player): ()
 end
 
 --[[
-    High-frequency heartbeat tick loop awarding multiplier-scaled steps with batching.
+    High-frequency heartbeat tick loop awarding multiplier-scaled steps at consistent cadence.
 ]]
 function TreadmillService:_processHeartbeatTicks(dt: number): ()
 	for player, active in pairs(self._activePlayers) do
@@ -378,7 +378,9 @@ function TreadmillService:_processHeartbeatTicks(dt: number): ()
 		end
 
 		local config = active.Config
-		local stepInterval = 1.0 / math.max(1, config.StepsPerSecond)
+		local popupsPerSec = config.PopupsPerSecond or math.min(config.StepsPerSecond, 10)
+		local tickInterval = 1.0 / math.max(1, popupsPerSec)
+		local stepsPerTick = config.StepsPerSecond / popupsPerSec
 
 		active.Accumulator += dt
 
@@ -387,26 +389,17 @@ function TreadmillService:_processHeartbeatTicks(dt: number): ()
 			active.Accumulator = 1.0
 		end
 
-		local stepsToAward = 0
-		while active.Accumulator >= stepInterval do
-			active.Accumulator -= stepInterval
-			stepsToAward += 1
-			if stepsToAward >= 8 then
-				active.Accumulator = 0
-				break
-			end
-		end
-
-		if stepsToAward > 0 then
-			self:_awardBatchedSteps(player, config, stepsToAward)
+		while active.Accumulator >= tickInterval do
+			active.Accumulator -= tickInterval
+			self:_awardFixedTickGain(player, config, stepsPerTick)
 		end
 	end
 end
 
 --[[
-    Awards batched multiplier-scaled steps in a single atomic mutation to optimize network bandwidth.
+    Awards a consistent multiplier-scaled step tick and notifies the client for floating feedback.
 ]]
-function TreadmillService:_awardBatchedSteps(player: Player, config: TreadmillDefinition, stepCount: number): ()
+function TreadmillService:_awardFixedTickGain(player: Player, config: TreadmillDefinition, stepsToAward: number): ()
 	local profile = self._playerDataService:Get(player)
 	if not profile then
 		return
@@ -426,7 +419,10 @@ function TreadmillService:_awardBatchedSteps(player: Player, config: TreadmillDe
 			GamepassMultiplier = gamepassMult,
 		})
 
-		local totalSpeedGain = baseSpeedGain * stepCount
+		local totalSpeedGain = math.round(baseSpeedGain * stepsToAward)
+		if totalSpeedGain <= 0 then
+			totalSpeedGain = 1
+		end
 
 		self._playerDataService:Mutate(player, function(p)
 			p.Speed += totalSpeedGain
@@ -440,12 +436,12 @@ function TreadmillService:_awardBatchedSteps(player: Player, config: TreadmillDe
 			end
 		end)
 
-		-- Fire event to client so StepFeedbackViewBinder displays floating GetSpeedUi
+		-- Fire event to client so StepFeedbackViewBinder displays floating GetSpeedUi with 100% consistent value
 		WorldRemotes.TreadmillStep:FireClient(player, totalSpeedGain, config.DisplayName)
 	end)
 
 	if not success then
-		warn(`[TreadmillService] Error in _awardBatchedSteps for {player.Name}: {err}`)
+		warn(`[TreadmillService] Error in _awardFixedTickGain for {player.Name}: {err}`)
 	end
 end
 

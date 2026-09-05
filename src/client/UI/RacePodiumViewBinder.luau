@@ -105,18 +105,8 @@ function RacePodiumViewBinder:_setupUI(): ()
 	main.AnchorPoint = Vector2.new(0.5, 0.5)
 	main.Position = UDim2.new(0.5, 0, 0.45, 0)
 	main.Size = UDim2.new(0, 560, 0, 310)
-	main.BackgroundColor3 = Color3.fromRGB(18, 22, 34)
-	main.BackgroundTransparency = 0.08
+	main.BackgroundTransparency = 1
 	main.Parent = screenGui
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 16)
-	corner.Parent = main
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 3.5
-	stroke.Color = Color3.fromRGB(255, 205, 50)
-	stroke.Parent = main
 
 	local uiScale = Instance.new("UIScale")
 	uiScale.Scale = 1.0
