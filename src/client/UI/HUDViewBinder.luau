@@ -92,6 +92,13 @@ function HUDViewBinder.new(dataController: any)
 	self._xpNeededs = {} :: { [TextLabel]: boolean }
 	self._xpYouHaves = {} :: { [TextLabel]: boolean }
 
+	-- Active Boost HUD (Bottom-Left)
+	self._boostHudFrame = nil :: Frame?
+	self._boostTimerLabel = nil :: TextLabel?
+	self._boostTitleLabel = nil :: TextLabel?
+	self._boostScale = nil :: UIScale?
+	self._isBoostVisible = false
+
 	self._lastHeartbeatCheck = 0
 	self._isBound = false
 
@@ -609,6 +616,226 @@ function HUDViewBinder:_updateHUD(): ()
 			}):Play()
 		end
 	end
+
+	-- 4. Update Active Boost HUD
+	self:_updateBoostHUD()
+end
+
+--[[
+    Ensures the Active Boost Timer HUD card exists in the bottom-left of the screen.
+    Displays only the emoji, 2x BOOST text, and countdown timer with no background box or border.
+]]
+function HUDViewBinder:_ensureBoostHUD(): ()
+	local playerGui = self._playerGui or localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
+	if not playerGui then
+		return
+	end
+
+	if self._boostHudFrame and self._boostHudFrame.Parent and self._boostHudFrame:IsDescendantOf(playerGui) then
+		return
+	end
+
+	-- Find or create host ScreenGui
+	local hostGui = playerGui:FindFirstChild("SpeedMonsterHUDGui") :: ScreenGui?
+	if not hostGui then
+		for _, child in ipairs(playerGui:GetChildren()) do
+			if child:IsA("ScreenGui") and (string.find(string.lower(child.Name), "hud") or string.find(string.lower(child.Name), "main")) then
+				hostGui = child
+				break
+			end
+		end
+	end
+
+	if not hostGui then
+		local newGui = Instance.new("ScreenGui")
+		newGui.Name = "SpeedMonsterHUDGui"
+		newGui.ResetOnSpawn = false
+		newGui.DisplayOrder = 10
+		newGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		newGui.IgnoreGuiInset = false
+		newGui.Enabled = true
+		newGui.Parent = playerGui
+		hostGui = newGui
+	end
+
+	-- Check if ActiveBoostCard already exists inside hostGui
+	local existingCard = hostGui:FindFirstChild("ActiveBoostCard", true) :: Frame?
+	if existingCard then
+		existingCard.BackgroundTransparency = 1
+		for _, child in ipairs(existingCard:GetChildren()) do
+			if child:IsA("UIStroke") or child:IsA("UIGradient") or child.Name == "DropShadow" then
+				child:Destroy()
+			end
+		end
+		local existingIconBadge = existingCard:FindFirstChild("IconBadge", true) :: Frame?
+		if existingIconBadge then
+			existingIconBadge.BackgroundTransparency = 1
+		end
+		self._boostHudFrame = existingCard
+		self._boostTimerLabel = existingCard:FindFirstChild("TimerLabel", true) :: TextLabel?
+		self._boostTitleLabel = existingCard:FindFirstChild("TitleLabel", true) :: TextLabel?
+		if self._boostTitleLabel then
+			self._boostTitleLabel.Text = "2x BOOST"
+		end
+		self._boostScale = existingCard:FindFirstChildWhichIsA("UIScale")
+		return
+	end
+
+	-- Create transparent container frame
+	local card = Instance.new("Frame")
+	card.Name = "ActiveBoostCard"
+	card.AnchorPoint = Vector2.new(0, 1)
+	card.Position = UDim2.new(0, 16, 1, -16)
+	card.Size = UDim2.new(0, 140, 0, 42)
+	card.BackgroundTransparency = 1
+	card.BorderSizePixel = 0
+	card.Visible = false
+	card.ZIndex = 50
+	card.Parent = hostGui
+	self._boostHudFrame = card
+
+	-- Icon Label (Left)
+	local iconLabel = Instance.new("TextLabel")
+	iconLabel.Name = "IconLabel"
+	iconLabel.AnchorPoint = Vector2.new(0, 0.5)
+	iconLabel.Position = UDim2.new(0, 0, 0.5, 0)
+	iconLabel.Size = UDim2.new(0, 28, 0, 28)
+	iconLabel.BackgroundTransparency = 1
+	iconLabel.Font = Enum.Font.FredokaOne
+	iconLabel.Text = "⚡"
+	iconLabel.TextScaled = true
+	iconLabel.ZIndex = 52
+	iconLabel.Parent = card
+
+	local iconStroke = Instance.new("UIStroke")
+	iconStroke.Thickness = 1.5
+	iconStroke.Color = Color3.fromRGB(0, 0, 0)
+	iconStroke.Transparency = 0.35
+	iconStroke.Parent = iconLabel
+
+	-- Text Container (Right)
+	local textFrame = Instance.new("Frame")
+	textFrame.Name = "TextContainer"
+	textFrame.AnchorPoint = Vector2.new(0, 0.5)
+	textFrame.Position = UDim2.new(0, 32, 0.5, 0)
+	textFrame.Size = UDim2.new(1, -32, 1, 0)
+	textFrame.BackgroundTransparency = 1
+	textFrame.ZIndex = 51
+	textFrame.Parent = card
+
+	-- Title Label ("2x BOOST")
+	local titleLabel = Instance.new("TextLabel")
+	titleLabel.Name = "TitleLabel"
+	titleLabel.Position = UDim2.new(0, 0, 0, 0)
+	titleLabel.Size = UDim2.new(1, 0, 0, 15)
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.Font = Enum.Font.FredokaOne
+	titleLabel.Text = "2x BOOST"
+	titleLabel.TextColor3 = Color3.fromRGB(255, 215, 50)
+	titleLabel.TextSize = 13
+	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+	titleLabel.ZIndex = 52
+	titleLabel.Parent = textFrame
+	self._boostTitleLabel = titleLabel
+
+	local titleStroke = Instance.new("UIStroke")
+	titleStroke.Thickness = 1.4
+	titleStroke.Color = Color3.fromRGB(0, 0, 0)
+	titleStroke.Transparency = 0.35
+	titleStroke.Parent = titleLabel
+
+	-- Timer Label ("14:59")
+	local timerLabel = Instance.new("TextLabel")
+	timerLabel.Name = "TimerLabel"
+	timerLabel.Position = UDim2.new(0, 0, 0, 16)
+	timerLabel.Size = UDim2.new(1, 0, 0, 20)
+	timerLabel.BackgroundTransparency = 1
+	timerLabel.Font = Enum.Font.FredokaOne
+	timerLabel.Text = "00:00"
+	timerLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	timerLabel.TextSize = 17
+	timerLabel.TextXAlignment = Enum.TextXAlignment.Left
+	timerLabel.ZIndex = 52
+	timerLabel.Parent = textFrame
+	self._boostTimerLabel = timerLabel
+
+	local timerStroke = Instance.new("UIStroke")
+	timerStroke.Thickness = 1.6
+	timerStroke.Color = Color3.fromRGB(0, 0, 0)
+	timerStroke.Transparency = 0.35
+	timerStroke.Parent = timerLabel
+
+	-- UIScale for smooth entrance/exit pop tween
+	local uiScale = Instance.new("UIScale")
+	uiScale.Scale = 0.001
+	uiScale.Parent = card
+	self._boostScale = uiScale
+end
+
+--[[
+    Updates countdown text and smooth pop-in/fade-out animation for bottom-left Active Boost card.
+]]
+function HUDViewBinder:_updateBoostHUD(): ()
+	self:_ensureBoostHUD()
+
+	local card = self._boostHudFrame
+	if not card or not card.Parent then
+		return
+	end
+
+	local profile = self._dataController and self._dataController:GetProfile()
+	local activeSpeedEnd = profile and profile.ActiveBoosts and profile.ActiveBoosts["Speed"] or 0
+	local now = os.time()
+	local remaining = math.max(0, activeSpeedEnd - now)
+
+	if remaining > 0 then
+		-- Boost is active!
+		local timerStr: string
+		if remaining >= 3600 then
+			local hours = math.floor(remaining / 3600)
+			local mins = math.floor((remaining % 3600) / 60)
+			local secs = remaining % 60
+			timerStr = string.format("%d:%02d:%02d", hours, mins, secs)
+		else
+			local mins = math.floor(remaining / 60)
+			local secs = remaining % 60
+			timerStr = string.format("%02d:%02d", mins, secs)
+		end
+
+		if self._boostTimerLabel and self._boostTimerLabel.Text ~= timerStr then
+			self._boostTimerLabel.Text = timerStr
+		end
+
+		if not self._isBoostVisible then
+			self._isBoostVisible = true
+			card.Visible = true
+			if self._boostScale then
+				TweenService:Create(self._boostScale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+					Scale = 1.0,
+				}):Play()
+			end
+		end
+	else
+		-- Boost is not active
+		if self._isBoostVisible then
+			self._isBoostVisible = false
+			if self._boostScale then
+				local fadeTween = TweenService:Create(self._boostScale, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					Scale = 0.001,
+				})
+				fadeTween:Play()
+				fadeTween.Completed:Once(function()
+					if not self._isBoostVisible and card and card.Parent then
+						card.Visible = false
+					end
+				end)
+			else
+				card.Visible = false
+			end
+		else
+			card.Visible = false
+		end
+	end
 end
 
 function HUDViewBinder:Destroy(): ()
@@ -623,6 +850,11 @@ function HUDViewBinder:Destroy(): ()
 	table.clear(self._levelTexts)
 	table.clear(self._xpNeededs)
 	table.clear(self._xpYouHaves)
+
+	if self._boostHudFrame and self._boostHudFrame.Parent then
+		self._boostHudFrame:Destroy()
+		self._boostHudFrame = nil
+	end
 end
 
 return HUDViewBinder

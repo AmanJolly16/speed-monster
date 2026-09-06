@@ -101,6 +101,21 @@ function EquipmentService:Start(): ()
 		end)
 	)
 
+	if self._playerDataService and self._playerDataService.DataReset then
+		table.insert(
+			self._connections,
+			self._playerDataService.DataReset:Connect(function(player: Player)
+				if player.Character then
+					self:_applyCharacterVisuals(player, player.Character)
+				end
+				EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Shoe", Id = "Default" })
+				EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Trail", Id = "None" })
+				EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Aura", Id = "None" })
+				print(`[EquipmentService] 💣 Reset equipment visuals and inventory for '{player.Name}'`)
+			end)
+		)
+	end
+
 	table.insert(
 		self._connections,
 		Players.PlayerAdded:Connect(function(player)
@@ -178,12 +193,13 @@ function EquipmentService:EquipShoe(player: Player, shoeId: string): { success: 
 
 	-- Robux vs Speed requirement validation
 	if shoeDef.IsRobux == true then
-		local isOwned = profile.OwnedShoes and profile.OwnedShoes[shoeId] == true
+		local isOwned = (profile.OwnedShoes and (profile.OwnedShoes[shoeId] == true or profile.OwnedShoes["Shoe_3"] == true or profile.OwnedShoes["TurboStrider"] == true))
+			or (profile.OwnedGamepasses and (profile.OwnedGamepasses["StarterPack"] == true or profile.OwnedGamepasses["1968013303"] == true))
 		if not isOwned then
 			return {
 				success = false,
 				isLocked = true,
-				message = `{shoeDef.DisplayName} is a VIP Robux shoe!`,
+				message = `{shoeDef.DisplayName} is unlocked with the Starter Pack!`,
 			}
 		end
 	elseif profile.Speed < shoeDef.RequiredSpeed then

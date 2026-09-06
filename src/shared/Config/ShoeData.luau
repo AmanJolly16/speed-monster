@@ -49,9 +49,39 @@ local ShoeCatalog: { [string]: ShoeDefinition } = {
 		Index = 3,
 		DisplayName = "VIP Turbo Striders",
 		RequiredSpeed = 0,
-		Multiplier = 4.0, -- 4x (Robux Exclusive)
+		Multiplier = 4.0, -- 4x (Starter Pack Robux Exclusive)
 		IsRobux = true,
-		RobuxProductId = 0, -- Set your DevProduct / GamePass ID
+		RobuxProductId = 1968013303,
+		Description = "Premium turbo runners granting 4.0x speed multiplier permanently.",
+	},
+	["TurboStrider"] = {
+		Id = "Shoe_3",
+		Index = 3,
+		DisplayName = "VIP Turbo Striders",
+		RequiredSpeed = 0,
+		Multiplier = 4.0,
+		IsRobux = true,
+		RobuxProductId = 1968013303,
+		Description = "Premium turbo runners granting 4.0x speed multiplier permanently.",
+	},
+	["TurboStriders"] = {
+		Id = "Shoe_3",
+		Index = 3,
+		DisplayName = "VIP Turbo Striders",
+		RequiredSpeed = 0,
+		Multiplier = 4.0,
+		IsRobux = true,
+		RobuxProductId = 1968013303,
+		Description = "Premium turbo runners granting 4.0x speed multiplier permanently.",
+	},
+	["VIP Turbo Striders"] = {
+		Id = "Shoe_3",
+		Index = 3,
+		DisplayName = "VIP Turbo Striders",
+		RequiredSpeed = 0,
+		Multiplier = 4.0,
+		IsRobux = true,
+		RobuxProductId = 1968013303,
 		Description = "Premium turbo runners granting 4.0x speed multiplier permanently.",
 	},
 	["Shoe_4"] = {
@@ -278,7 +308,7 @@ function ShoeData.getBestEligibleShoe(speedStat: number, ownedShoes: { [string]:
 	for _, shoe in ipairs(OrderedShoes) do
 		local isEligible = false
 		if shoe.IsRobux == true then
-			isEligible = owned[shoe.Id] == true
+			isEligible = owned[shoe.Id] == true or (shoe.Id == "Shoe_3" and (owned["TurboStrider"] == true or owned["TurboStriders"] == true or owned["VIP Turbo Striders"] == true))
 		else
 			isEligible = speedStat >= shoe.RequiredSpeed
 		end

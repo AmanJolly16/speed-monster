@@ -67,27 +67,39 @@ local Gamepasses: { [string]: GamepassDefinition } = {
 	GoldenTreadmill = { Id = 1966213565, Name = "Golden Treadmill (VIP)", CardName = "GoldTreadmill" },
 	GoldTreadmill = { Id = 1966213565, Name = "Gold Treadmill (VIP)", CardName = "GoldTreadmill" },
 
+	-- Starter Pack
+	StarterPack = {
+		Id = 1968013303,
+		Name = "Starter Pack",
+		CardName = "StarterPack",
+		BaseSpeed = 20000,
+		BaseGems = 1000,
+		ShoeId = "Shoe_3",
+		Description = "+20,000 Speed, +1,000 Gems, and permanently unlocks VIP Turbo Striders shoe!",
+	},
+
 	-- Direct Studio Card Name Aliases for seamless 1:1 lookup
 	["x2Gems"] = { Id = 1964083852, Name = "2x Gems", CardName = "x2Gems", Multiplier = 2.0 },
 	["x2LevelsPass"] = { Id = 1967460331, Name = "2x Levels", CardName = "x2LevelsPass", Multiplier = 2.0 },
 	["x2Races"] = { Id = 1966273561, Name = "2x Races", CardName = "x2Races", Multiplier = 2.0 },
 	["x2Rebirths"] = { Id = 1966321575, Name = "2x Rebirths", CardName = "x2Rebirths", RebirthBonus = 2 },
 	["x2SpeedPass"] = { Id = 1962709808, Name = "2x Speed", CardName = "x2SpeedPass", Multiplier = 2.0 },
+	["StarterPack"] = { Id = 1968013303, Name = "Starter Pack", CardName = "StarterPack", BaseSpeed = 20000, BaseGems = 1000, ShoeId = "Shoe_3" },
 }
 
 local GemPacks: { [string]: GemPackDefinition } = {
-	GemPack1 = { Id = 0, CardName = "GemPack1", BaseGems = 1000, DisplayName = "1,000 Gems" },
-	GemPack2 = { Id = 0, CardName = "GemPack2", BaseGems = 4000, DisplayName = "4,000 Gems" },
-	GemPack3 = { Id = 0, CardName = "GemPack3", BaseGems = 30000, DisplayName = "30,000 Gems" },
-	GemPack4 = { Id = 0, CardName = "GemPack4", BaseGems = 100000, DisplayName = "100,000 Gems" },
-	GemPack5 = { Id = 0, CardName = "GemPack5", BaseGems = 250000, DisplayName = "250,000 Gems" },
-	GemPack6 = { Id = 0, CardName = "GemPack6", BaseGems = 500000, DisplayName = "500,000 Gems" },
+	GemPack1 = { Id = 3711420900, CardName = "GemPack1", BaseGems = 1000, DisplayName = "1,000 Gems" },
+	GemPack2 = { Id = 3711420929, CardName = "GemPack2", BaseGems = 4000, DisplayName = "4,000 Gems" },
+	GemPack3 = { Id = 3711420973, CardName = "GemPack3", BaseGems = 30000, DisplayName = "30,000 Gems" },
+	GemPack4 = { Id = 3711420989, CardName = "GemPack4", BaseGems = 100000, DisplayName = "100,000 Gems" },
+	GemPack5 = { Id = 3711429936, CardName = "GemPack5", BaseGems = 250000, DisplayName = "250,000 Gems" },
+	GemPack6 = { Id = 3711429988, CardName = "GemPack6", BaseGems = 500000, DisplayName = "500,000 Gems" },
 }
 
 local BoostPacks: { [string]: BoostPackDefinition } = {
-	BoostPack1 = { Id = 0, CardName = "BoostPack1", Type = "Speed", Multiplier = 2.0, Duration = 600, DisplayName = "2x Speed (10 Mins)" },
-	BoostPack2 = { Id = 0, CardName = "BoostPack2", Type = "Speed", Multiplier = 2.0, Duration = 1800, DisplayName = "2x Speed (30 Mins)" },
-	BoostPack3 = { Id = 0, CardName = "BoostPack3", Type = "Speed", Multiplier = 2.0, Duration = 3600, DisplayName = "2x Speed (60 Mins)" },
+	BoostPack1 = { Id = 3711430767, CardName = "BoostPack1", Type = "Speed", Multiplier = 2.0, Duration = 900, DisplayName = "2x Speed (15 Mins)" },
+	BoostPack2 = { Id = 3711430821, CardName = "BoostPack2", Type = "Speed", Multiplier = 2.0, Duration = 1800, DisplayName = "2x Speed (30 Mins)" },
+	BoostPack3 = { Id = 3711430860, CardName = "BoostPack3", Type = "Speed", Multiplier = 2.0, Duration = 3600, DisplayName = "2x Speed (60 Mins)" },
 }
 
 local DeveloperProducts = {
@@ -181,6 +193,15 @@ local MonetizationConfig = {
 	BoostPacks = BoostPacks,
 	DeveloperProducts = DeveloperProducts,
 	WheelPrizes = WheelPrizes,
+	StarterPack = {
+		Id = 1968013303,
+		Name = "Starter Pack",
+		CardName = "StarterPack",
+		BaseSpeed = 20000,
+		BaseGems = 1000,
+		ShoeId = "Shoe_3",
+		Description = "+20,000 Speed, +1,000 Gems, and permanently unlocks VIP Turbo Striders shoe!",
+	},
 	FREE_SPIN_COOLDOWN = 4 * 3600,
 }
 
@@ -216,6 +237,16 @@ function MonetizationConfig.getGemPack(keyOrCardName: string): GemPackDefinition
 			return v
 		end
 	end
+
+	-- Smart number extraction (e.g. "Pack1", "Pack 1", "Gem1", "Diamond 1", "Tier1")
+	local numStr = string.match(keyOrCardName, "%d+")
+	if numStr then
+		local num = tonumber(numStr)
+		if num and num >= 1 and num <= 6 then
+			return GemPacks[`GemPack{num}`]
+		end
+	end
+
 	return nil
 end
 
@@ -229,6 +260,16 @@ function MonetizationConfig.getBoostPack(keyOrCardName: string): BoostPackDefini
 			return v
 		end
 	end
+
+	-- Smart number extraction (e.g. "Pack1", "Pack 1", "Boost1", "SpeedBoost 1")
+	local numStr = string.match(keyOrCardName, "%d+")
+	if numStr then
+		local num = tonumber(numStr)
+		if num and num >= 1 and num <= 3 then
+			return BoostPacks[`BoostPack{num}`]
+		end
+	end
+
 	return nil
 end
 

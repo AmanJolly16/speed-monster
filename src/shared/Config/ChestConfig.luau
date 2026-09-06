@@ -7,7 +7,10 @@
     - Grass Course Obby Chest: 500 Gems, 30-Minute Cooldown.
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+
+local RewardData = require(ReplicatedStorage.Shared.Config.RewardData)
 
 export type ChestDefinition = {
 	Id: string,
@@ -28,7 +31,7 @@ local Chests: { [string]: ChestDefinition } = {
 		LocationName = "MAIN MAP",
 		LocationAliases = { "main map", "mainmap", "main_map", "main island", "mainisland" },
 		GemReward = 1000,
-		CooldownSeconds = 24 * 3600, -- 24 hours (86,400s)
+		CooldownSeconds = if RewardData.USE_TEST_TIMERS then 10 else (24 * 3600), -- 10s test / 24 hours standard
 		RequireGroup = true,
 		GroupId = 351039089,
 		ThemeColor = Color3.fromRGB(0, 255, 140),
@@ -39,7 +42,7 @@ local Chests: { [string]: ChestDefinition } = {
 		LocationName = "Frost Obby",
 		LocationAliases = { "frost obby", "frostobby", "frost_obby", "frost" },
 		GemReward = 500,
-		CooldownSeconds = 30 * 60, -- 30 minutes (1,800s)
+		CooldownSeconds = if RewardData.USE_TEST_TIMERS then 10 else (30 * 60), -- 10s test / 30 minutes standard
 		RequireGroup = false,
 		GroupId = nil,
 		ThemeColor = Color3.fromRGB(0, 220, 255),
@@ -50,7 +53,7 @@ local Chests: { [string]: ChestDefinition } = {
 		LocationName = "Grass Course Obby",
 		LocationAliases = { "grass course obby", "grasscourseobby", "grass_course_obby", "grass obby", "grass" },
 		GemReward = 500,
-		CooldownSeconds = 30 * 60, -- 30 minutes (1,800s)
+		CooldownSeconds = if RewardData.USE_TEST_TIMERS then 10 else (30 * 60), -- 10s test / 30 minutes standard
 		RequireGroup = false,
 		GroupId = nil,
 		ThemeColor = Color3.fromRGB(80, 255, 80),

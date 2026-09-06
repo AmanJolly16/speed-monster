@@ -67,6 +67,7 @@ function PlayerDataService.new()
 	self.ProfileLoaded = Signal.new() :: Signal.Signal<Player, PlayerProfile>
 	self.ProfileRemoving = Signal.new() :: Signal.Signal<Player>
 	self.SpeedGained = Signal.new() :: Signal.Signal<Player, number>
+	self.DataReset = Signal.new() :: Signal.Signal<Player>
 
 	return self
 end
@@ -140,7 +141,7 @@ function PlayerDataService:Start(): ()
 					cmd = string.sub(cmd, 2)
 				end
 
-				if cmd == "nuke" or cmd == "reset" or cmd == "resetdata" then
+				if cmd == "nuke" or cmd == "reset" or cmd == "resetdata" or cmd == "wipe" or cmd == "wipedata" or cmd == "clear" or cmd == "cleardata" then
 					self:ResetData(player)
 				elseif cmd == "max" or cmd == "level25" or cmd == "maxlevel" then
 					self:Mutate(player, function(p)
@@ -489,6 +490,7 @@ function PlayerDataService:ResetData(player: Player): boolean
 	if self._profiles[player] then
 		self._profiles[player].Data = data
 	end
+	self._sessionStarts[player] = os.clock()
 
 	self:_updateLeaderstats(player, data)
 	self:_updateRankAttributes(player, data.RacesWon or 0)
@@ -503,8 +505,9 @@ function PlayerDataService:ResetData(player: Player): boolean
 		end
 	end
 
+	self.DataReset:Fire(player)
 	PlayerRemotes.SyncData:FireClient(player, { Data = data })
-	print(`[PlayerDataService] Nuked and reset profile for {player.Name}!`)
+	print(`[PlayerDataService] 💣 NUKED and fully reset all data for {player.Name}!`)
 	return true
 end
 
@@ -516,6 +519,7 @@ function PlayerDataService:Destroy(): ()
 	self.ProfileLoaded:Destroy()
 	self.ProfileRemoving:Destroy()
 	self.SpeedGained:Destroy()
+	self.DataReset:Destroy()
 end
 
 return PlayerDataService

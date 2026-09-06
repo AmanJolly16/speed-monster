@@ -3,8 +3,8 @@
     RewardData.luau
     Configuration for 7-Day Daily Login Rewards and Continuous Playtime Timed Rewards:
     - 7-Day First-Time Sequence (Speed + Gems only)
-    - Playtime Timed Rewards (1m, 5m, 10m, 15m, 30m, 45m, 60m)
-    - Tier 7 gives +1 Free Rebirth on the first 60m cycle of each day; 5,000 Gems on consecutive cycles!
+    - Playtime Timed Rewards (1m to 60m standard / 1m to 8m test mode)
+    - Fast testing toggle: USE_TEST_TIMERS (true = 5m Daily & 1m-8m Timed)
 ]]
 
 export type DailyReward = {
@@ -26,6 +26,13 @@ export type PlaytimeTier = {
 	IsRebirthTier: boolean?,
 	SecondaryGemsAmount: number?, -- For consecutive cycles of the day
 }
+
+-- =========================================================
+-- TESTING TOGGLE
+-- Set to `true` for 5-minute daily reset and 1m-increment timed rewards (1m, 2m, 3m... 8m)
+-- Set to `false` for standard 24-hour daily reset and standard timed rewards (1m, 3m, 5m, 10m, 15m, 25m, 40m, 60m)
+-- =========================================================
+local USE_TEST_TIMERS = true
 
 -- 7-Day First-Time Daily Rewards
 local DailyRewards: { DailyReward } = {
@@ -89,8 +96,8 @@ local DailyRewards: { DailyReward } = {
 	},
 }
 
--- Playtime Milestone Tiers (1m, 3m, 5m, 10m, 15m, 25m, 40m, 60m)
-local PlaytimeTiers: { PlaytimeTier } = {
+-- Standard Production Playtime Milestone Tiers (1m, 3m, 5m, 10m, 15m, 25m, 40m, 60m)
+local StandardPlaytimeTiers: { PlaytimeTier } = {
 	{
 		Tier = 1,
 		RequiredSeconds = 60, -- 1 Minute
@@ -149,12 +156,80 @@ local PlaytimeTiers: { PlaytimeTier } = {
 	},
 }
 
+-- Fast Testing Playtime Milestone Tiers (10s, 20s, 30s, 40s, 50s, 60s, 70s, 80s)
+local TestPlaytimeTiers: { PlaytimeTier } = {
+	{
+		Tier = 1,
+		RequiredSeconds = 10, -- 10 Seconds
+		DisplayName = "10 Seconds",
+		SpeedAmount = 1000,
+		GemsAmount = 0,
+	},
+	{
+		Tier = 2,
+		RequiredSeconds = 20, -- 20 Seconds
+		DisplayName = "20 Seconds",
+		SpeedAmount = 0,
+		GemsAmount = 50,
+	},
+	{
+		Tier = 3,
+		RequiredSeconds = 30, -- 30 Seconds
+		DisplayName = "30 Seconds",
+		SpeedAmount = 2500,
+		GemsAmount = 0,
+	},
+	{
+		Tier = 4,
+		RequiredSeconds = 40, -- 40 Seconds
+		DisplayName = "40 Seconds",
+		SpeedAmount = 0,
+		GemsAmount = 250,
+	},
+	{
+		Tier = 5,
+		RequiredSeconds = 50, -- 50 Seconds
+		DisplayName = "50 Seconds",
+		SpeedAmount = 15000,
+		GemsAmount = 0,
+	},
+	{
+		Tier = 6,
+		RequiredSeconds = 60, -- 60 Seconds
+		DisplayName = "60 Seconds",
+		SpeedAmount = 0,
+		GemsAmount = 1000,
+	},
+	{
+		Tier = 7,
+		RequiredSeconds = 70, -- 70 Seconds
+		DisplayName = "70 Seconds",
+		SpeedAmount = 0,
+		GemsAmount = 2500,
+	},
+	{
+		Tier = 8,
+		RequiredSeconds = 80, -- 80 Seconds
+		DisplayName = "80 Seconds",
+		SpeedAmount = 0,
+		GemsAmount = 5000,
+	},
+}
+
+local PlaytimeTiers = if USE_TEST_TIMERS then TestPlaytimeTiers else StandardPlaytimeTiers
+local DAILY_RESET_COOLDOWN = if USE_TEST_TIMERS then 10 else (24 * 3600)
+local CYCLE_DURATION_SECONDS = if USE_TEST_TIMERS then 80 else 3600
+local CYCLE_COOLDOWN_SECONDS = if USE_TEST_TIMERS then 10 else 60 -- Cooldown wait after claiming last reward before next cycle begins
+
 local RewardData = {
+	USE_TEST_TIMERS = USE_TEST_TIMERS,
 	DailyRewards = DailyRewards,
 	PlaytimeTiers = PlaytimeTiers,
-	DAILY_RESET_COOLDOWN = 24 * 3600, -- 24 hours (86,400 seconds) between daily login claims
-	CYCLE_DURATION_SECONDS = 3600, -- 60 minutes full cycle
-	CYCLE_COOLDOWN_SECONDS = 60, -- 1 minute wait after claiming last reward before next cycle begins
+	StandardPlaytimeTiers = StandardPlaytimeTiers,
+	TestPlaytimeTiers = TestPlaytimeTiers,
+	DAILY_RESET_COOLDOWN = DAILY_RESET_COOLDOWN,
+	CYCLE_DURATION_SECONDS = CYCLE_DURATION_SECONDS,
+	CYCLE_COOLDOWN_SECONDS = CYCLE_COOLDOWN_SECONDS,
 }
 
 return RewardData

@@ -58,6 +58,16 @@ function RewardService:Init(): ()
 		return self:ResetPlaytimeCycleIfEligible(player)
 	end
 
+	if self._playerDataService and self._playerDataService.DataReset then
+		table.insert(
+			self._connections,
+			self._playerDataService.DataReset:Connect(function(player: Player)
+				self._sessionStart[player] = os.clock()
+				print(`[RewardService] 💣 Reset reward session timestamp for '{player.Name}'`)
+			end)
+		)
+	end
+
 	table.insert(
 		self._connections,
 		Players.PlayerAdded:Connect(function(player)
@@ -271,8 +281,15 @@ function RewardService:ClaimDailyReward(player: Player): { success: boolean, mes
 
 	if lastClaim > 0 and timeSinceLastClaim < RewardData.DAILY_RESET_COOLDOWN then
 		local remaining = RewardData.DAILY_RESET_COOLDOWN - timeSinceLastClaim
-		local hours = math.ceil(remaining / 3600)
-		return { success = false, message = `Next daily reward available in {hours} hour(s).` }
+		if remaining >= 3600 then
+			local hours = math.ceil(remaining / 3600)
+			return { success = false, message = `Next daily reward available in {hours} hour(s).` }
+		elseif remaining >= 60 then
+			local mins = math.ceil(remaining / 60)
+			return { success = false, message = `Next daily reward available in {mins} minute(s).` }
+		else
+			return { success = false, message = `Next daily reward available in {remaining} second(s).` }
+		end
 	end
 
 	local dayIndex = math.clamp(profile.DailyLogin.CurrentDay or 1, 1, 7)

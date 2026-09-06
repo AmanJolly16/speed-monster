@@ -265,8 +265,12 @@ function WorldController:_setupCharacterWaterResets(character: Model): ()
 			part.Touched:Connect(function(hit)
 				if hit then
 					local currentZone = self._zoneController and self._zoneController:GetCurrentZoneId() or ""
-					if PortalConfig.isObbyZone(currentZone) or string.find(string.lower(currentZone), "obby") then
-						if hit.Material == Enum.Material.Water or PortalConfig.isHazardPart(hit) then
+					local isObbyContext = PortalConfig.isObbyZone(currentZone)
+						or string.find(string.lower(currentZone), "obby")
+						or PortalConfig.isObbyPart(hit)
+
+					if isObbyContext then
+						if hit.Material == Enum.Material.Water or string.find(string.lower(hit.Name), "water") then
 							if humanoid and humanoid.Health > 0 then
 								humanoid.Health = 0
 							end

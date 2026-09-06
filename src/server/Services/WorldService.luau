@@ -174,17 +174,31 @@ function WorldService:_setupCharacter(player: Player, character: Model): ()
 		end)
 	end
 
-	-- Touch hazard detection on character parts
+	-- Touch detection on character parts (exclusively for falling into water in Obbies)
 	for _, part in ipairs(character:GetChildren()) do
 		if part:IsA("BasePart") then
 			part.Touched:Connect(function(hit)
-				if hit then
-					local isHazard = self._hazardParts[hit] or hit.Material == Enum.Material.Water or PortalConfig.isHazardPart(hit)
-					if isHazard then
-						local hum = character:FindFirstChildOfClass("Humanoid")
-						if hum and hum.Health > 0 then
-							hum.Health = 0
-						end
+				if not hit then
+					return
+				end
+
+				local hum = character:FindFirstChildOfClass("Humanoid")
+				if not hum or hum.Health <= 0 then
+					return
+				end
+
+				-- Only trigger if player is inside an Obby course and touches water
+				local playerActiveObby = self._playerActiveObby[player]
+				local isObbyContext = (playerActiveObby ~= nil and PortalConfig.isObbyZone(playerActiveObby))
+					or PortalConfig.isObbyPart(hit)
+
+				if isObbyContext then
+					local isObbyWater = self._hazardParts[hit]
+						or hit.Material == Enum.Material.Water
+						or string.find(string.lower(hit.Name), "water")
+
+					if isObbyWater then
+						hum.Health = 0
 					end
 				end
 			end)
@@ -229,12 +243,12 @@ function WorldService:_checkObbyFalls(): ()
 end
 
 --[[
-    Scans Workspace to identify and register all Hazard/Water parts.
+    Scans Workspace to identify and register Obby Water parts.
 ]]
 function WorldService:_scanWorkspaceHazards(): ()
 	for _, desc in ipairs(Workspace:GetDescendants()) do
 		if desc:IsA("BasePart") then
-			if desc.Material == Enum.Material.Water or PortalConfig.isHazardPart(desc) then
+			if PortalConfig.isObbyPart(desc) and (desc.Material == Enum.Material.Water or string.find(string.lower(desc.Name), "water")) then
 				self._hazardParts[desc] = true
 			end
 		end

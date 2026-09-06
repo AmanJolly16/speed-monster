@@ -291,6 +291,7 @@ function ShoePadController:_refreshAllPadColors(): ()
 		local isUnlocked = false
 		if station.ShoeDef.IsRobux == true then
 			isUnlocked = ownedShoes[station.ShoeDef.Id] == true
+				or (station.ShoeDef.Id == "Shoe_3" and (ownedShoes["TurboStrider"] == true or ownedShoes["Shoe_3"] == true or (profile and profile.OwnedGamepasses and (profile.OwnedGamepasses["StarterPack"] == true or profile.OwnedGamepasses["1968013303"] == true))))
 		else
 			isUnlocked = currentSpeed >= station.ShoeDef.RequiredSpeed
 		end
@@ -322,17 +323,22 @@ function ShoePadController:_triggerShoeAction(shoeDef: ShoeData.ShoeDefinition):
 
 	-- 1. Robux vs Speed requirement check
 	if shoeDef.IsRobux == true then
-		local isOwned = profile.OwnedShoes and profile.OwnedShoes[shoeDef.Id] == true
+		local isOwned = (profile.OwnedShoes and (profile.OwnedShoes[shoeDef.Id] == true or profile.OwnedShoes["Shoe_3"] == true or profile.OwnedShoes["TurboStrider"] == true))
+			or (profile.OwnedGamepasses and (profile.OwnedGamepasses["StarterPack"] == true or profile.OwnedGamepasses["1968013303"] == true))
 		if not isOwned then
-			print(`[ShoePadController] 💎 Pad touched: {shoeDef.DisplayName} is VIP Robux shoe.`)
+			print(`[ShoePadController] 💎 Pad touched: {shoeDef.DisplayName} is Starter Pack VIP Robux shoe.`)
 			SoundUtil.playSound("ClickOnUi", 0.4)
 			self:_showColorfulToast({
-				Tag = "💎 VIP ROBUX SHOE",
-				Title = `{shoeDef.DisplayName} ({shoeDef.Multiplier}x Multiplier) - VIP Robux Shoe!`,
+				Tag = "💎 STARTER PACK EXCLUSIVE",
+				Title = `{shoeDef.DisplayName} ({shoeDef.Multiplier}x Multiplier) - Unlocks in Starter Pack!`,
 				Icon = "💎",
 				GradientColor0 = Color3.fromRGB(240, 160, 0),
 				GradientColor1 = Color3.fromRGB(255, 210, 40),
 			})
+
+			-- Prompt Starter Pack
+			local MarketplaceService = game:GetService("MarketplaceService")
+			MarketplaceService:PromptGamePassPurchase(localPlayer, 1968013303)
 			return
 		end
 	elseif profile.Speed < shoeDef.RequiredSpeed then

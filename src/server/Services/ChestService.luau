@@ -85,6 +85,19 @@ function ChestService:Init(): ()
 	for _, instance in CollectionService:GetTagged(CHECKPOINT_TAG) do
 		self:_setupCheckpoint(instance)
 	end
+
+	if self._playerDataService and self._playerDataService.DataReset then
+		table.insert(
+			self._connections,
+			self._playerDataService.DataReset:Connect(function(player: Player)
+				self._checkpoints[player] = nil
+				self._hoopCooldowns[player] = nil
+				self._touchDebounces[player] = nil
+				player:SetAttribute("IsGroupMember", nil)
+				print(`[ChestService] 💣 Reset chest checkpoints & cooldowns for '{player.Name}'`)
+			end)
+		)
+	end
 end
 
 function ChestService:Start(): ()

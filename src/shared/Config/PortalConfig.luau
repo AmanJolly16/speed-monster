@@ -194,7 +194,6 @@ local OBBY_DEFINITIONS: { [string]: ObbyDefinition } = {
 local HAZARD_NAME_PATTERNS = {
 	"water",
 	"hazard",
-	"lava",
 	"kill",
 	"death",
 	"spike",
@@ -298,6 +297,55 @@ function PortalConfig.isHazardPart(part: Instance): boolean
 		if string.find(nameLower, pattern, 1, true) then
 			return true
 		end
+	end
+	return false
+end
+
+--[[
+    Checks if a part or its ancestor belongs to an Obby course.
+]]
+function PortalConfig.isObbyPart(inst: Instance): boolean
+	local curr: Instance? = inst
+	while curr and curr ~= Workspace and curr ~= game do
+		local nameLower = string.lower(curr.Name)
+		if string.find(nameLower, "frost") or string.find(nameLower, "grass") then
+			if string.find(nameLower, "obby") or string.find(nameLower, "course") then
+				return true
+			end
+		end
+		if string.find(nameLower, "obby") then
+			return true
+		end
+		curr = curr.Parent
+	end
+	return false
+end
+
+--[[
+    Checks if a part or its ancestor belongs to a Race Map (e.g. Magma Race Map).
+]]
+function PortalConfig.isRacePart(inst: Instance): boolean
+	local curr: Instance? = inst
+	while curr and curr ~= Workspace and curr ~= game do
+		local nameLower = string.lower(curr.Name)
+		if string.find(nameLower, "race") or string.find(nameLower, "magma") then
+			return true
+		end
+		curr = curr.Parent
+	end
+	return false
+end
+
+--[[
+    Checks if a part is a lava / magma surface.
+]]
+function PortalConfig.isLavaPart(part: Instance): boolean
+	local nameLower = string.lower(part.Name)
+	if string.find(nameLower, "lava", 1, true) or string.find(nameLower, "magma", 1, true) then
+		return true
+	end
+	if part:IsA("BasePart") and (part.Material == Enum.Material.CrackedLava or part.Material == Enum.Material.Basalt) then
+		return true
 	end
 	return false
 end

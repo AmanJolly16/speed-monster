@@ -25,6 +25,7 @@ function MonetizationController.new(dataController: any?)
 	self._connections = {} :: { RBXScriptConnection }
 
 	self.GamePassPurchased = Signal.new() :: Signal.Signal<string, number>
+	self.ProductPurchased = Signal.new() :: Signal.Signal<number, any>
 
 	return self
 end
@@ -34,12 +35,28 @@ function MonetizationController:Init(): ()
 	table.insert(
 		self._connections,
 		MonetizationRemotes.GamePassPurchased.OnClientEvent:Connect(function(passKey: string, passId: number)
+			if passKey == "RESET_ALL" or passKey == "RESET" then
+				table.clear(self._gamepassCache)
+				self.GamePassPurchased:Fire("RESET_ALL", 0)
+				print("[MonetizationController] 💣 Cleared all client gamepass caches on data reset.")
+				return
+			end
+
 			print(`[MonetizationController] Received GamePassPurchased event for '{passKey}' ({passId})`)
 			self._gamepassCache[passKey] = true
 			if passId and passId > 0 then
 				self._gamepassCache[tostring(passId)] = true
 			end
 			self.GamePassPurchased:Fire(passKey, passId)
+		end)
+	)
+
+	-- 1b. Listen for server-confirmed Developer Product purchases
+	table.insert(
+		self._connections,
+		MonetizationRemotes.ProductPurchased.OnClientEvent:Connect(function(productId: number, payload: any)
+			print(`[MonetizationController] Received ProductPurchased event for product ID {productId}`)
+			self.ProductPurchased:Fire(productId, payload)
 		end)
 	)
 
@@ -54,11 +71,13 @@ function MonetizationController:Init(): ()
 	-- 3. Sync from profile data if DataController is available
 	if self._dataController then
 		local function syncFromProfile(profile: any)
+			table.clear(self._gamepassCache)
 			if profile and profile.OwnedGamepasses then
 				for k, v in pairs(profile.OwnedGamepasses) do
 					self._gamepassCache[k] = v
 				end
 			end
+			self.GamePassPurchased:Fire("SYNC", 0)
 		end
 
 		table.insert(self._connections, self._dataController.ProfileLoaded:Connect(syncFromProfile))
@@ -208,33 +227,69 @@ function MonetizationController:PromptGamepass(passKeyOrCardName: string): ()
 	end
 end
 
-function MonetizationController:PromptDevProduct(prodKeyOrCardName: string): ()
-	local prodId = 0
-	local displayName = prodKeyOrCardName
+function MonetizationController:PromptGemPack(keyOrCardName: string): ()
+	local gemPack = MonetizationConfig.getGemPack(keyOrCardName)
+	if gemPack and gemPack.Id and gemPack.Id > 0 then
+		MarketplaceService:PromptProductPurchase(localPlayer, gemPack.Id)
+	else
+		warn(`[MonetizationController] GemPack ID for '{keyOrCardName}' is not configured or invalid.`)
+	end
+end
+
+function MonetizationController:PromptBoostPack(keyOrCardName: string): ()
+	local boostPack = MonetizationConfig.getBoostPack(keyOrCardName)
+	if boostPack and boostPack.Id and boostPack.Id > 0 then
+		MarketplaceService:PromptProductPurchase(localPlayer, boostPack.Id)
+	else
+		warn(`[MonetizationController] BoostPack ID for '{keyOrCardName}' is not configured or invalid.`)
+	end
+end
+
+function MonetizationController:PromptStarterPack(keyOrCardName: string?): ()
+	local starterId = 1968013303
+	if MonetizationConfig.StarterPack and MonetizationConfig.StarterPack.Id and MonetizationConfig.StarterPack.Id > 0 then
+		starterId = MonetizationConfig.StarterPack.Id
+	end
+	MarketplaceService:PromptGamePassPurchase(localPlayer, starterId)
+end
+
+function MonetizationController:PromptDevProduct(prodKeyOrCardName: string, categoryHint: string?): ()
+	if categoryHint == "Gems" then
+		self:PromptGemPack(prodKeyOrCardName)
+		return
+	elseif categoryHint == "Boosts" then
+		self:PromptBoostPack(prodKeyOrCardName)
+		return
+	elseif categoryHint == "Packs" then
+		self:PromptStarterPack(prodKeyOrCardName)
+		return
+	end
+
+	local lower = string.lower(prodKeyOrCardName)
+	if lower == "starterpack" or lower == "starter_pack" or lower == "starter" then
+		self:PromptStarterPack(prodKeyOrCardName)
+		return
+	end
+
+	local gemPack = MonetizationConfig.getGemPack(prodKeyOrCardName)
+	if gemPack and gemPack.Id and gemPack.Id > 0 then
+		MarketplaceService:PromptProductPurchase(localPlayer, gemPack.Id)
+		return
+	end
+
+	local boostPack = MonetizationConfig.getBoostPack(prodKeyOrCardName)
+	if boostPack and boostPack.Id and boostPack.Id > 0 then
+		MarketplaceService:PromptProductPurchase(localPlayer, boostPack.Id)
+		return
+	end
 
 	local devProdDef = (MonetizationConfig.DeveloperProducts :: any)[prodKeyOrCardName]
 	if devProdDef and devProdDef.Id and devProdDef.Id > 0 then
-		prodId = devProdDef.Id
-		displayName = devProdDef.Name or displayName
-	else
-		local gemPack = MonetizationConfig.getGemPack(prodKeyOrCardName)
-		if gemPack then
-			prodId = gemPack.Id
-			displayName = gemPack.DisplayName
-		else
-			local boostPack = MonetizationConfig.getBoostPack(prodKeyOrCardName)
-			if boostPack then
-				prodId = boostPack.Id
-				displayName = boostPack.DisplayName
-			end
-		end
+		MarketplaceService:PromptProductPurchase(localPlayer, devProdDef.Id)
+		return
 	end
 
-	if prodId > 0 then
-		MarketplaceService:PromptProductPurchase(localPlayer, prodId)
-	else
-		print(`[MonetizationController] Product '{displayName}' ({prodKeyOrCardName}) Developer Product ID is not set yet (ID: 0).`)
-	end
+	print(`[MonetizationController] Product '{prodKeyOrCardName}' Developer Product ID is not set yet (ID: 0).`)
 end
 
 function MonetizationController:Destroy(): ()
@@ -244,6 +299,7 @@ function MonetizationController:Destroy(): ()
 	table.clear(self._connections)
 	table.clear(self._gamepassCache)
 	self.GamePassPurchased:Destroy()
+	self.ProductPurchased:Destroy()
 end
 
 return MonetizationController
