@@ -25,6 +25,40 @@ local StepFeedbackViewBinder = require(script.Parent.StepFeedbackViewBinder)
 
 local localPlayer = Players.LocalPlayer
 
+type QuestIconConfig = {
+	AssetId: string,
+	Size: UDim2,
+	Position: UDim2,
+}
+
+local QUEST_ICONS: { [string]: QuestIconConfig } = {
+	["Ramps"] = {
+		AssetId = "rbxassetid://139677123216321",
+		Size = UDim2.new(0.222, 0, 0.391, 0),
+		Position = UDim2.new(0.028, 0, 0.09, 0),
+	},
+	["Hoops"] = {
+		AssetId = "rbxassetid://122153682917865",
+		Size = UDim2.new(0.192, 0, 0.4, 0),
+		Position = UDim2.new(0.055, 0, 0.076, 0),
+	},
+	["Playtime"] = {
+		AssetId = "rbxassetid://139861420653800",
+		Size = UDim2.new(0.208, 0, 0.454, 0),
+		Position = UDim2.new(0.028, 0, 0.029, 0),
+	},
+	["Speed"] = {
+		AssetId = "rbxassetid://99216454320853",
+		Size = UDim2.new(0.235, 0, 0.489, 0),
+		Position = UDim2.new(0.003, 0, 0.04, 0),
+	},
+	["Races"] = {
+		AssetId = "rbxassetid://72566372852000",
+		Size = UDim2.new(0.235, 0, 0.489, 0),
+		Position = UDim2.new(0.019, 0, 0.026, 0),
+	},
+}
+
 type QuestDisplayItem = {
 	Definition: QuestData.QuestDefinition,
 	Progress: number,
@@ -349,6 +383,10 @@ function QuestsViewBinder:_switchCategory(category: "Daily" | "Weekly"): ()
 	self:_updateTimer()
 end
 
+local TAB_COLOR_DARK_ORANGE = Color3.fromRGB(204, 85, 0)
+local TAB_COLOR_DARK_PURPLE = Color3.fromRGB(110, 30, 165)
+local TAB_COLOR_UNSELECTED = Color3.fromRGB(80, 80, 80)
+
 --[[
     Updates visual highlight / selection styling on Daily & Weekly tabs.
 ]]
@@ -374,23 +412,36 @@ function QuestsViewBinder:_updateTabVisuals(): ()
 		end
 	end
 
-	-- Visual highlight on active tab container
-	if self._dailyTabContainer then
-		local isDaily = self._activeCategory == "Daily"
-		local stroke = self._dailyTabContainer:FindFirstChildWhichIsA("UIStroke")
+	local function applyTabStroke(guiObj: GuiObject?, isSelected: boolean, activeColor: Color3)
+		if not guiObj then
+			return
+		end
+		local stroke = guiObj:FindFirstChildWhichIsA("UIStroke")
+		if not stroke and isSelected then
+			stroke = Instance.new("UIStroke")
+			stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			stroke.Parent = guiObj
+		end
 		if stroke then
-			stroke.Color = isDaily and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(80, 80, 80)
-			stroke.Thickness = isDaily and 3 or 1
+			stroke.Color = isSelected and activeColor or TAB_COLOR_UNSELECTED
+			stroke.Thickness = isSelected and 3 or 1
+			stroke.Transparency = isSelected and 0 or 0.4
 		end
 	end
 
-	if self._weeklyTabContainer then
-		local isWeekly = self._activeCategory == "Weekly"
-		local stroke = self._weeklyTabContainer:FindFirstChildWhichIsA("UIStroke")
-		if stroke then
-			stroke.Color = isWeekly and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(80, 80, 80)
-			stroke.Thickness = isWeekly and 3 or 1
-		end
+	local isDaily = self._activeCategory == "Daily"
+	local isWeekly = self._activeCategory == "Weekly"
+
+	-- Visual highlight on Daily tab container & button (Dark Orange when selected)
+	applyTabStroke(self._dailyTabContainer, isDaily, TAB_COLOR_DARK_ORANGE)
+	if self._dailyTabButton and self._dailyTabButton ~= self._dailyTabContainer then
+		applyTabStroke(self._dailyTabButton, isDaily, TAB_COLOR_DARK_ORANGE)
+	end
+
+	-- Visual highlight on Weekly tab container & button (Dark Purple when selected)
+	applyTabStroke(self._weeklyTabContainer, isWeekly, TAB_COLOR_DARK_PURPLE)
+	if self._weeklyTabButton and self._weeklyTabButton ~= self._weeklyTabContainer then
+		applyTabStroke(self._weeklyTabButton, isWeekly, TAB_COLOR_DARK_PURPLE)
 	end
 end
 
@@ -568,6 +619,22 @@ function QuestsViewBinder:_populateQuestCard(card: GuiObject, qItem: QuestDispla
 			innerLabels[2].Text = progressStr
 			innerLabels[2].Visible = true
 			innerLabels[2].ZIndex = 3
+		end
+	end
+
+	-- 3. Resolve and configure QuestImage (exact name match)
+	local questImage = card:FindFirstChild("QuestImage", true)
+	if questImage then
+		local iconConfig = QUEST_ICONS[def.EventType]
+		if iconConfig then
+			if questImage:IsA("ImageLabel") or questImage:IsA("ImageButton") then
+				questImage.Image = iconConfig.AssetId
+			end
+			if questImage:IsA("GuiObject") then
+				questImage.Size = iconConfig.Size
+				questImage.Position = iconConfig.Position
+				questImage.Visible = true
+			end
 		end
 	end
 end

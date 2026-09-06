@@ -172,28 +172,12 @@ function RewardsViewBinder:Init(): ()
 			self:_updateUI()
 		end)
 
-		self._rewardController.DailyClaimed:Connect(function(reward)
-			local msg = if reward.GemsAmount > 0
-				then `+{FormatUtil.formatNumber(reward.GemsAmount)} Gems`
-				else reward.Description
-			self:_celebrateClaim(`🎉 Claimed Day {reward.Day}!`, msg)
+		self._rewardController.DailyClaimed:Connect(function(_reward)
+			SoundUtil.playSound("ClaimingHoop", 1.0)
 		end)
 
-		self._rewardController.PlaytimeClaimed:Connect(function(tierNumber: number, awardedSpeed: number?, awardedGems: number?)
-			local tier = RewardData.PlaytimeTiers[tierNumber]
-			if tier then
-				local speed = awardedSpeed or tier.SpeedAmount
-				local gems = awardedGems or tier.GemsAmount
-				local rewardParts = {}
-				if speed > 0 then
-					table.insert(rewardParts, `+{FormatUtil.formatNumber(speed)} Speed`)
-				end
-				if gems > 0 then
-					table.insert(rewardParts, `+{FormatUtil.formatNumber(gems)} Gems`)
-				end
-				local subText = if #rewardParts > 0 then table.concat(rewardParts, " & ") else "Reward Unlocked!"
-				self:_celebrateClaim(`🎉 Claimed {tier.DisplayName}!`, subText)
-			end
+		self._rewardController.PlaytimeClaimed:Connect(function(_tierNumber: number, _awardedSpeed: number?, _awardedGems: number?)
+			SoundUtil.playSound("ClaimingHoop", 1.0)
 		end)
 	end
 
@@ -1038,92 +1022,6 @@ function RewardsViewBinder:_updateUI(): ()
 	end
 end
 
---[[
-    Plays reward toast celebration animation.
-]]
-function RewardsViewBinder:_celebrateClaim(titleText: string, subText: string): ()
-	SoundUtil.playSound("ClaimingHoop", 1.0)
-
-	local playerGui = self._playerGui or localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
-	if not playerGui then
-		return
-	end
-
-	local feedbackGui = playerGui:FindFirstChild("SpeedMonsterFeedbackGui") :: ScreenGui?
-	if not feedbackGui then
-		return
-	end
-
-	local container = feedbackGui:FindFirstChild("StepFeedbackContainer") :: Frame?
-	if not container then
-		return
-	end
-
-	local banner = Instance.new("Frame")
-	banner.Name = "RewardWinBanner"
-	banner.AnchorPoint = Vector2.new(0.5, 0.5)
-	banner.Position = UDim2.new(0.5, 0, 0.42, 0)
-	banner.Size = UDim2.new(0, 360, 0, 95)
-	banner.BackgroundColor3 = Color3.fromRGB(20, 20, 32)
-	banner.ZIndex = 260
-	banner.Parent = container
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 20)
-	corner.Parent = banner
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 4
-	stroke.Color = Color3.fromRGB(241, 196, 15)
-	stroke.Parent = banner
-
-	local titleLabel = Instance.new("TextLabel")
-	titleLabel.Size = UDim2.new(1, 0, 0, 32)
-	titleLabel.Position = UDim2.new(0, 0, 0, 10)
-	titleLabel.BackgroundTransparency = 1
-	titleLabel.Font = Enum.Font.FredokaOne
-	titleLabel.Text = titleText
-	titleLabel.TextScaled = true
-	titleLabel.TextColor3 = Color3.fromRGB(255, 215, 0)
-	titleLabel.ZIndex = 261
-	titleLabel.Parent = banner
-
-	local subLabel = Instance.new("TextLabel")
-	subLabel.Size = UDim2.new(1, 0, 0, 36)
-	subLabel.Position = UDim2.new(0, 0, 0, 46)
-	subLabel.BackgroundTransparency = 1
-	subLabel.Font = Enum.Font.FredokaOne
-	subLabel.Text = subText
-	subLabel.TextScaled = true
-	subLabel.TextColor3 = Color3.fromRGB(46, 204, 113)
-	subLabel.ZIndex = 261
-	subLabel.Parent = banner
-
-	local uiScale = Instance.new("UIScale")
-	uiScale.Scale = 0.2
-	uiScale.Parent = banner
-
-	TweenService:Create(uiScale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Scale = 1.2,
-	}):Play()
-
-	task.delay(2.5, function()
-		if not banner or not banner.Parent then
-			return
-		end
-		local fadeTween = TweenService:Create(banner, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-			BackgroundTransparency = 1,
-		})
-		TweenService:Create(stroke, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1 }):Play()
-		TweenService:Create(titleLabel, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1 }):Play()
-		TweenService:Create(subLabel, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1 }):Play()
-
-		fadeTween:Play()
-		fadeTween.Completed:Once(function()
-			banner:Destroy()
-		end)
-	end)
-end
 
 function RewardsViewBinder:Destroy(): ()
 	for _, conn in self._connections do

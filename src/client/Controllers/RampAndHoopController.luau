@@ -39,6 +39,13 @@ type HoopData = {
 	color: Color3,
 }
 
+type RampData = {
+	part: BasePart,
+	cframe: CFrame,
+	size: Vector3,
+	radius: number,
+}
+
 local RampAndHoopController = {}
 RampAndHoopController.__index = RampAndHoopController
 
@@ -74,6 +81,76 @@ local function extractHoopColor(inst: Instance, primaryPart: BasePart?): Color3
 	return primaryPart and primaryPart.Color or Color3.fromRGB(255, 200, 40)
 end
 
+local function getRampLaunchDirection(rampPart: BasePart): Vector3
+	-- 1. If part is not a WedgePart, check if its parent model has a WedgePart
+	local wedgePart: BasePart? = nil
+	if rampPart:IsA("WedgePart") then
+		wedgePart = rampPart
+	elseif rampPart.Parent and rampPart.Parent:IsA("Model") then
+		wedgePart = rampPart.Parent:FindFirstChildWhichIsA("WedgePart", true)
+	end
+
+	local targetPart = wedgePart or rampPart
+
+	if targetPart:IsA("WedgePart") then
+		-- In local space for a standard Roblox WedgePart:
+		-- Bottom-front edge center: (0, -Y/2, -Z/2)
+		-- Top-back edge center: (0, Y/2, Z/2)
+		local pLow = targetPart.CFrame:PointToWorldSpace(Vector3.new(0, -targetPart.Size.Y * 0.5, -targetPart.Size.Z * 0.5))
+		local pHigh = targetPart.CFrame:PointToWorldSpace(Vector3.new(0, targetPart.Size.Y * 0.5, targetPart.Size.Z * 0.5))
+
+		local slopeVec: Vector3
+		if pHigh.Y >= pLow.Y then
+			slopeVec = pHigh - pLow
+		else
+			slopeVec = pLow - pHigh
+		end
+
+		local horizontal = Vector3.new(slopeVec.X, 0, slopeVec.Z)
+		if horizontal.Magnitude > 0.001 then
+			return horizontal.Unit
+		end
+	else
+		-- For a tilted Part or MeshPart, determine the axis with the highest elevation difference
+		local size = targetPart.Size
+		local pZ1 = targetPart.CFrame:PointToWorldSpace(Vector3.new(0, 0, -size.Z * 0.5))
+		local pZ2 = targetPart.CFrame:PointToWorldSpace(Vector3.new(0, 0, size.Z * 0.5))
+		local deltaZ = math.abs(pZ2.Y - pZ1.Y)
+
+		local pX1 = targetPart.CFrame:PointToWorldSpace(Vector3.new(-size.X * 0.5, 0, 0))
+		local pX2 = targetPart.CFrame:PointToWorldSpace(Vector3.new(size.X * 0.5, 0, 0))
+		local deltaX = math.abs(pX2.Y - pX1.Y)
+
+		local pY1 = targetPart.CFrame:PointToWorldSpace(Vector3.new(0, -size.Y * 0.5, 0))
+		local pY2 = targetPart.CFrame:PointToWorldSpace(Vector3.new(0, size.Y * 0.5, 0))
+		local deltaY = math.abs(pY2.Y - pY1.Y)
+
+		local slopeVec: Vector3
+		if deltaZ >= deltaX and deltaZ >= deltaY and deltaZ > 0.3 then
+			slopeVec = (pZ2.Y >= pZ1.Y) and (pZ2 - pZ1) or (pZ1 - pZ2)
+		elseif deltaX >= deltaY and deltaX > 0.3 then
+			slopeVec = (pX2.Y >= pX1.Y) and (pX2 - pX1) or (pX1 - pX2)
+		elseif deltaY > 0.3 then
+			slopeVec = (pY2.Y >= pY1.Y) and (pY2 - pY1) or (pY1 - pY2)
+		else
+			slopeVec = -targetPart.CFrame.LookVector
+		end
+
+		local horizontal = Vector3.new(slopeVec.X, 0, slopeVec.Z)
+		if horizontal.Magnitude > 0.001 then
+			return horizontal.Unit
+		end
+	end
+
+	-- Ultimate fallback: -LookVector or LookVector
+	local fallback = Vector3.new(-targetPart.CFrame.LookVector.X, 0, -targetPart.CFrame.LookVector.Z)
+	if fallback.Magnitude > 0.001 then
+		return fallback.Unit
+	end
+
+	return Vector3.new(0, 0, 1)
+end
+
 function RampAndHoopController.new(dataController: any?, monetizationController: any?)
 	local self = setmetatable({}, RampAndHoopController)
 	self._dataController = dataController
@@ -84,6 +161,7 @@ function RampAndHoopController.new(dataController: any?, monetizationController:
 	self._hoopDebounces = {} :: { [Instance]: number }
 	self._registeredRamps = {} :: { [Instance]: boolean }
 	self._registeredHoops = {} :: { [Instance]: boolean }
+	self._rampRegistry = {} :: { [BasePart]: RampData }
 	self._hoopRegistry = {} :: { [Instance]: HoopData }
 	self._hoopBillboards = {} :: { [Instance]: BillboardGui }
 	self._lastRootPos = nil :: Vector3?
@@ -239,16 +317,19 @@ function RampAndHoopController:_setupRamp(ramp: Instance): ()
 	end
 	self._registeredRamps[ramp] = true
 
+	local maxDim = math.max(ramp.Size.X, ramp.Size.Y, ramp.Size.Z)
+	self._rampRegistry[ramp] = {
+		part = ramp,
+		cframe = ramp.CFrame,
+		size = ramp.Size,
+		radius = maxDim * 0.75 + 8,
+	}
+
 	table.insert(
 		self._connections,
 		ramp.Touched:Connect(function(hit)
 			local character = hit:FindFirstAncestorOfClass("Model")
 			if character ~= localPlayer.Character then
-				return
-			end
-
-			local now = os.clock()
-			if (now - self._rampDebounce) < 0.35 then
 				return
 			end
 
@@ -258,85 +339,89 @@ function RampAndHoopController:_setupRamp(ramp: Instance): ()
 				return
 			end
 
-			-- HIGH SPEED SAFETY CLAMP
-			local currentSpeed = rootPart.AssemblyLinearVelocity.Magnitude
-			if currentSpeed > 220 then
-				return
-			end
-
-			self._rampDebounce = now
-
-			local isSuperBoost = (now - self._lastJumpTime) <= 0.45
-			local multiplier = isSuperBoost and WorldConfig.RAMP_SUPER_BOOST_MULTIPLIER or 1.0
-
-			-- Determine launch direction: forward movement vector of player
-			local moveDir = humanoid.MoveDirection
-			local forwardDir: Vector3
-			if moveDir.Magnitude > 0.1 then
-				forwardDir = Vector3.new(moveDir.X, 0, moveDir.Z).Unit
-			else
-				forwardDir = Vector3.new(rootPart.CFrame.LookVector.X, 0, rootPart.CFrame.LookVector.Z).Unit
-			end
-
-			local launchSpeed = 135 * multiplier
-			local upwardSpeed = 56 * multiplier
-			local launchVector = (forwardDir * launchSpeed) + Vector3.new(0, upwardSpeed, 0)
-
-			-- Attach sustained LinearVelocity so friction does not stop player before ramp lip
-			local attach = rootPart:FindFirstChild("RampLaunchAttachment") :: Attachment?
-			if not attach then
-				attach = Instance.new("Attachment")
-				attach.Name = "RampLaunchAttachment"
-				attach.Parent = rootPart
-			end
-
-			local linVel = rootPart:FindFirstChild("RampLinearVelocity") :: LinearVelocity?
-			if not linVel then
-				linVel = Instance.new("LinearVelocity")
-				linVel.Name = "RampLinearVelocity"
-				linVel.Attachment0 = attach
-				linVel.MaxForce = 450000
-				linVel.RelativeTo = Enum.ActuatorRelativeTo.World
-				linVel.Parent = rootPart
-			end
-			linVel.VectorVelocity = launchVector
-
-			humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
-
-			-- Sustained propulsion lasts for 0.55s to ensure clean launch off lip
-			task.delay(0.55, function()
-				if linVel and linVel.Parent then
-					linVel:Destroy()
-				end
-			end)
-
-			-- Give temporary jump lift boost
-			task.spawn(function()
-				local origJump = humanoid.JumpHeight
-				humanoid.JumpHeight = math.min(origJump + 35, 140)
-				task.wait(WorldConfig.RAMP_JUMP_BOOST_DURATION)
-				if humanoid and humanoid.Parent then
-					humanoid.JumpHeight = origJump
-				end
-			end)
-
-			-- Play whoosh SFX
-			task.spawn(function()
-				local sound = Instance.new("Sound")
-				sound.SoundId = "rbxassetid://9114223170"
-				sound.Volume = 0.7
-				sound.PlaybackSpeed = 0.8
-				sound.Parent = SoundService
-				sound:Play()
-				sound.Ended:Once(function()
-					sound:Destroy()
-				end)
-			end)
-
-			self.RampLaunched:Fire(isSuperBoost)
-			WorldRemotes.RampLaunched:FireServer(isSuperBoost)
+			self:_triggerRampLaunch(ramp, rootPart, humanoid)
 		end)
 	)
+end
+
+function RampAndHoopController:_triggerRampLaunch(ramp: BasePart, rootPart: BasePart, humanoid: Humanoid): ()
+	local now = os.clock()
+	if (now - self._rampDebounce) < 0.35 then
+		return
+	end
+	self._rampDebounce = now
+
+	local isSuperBoost = (now - self._lastJumpTime) <= 0.45
+	local multiplier = isSuperBoost and WorldConfig.RAMP_SUPER_BOOST_MULTIPLIER or 1.0
+
+	-- Determine launch direction strictly from ramp wedge incline direction (where the ramp wedge goes up)
+	local forwardDir = getRampLaunchDirection(ramp)
+
+	-- Calculate launch speed preserving high-speed player momentum while scaling boost
+	local currentSpeed = rootPart.AssemblyLinearVelocity.Magnitude
+	local baseLaunchSpeed = math.max(135, currentSpeed * 1.05)
+	local launchSpeed = baseLaunchSpeed * multiplier
+	local upwardSpeed = math.clamp(56 * multiplier + (currentSpeed * 0.05), 56, 120)
+	local launchVector = (forwardDir * launchSpeed) + Vector3.new(0, upwardSpeed, 0)
+
+	-- Orient character to face ramp launch direction and cancel sideways momentum
+	rootPart.CFrame = CFrame.lookAt(rootPart.Position, rootPart.Position + forwardDir)
+	rootPart.AssemblyLinearVelocity = launchVector
+
+	-- Attach sustained LinearVelocity with infinite MaxForce so friction/inertia does not alter the path
+	local attach = rootPart:FindFirstChild("RampLaunchAttachment") :: Attachment?
+	if not attach then
+		attach = Instance.new("Attachment")
+		attach.Name = "RampLaunchAttachment"
+		attach.Parent = rootPart
+	end
+
+	local linVel = rootPart:FindFirstChild("RampLinearVelocity") :: LinearVelocity?
+	if not linVel then
+		linVel = Instance.new("LinearVelocity")
+		linVel.Name = "RampLinearVelocity"
+		linVel.Attachment0 = attach
+		linVel.MaxForce = 100000000
+		linVel.RelativeTo = Enum.ActuatorRelativeTo.World
+		linVel.Parent = rootPart
+	end
+	linVel.MaxForce = 100000000
+	linVel.VectorVelocity = launchVector
+
+	humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+
+	-- Sustained propulsion lasts for 0.55s to ensure clean launch off lip
+	task.delay(0.55, function()
+		if linVel and linVel.Parent then
+			linVel:Destroy()
+		end
+	end)
+
+	-- Give temporary jump lift boost
+	task.spawn(function()
+		local origJump = humanoid.JumpHeight
+		humanoid.JumpHeight = math.min(origJump + 35, 140)
+		task.wait(WorldConfig.RAMP_JUMP_BOOST_DURATION)
+		if humanoid and humanoid.Parent then
+			humanoid.JumpHeight = origJump
+		end
+	end)
+
+	-- Play whoosh SFX
+	task.spawn(function()
+		local sound = Instance.new("Sound")
+		sound.SoundId = "rbxassetid://9114223170"
+		sound.Volume = 0.7
+		sound.PlaybackSpeed = 0.8
+		sound.Parent = SoundService
+		sound:Play()
+		sound.Ended:Once(function()
+			sound:Destroy()
+		end)
+	end)
+
+	self.RampLaunched:Fire(isSuperBoost)
+	WorldRemotes.RampLaunched:FireServer(isSuperBoost)
 end
 
 function RampAndHoopController:_setupHoop(inst: Instance): ()
@@ -534,6 +619,26 @@ function RampAndHoopController:_onHeartbeat(): ()
 
 	local now = os.clock()
 	local hoopCooldown = self:_getHoopCooldown()
+
+	-- Swept trajectory check for ramps (guarantees detection at high speeds)
+	if (now - self._rampDebounce) >= 0.35 then
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid and humanoid.Health > 0 then
+			for rampPart, rampData in pairs(self._rampRegistry) do
+				if rampPart.Parent then
+					local dist = distanceToSegment(rampData.cframe.Position, lastPos, currentPos)
+					if dist <= rampData.radius then
+						local localPos = rampData.cframe:PointToObjectSpace(currentPos)
+						local halfSize = rampData.size * 0.5 + Vector3.new(4, 6, 4)
+						if math.abs(localPos.X) <= halfSize.X and math.abs(localPos.Y) <= halfSize.Y and math.abs(localPos.Z) <= halfSize.Z then
+							self:_triggerRampLaunch(rampPart, rootPart, humanoid)
+							break
+						end
+					end
+				end
+			end
+		end
+	end
 
 	-- Swept trajectory distance check (detects high-speed flight straight through hollow hole)
 	for inst, hoopData in pairs(self._hoopRegistry) do
@@ -844,6 +949,7 @@ function RampAndHoopController:Destroy(): ()
 	table.clear(self._hoopDebounces)
 	table.clear(self._registeredRamps)
 	table.clear(self._registeredHoops)
+	table.clear(self._rampRegistry)
 	table.clear(self._hoopRegistry)
 	for _, bb in pairs(self._hoopBillboards) do
 		bb:Destroy()

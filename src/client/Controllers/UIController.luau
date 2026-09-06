@@ -31,6 +31,7 @@ local MilestonePopupViewBinderModule = require(UIFolder:WaitForChild("MilestoneP
 local ShopViewBinderModule = require(UIFolder:WaitForChild("ShopViewBinder") :: ModuleScript)
 local LeaderboardViewBinderModule = require(UIFolder:WaitForChild("LeaderboardViewBinder") :: ModuleScript)
 local TeleportConfirmViewBinderModule = require(UIFolder:WaitForChild("TeleportConfirmViewBinder") :: ModuleScript)
+local ChestRewardViewBinderModule = require(UIFolder:WaitForChild("ChestRewardViewBinder") :: ModuleScript)
 
 local UIController = {}
 UIController.__index = UIController
@@ -75,10 +76,16 @@ function UIController.new(
 	self._shopBinder = ShopViewBinderModule.new(dataController, monetizationController)
 	self._leaderboardBinder = LeaderboardViewBinderModule.new(leaderboardController)
 	self._teleportConfirmBinder = TeleportConfirmViewBinderModule.new(zoneController)
+	self._chestRewardBinder = ChestRewardViewBinderModule.new(dataController)
 
-	-- Inject TeleportConfirmViewBinder into WorldController if available
-	if worldController and typeof(worldController.SetTeleportConfirmBinder) == "function" then
-		worldController:SetTeleportConfirmBinder(self._teleportConfirmBinder)
+	-- Inject ViewBinders into WorldController if available
+	if worldController then
+		if typeof(worldController.SetTeleportConfirmBinder) == "function" then
+			worldController:SetTeleportConfirmBinder(self._teleportConfirmBinder)
+		end
+		if typeof(worldController.SetChestRewardBinder) == "function" then
+			worldController:SetChestRewardBinder(self._chestRewardBinder)
+		end
 	end
 
 	self._connections = {} :: { RBXScriptConnection }
@@ -103,6 +110,7 @@ function UIController:Init(): ()
 	self._shopBinder:Init()
 	self._leaderboardBinder:Init()
 	self._teleportConfirmBinder:Init()
+	self._chestRewardBinder:Init()
 
 	-- Global button click sound handler (plays ClickOnUi for any GuiButton in PlayerGui)
 	self:_setupGlobalButtonClickSounds()
@@ -152,7 +160,8 @@ function UIController:Start(): ()
 	self._shopBinder:Start()
 	self._leaderboardBinder:Start()
 	self._teleportConfirmBinder:Start()
-	print("[UIController] Initialized HUD, Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards, Robux Shop, Teleport Confirm, Step Feedback, Milestone Popups, Race, and Leaderboard view binders.")
+	self._chestRewardBinder:Start()
+	print("[UIController] Initialized HUD, Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards, Robux Shop, Teleport Confirm, Chest Rewards, Step Feedback, Milestone Popups, Race, and Leaderboard view binders.")
 end
 
 --[[
@@ -221,6 +230,11 @@ function UIController:_onCharacterRespawned(): ()
 			self._teleportConfirmBinder:_attemptBind()
 		end
 	end
+	if self._chestRewardBinder then
+		if typeof(self._chestRewardBinder._attemptBindPopup) == "function" then
+			self._chestRewardBinder:_attemptBindPopup()
+		end
+	end
 
 	self:_setupGlobalButtonClickSounds()
 end
@@ -263,6 +277,10 @@ function UIController:GetTeleportConfirmBinder(): any
 	return self._teleportConfirmBinder
 end
 
+function UIController:GetChestRewardBinder(): any
+	return self._chestRewardBinder
+end
+
 function UIController:Destroy(): ()
 	for _, conn in self._connections do
 		conn:Disconnect()
@@ -283,6 +301,7 @@ function UIController:Destroy(): ()
 	self._shopBinder:Destroy()
 	self._leaderboardBinder:Destroy()
 	self._teleportConfirmBinder:Destroy()
+	self._chestRewardBinder:Destroy()
 end
 
 return UIController

@@ -39,11 +39,15 @@ function ShopViewBinder.new(dataController: any, monetizationController: any)
 	self._hudButton = nil :: GuiButton?
 	self._hudButtonConn = nil :: RBXScriptConnection?
 
-	-- Starter Pack HUD Button (in RightPanel -> RightBar)
-	self._starterPackButton = nil :: GuiButton?
+	-- Packs HUD Button (in RightPanel -> RightBar)
+	self._packsButton = nil :: GuiButton?
+	self._packsButtonConn = nil :: RBXScriptConnection?
 	self._starterPackBadge = nil :: GuiObject?
-	self._starterPackConn = nil :: RBXScriptConnection?
 	self._clientSessionStart = os.clock()
+
+	-- ExtraInventory HUD Button (in BottomPanel -> Bottom -> ExtraInventory -> ImageButton)
+	self._extraInventoryButton = nil :: GuiButton?
+	self._extraInventoryConn = nil :: RBXScriptConnection?
 
 	self._screenGui = nil :: ScreenGui?
 	self._modalFrame = nil :: GuiObject?
@@ -102,7 +106,7 @@ function ShopViewBinder:Init(): ()
 
 			if descendant:IsA("GuiObject") or descendant:IsA("ScreenGui") then
 				local dName = string.lower(descendant.Name)
-				if string.find(dName, "robux") or string.find(dName, "shop") or string.find(dName, "store") or string.find(dName, "pass") or string.find(dName, "gem") or string.find(dName, "boost") or string.find(dName, "starter") then
+				if string.find(dName, "robux") or string.find(dName, "shop") or string.find(dName, "store") or string.find(dName, "pass") or string.find(dName, "gem") or string.find(dName, "boost") or string.find(dName, "starter") or string.find(dName, "pack") or string.find(dName, "extrainventory") or string.find(dName, "bottompanel") then
 					if not updateScheduled then
 						updateScheduled = true
 						task.defer(function()
@@ -388,59 +392,174 @@ function ShopViewBinder:_attemptBind(): ()
 		end
 	end
 
-	-- 6. Discover and bind StarterPackButton in RightPanel -> RightBar (or anywhere in PlayerGui)
-	if not self._starterPackButton or not self._starterPackButton:IsDescendantOf(playerGui) then
-		local starterCandidates = {
-			"StarterPackButton",
-			"StarterPack",
-			"StarterPackBtn",
-			"StarterPacksButton",
-			"StarterButton",
-			"StarterPacks",
-		}
+	-- 6. Discover and bind PacksPanelOpenButton in RightPanel (ScreenGui) -> RightBar -> PacksPanelOpenButton
+	if not self._packsButton or not self._packsButton:IsDescendantOf(playerGui) then
+		local foundPacksObj: GuiObject? = nil
 
-		local foundStarterBtn: GuiButton? = nil
-		local rightPanel = playerGui:FindFirstChild("RightPanel", true)
-			or playerGui:FindFirstChild("RightBar", true)
+		-- Priority 1: Exact path RightPanel (ScreenGui) -> RightBar -> PacksPanelOpenButton
+		local rightPanelGui = playerGui:FindFirstChild("RightPanel")
+		if rightPanelGui then
+			local rightBar = rightPanelGui:FindFirstChild("RightBar", true)
+			if rightBar then
+				local target = rightBar:FindFirstChild("PacksPanelOpenButton", true)
+				if target and target:IsA("GuiObject") then
+					foundPacksObj = target
+				end
+			end
+			if not foundPacksObj then
+				local target = rightPanelGui:FindFirstChild("PacksPanelOpenButton", true)
+				if target and target:IsA("GuiObject") then
+					foundPacksObj = target
+				end
+			end
+		end
 
-		if rightPanel then
-			for _, name in ipairs(starterCandidates) do
-				local target = rightPanel:FindFirstChild(name, true)
-				if target then
-					foundStarterBtn = findClickableButton(target)
-					if foundStarterBtn then
+		-- Priority 2: Direct search for PacksPanelOpenButton anywhere in PlayerGui
+		if not foundPacksObj then
+			local target = playerGui:FindFirstChild("PacksPanelOpenButton", true)
+			if target and target:IsA("GuiObject") then
+				foundPacksObj = target
+			end
+		end
+
+		-- Priority 3: Search all candidate names in RightPanel / RightBar / PlayerGui
+		if not foundPacksObj then
+			local packsCandidates = {
+				"PacksPanelOpenButton",
+				"PacksPanelOpenBtn",
+				"PacksOpenButton",
+				"PacksOpenBtn",
+				"PacksPanelButton",
+				"PacksButton",
+				"Packs",
+				"PackButton",
+				"Pack",
+				"PacksBtn",
+				"StarterPackButton",
+				"StarterPack",
+				"StarterPackBtn",
+				"StarterPacksButton",
+				"StarterButton",
+				"StarterPacks",
+			}
+
+			local rightPanel = playerGui:FindFirstChild("RightPanel", true)
+				or playerGui:FindFirstChild("RightBar", true)
+
+			if rightPanel then
+				for _, name in ipairs(packsCandidates) do
+					local target = rightPanel:FindFirstChild(name, true)
+					if target and target:IsA("GuiObject") then
+						foundPacksObj = target
+						break
+					end
+				end
+			end
+
+			if not foundPacksObj then
+				for _, name in ipairs(packsCandidates) do
+					local target = playerGui:FindFirstChild(name, true)
+					if target and target:IsA("GuiObject") then
+						foundPacksObj = target
 						break
 					end
 				end
 			end
 		end
 
-		if not foundStarterBtn then
-			for _, name in ipairs(starterCandidates) do
-				local target = playerGui:FindFirstChild(name, true)
-				if target then
-					foundStarterBtn = findClickableButton(target)
-					if foundStarterBtn then
-						break
-					end
-				end
+		if foundPacksObj then
+			local clickTarget: GuiObject = findClickableButton(foundPacksObj) or foundPacksObj
+			self._packsButton = (clickTarget:IsA("GuiButton") and clickTarget or nil)
+			self._starterPackBadge = NotificationBadgeUtil.findBadge(foundPacksObj, "StarterPack")
+			if self._packsButtonConn then
+				self._packsButtonConn:Disconnect()
 			end
-		end
 
-		if foundStarterBtn then
-			self._starterPackButton = foundStarterBtn
-			self._starterPackBadge = NotificationBadgeUtil.findBadge(foundStarterBtn, "StarterPack")
-			if self._starterPackConn then
-				self._starterPackConn:Disconnect()
-			end
-			self._starterPackConn = foundStarterBtn.Activated:Connect(function()
+			local function onPacksClicked()
 				SoundUtil.playSound("ClickOnUi")
+				if not self._modalFrame or not self._modalFrame.Parent then
+					self:_attemptBind()
+				end
 				if self._modalFrame then
 					ModalUtil.open(self._modalFrame)
 					self:_switchTab("Packs")
 					self:_updateUI()
 				end
-			end)
+			end
+
+			if clickTarget:IsA("GuiButton") then
+				self._packsButtonConn = clickTarget.Activated:Connect(onPacksClicked)
+			else
+				self._packsButtonConn = clickTarget.InputBegan:Connect(function(input)
+					if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+						onPacksClicked()
+					end
+				end)
+			end
+		end
+	end
+
+	-- 7. Discover and bind ExtraInventory in BottomPanel -> Bottom -> ExtraInventory -> ImageButton
+	if not self._extraInventoryButton or not self._extraInventoryButton:IsDescendantOf(playerGui) then
+		local foundExtraObj: GuiObject? = nil
+
+		-- Priority 1: Exact path BottomPanel -> Bottom -> ExtraInventory -> ImageButton
+		local bottomPanel = playerGui:FindFirstChild("BottomPanel", true)
+		if bottomPanel then
+			local bottom = bottomPanel:FindFirstChild("Bottom", true)
+			if bottom then
+				local extraInv = bottom:FindFirstChild("ExtraInventory", true)
+				if extraInv and extraInv:IsA("GuiObject") then
+					foundExtraObj = extraInv
+				end
+			end
+			if not foundExtraObj then
+				local extraInv = bottomPanel:FindFirstChild("ExtraInventory", true)
+				if extraInv and extraInv:IsA("GuiObject") then
+					foundExtraObj = extraInv
+				end
+			end
+		end
+
+		-- Priority 2: Direct search for ExtraInventory anywhere in PlayerGui
+		if not foundExtraObj then
+			local extraInv = playerGui:FindFirstChild("ExtraInventory", true)
+			if extraInv and extraInv:IsA("GuiObject") then
+				foundExtraObj = extraInv
+			end
+		end
+
+		if foundExtraObj then
+			local clickTarget: GuiObject = findClickableButton(foundExtraObj) or foundExtraObj
+			self._extraInventoryButton = (clickTarget:IsA("GuiButton") and clickTarget or nil)
+			if self._extraInventoryConn then
+				self._extraInventoryConn:Disconnect()
+			end
+
+			local function onExtraInventoryClicked()
+				SoundUtil.playSound("ClickOnUi")
+				if not self._modalFrame or not self._modalFrame.Parent then
+					self:_attemptBind()
+				end
+				if self._modalFrame then
+					local willOpen = not self._modalFrame.Visible
+					ModalUtil.toggle(self._modalFrame)
+					if willOpen then
+						self:_switchTab("Passes")
+						self:_updateUI()
+					end
+				end
+			end
+
+			if clickTarget:IsA("GuiButton") then
+				self._extraInventoryConn = clickTarget.Activated:Connect(onExtraInventoryClicked)
+			else
+				self._extraInventoryConn = clickTarget.InputBegan:Connect(function(input)
+					if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+						onExtraInventoryClicked()
+					end
+				end)
+			end
 		end
 	end
 end
@@ -682,27 +801,14 @@ end
     Visible only during the first 10-15 minutes (900 seconds) of all-time career playtime ever.
 ]]
 function ShopViewBinder:_updateStarterPackButton(): ()
-	local btn = self._starterPackButton
-	if not btn or not btn.Parent then
-		self:_attemptBind()
-		btn = self._starterPackButton
-		if not btn or not btn.Parent then
-			return
-		end
-	end
-
-	local profile = self._dataController and self._dataController:GetProfile()
-	local basePlaytime = profile and profile.TotalPlaytime or 0
-	local sessionElapsed = math.max(0, math.floor(os.clock() - self._clientSessionStart))
-	local totalPlaytime = basePlaytime + sessionElapsed
-
-	local isVisible = (totalPlaytime < STARTER_PACK_MAX_PLAYTIME_SECONDS)
-
-	-- Update visibility and synchronized wiggle shake animation on the button itself
-	NotificationBadgeUtil.update(btn, isVisible)
-
-	-- If there is a distinct notification badge on or next to the button, update it as well
+	-- If there is a distinct notification badge on or next to the packs button, update it
 	if self._starterPackBadge and self._starterPackBadge.Parent then
+		local profile = self._dataController and self._dataController:GetProfile()
+		local basePlaytime = profile and profile.TotalPlaytime or 0
+		local sessionElapsed = math.max(0, math.floor(os.clock() - self._clientSessionStart))
+		local totalPlaytime = basePlaytime + sessionElapsed
+
+		local isVisible = (totalPlaytime < STARTER_PACK_MAX_PLAYTIME_SECONDS)
 		NotificationBadgeUtil.update(self._starterPackBadge, isVisible)
 	end
 end
@@ -834,12 +940,13 @@ function ShopViewBinder:Destroy(): ()
 		self._exitConn:Disconnect()
 		self._exitConn = nil
 	end
-	if self._starterPackConn then
-		self._starterPackConn:Disconnect()
-		self._starterPackConn = nil
+	if self._packsButtonConn then
+		self._packsButtonConn:Disconnect()
+		self._packsButtonConn = nil
 	end
-	if self._starterPackButton then
-		NotificationBadgeUtil.update(self._starterPackButton, false)
+	if self._extraInventoryConn then
+		self._extraInventoryConn:Disconnect()
+		self._extraInventoryConn = nil
 	end
 	if self._starterPackBadge then
 		NotificationBadgeUtil.update(self._starterPackBadge, false)

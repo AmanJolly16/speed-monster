@@ -77,6 +77,7 @@ function WorldController.new(dataController: any, zoneController: any?)
 	self._dataController = dataController
 	self._zoneController = zoneController
 	self._teleportConfirmBinder = nil :: any?
+	self._chestRewardBinder = nil :: any?
 	self._currentTreadmillTier = nil :: number?
 	self._connections = {} :: { RBXScriptConnection }
 
@@ -105,6 +106,10 @@ end
 
 function WorldController:SetTeleportConfirmBinder(binder: any): ()
 	self._teleportConfirmBinder = binder
+end
+
+function WorldController:SetChestRewardBinder(binder: any): ()
+	self._chestRewardBinder = binder
 end
 
 function WorldController:Init(): ()
@@ -139,15 +144,16 @@ function WorldController:Init(): ()
 		self._connections,
 		WorldRemotes.ChestClaimedEvent.OnClientEvent:Connect(function(chestId: string, gemReward: number)
 			local now = os.clock()
-			if (now - (self._lastToastTime[chestId] or 0)) < 2.0 then
+			if (now - (self._lastToastTime[chestId] or 0)) < 1.0 then
 				return
 			end
 			self._lastToastTime[chestId] = now
 
-			SoundUtil.playSound("CollectingGems")
-			local chestDef = ChestConfig.getChestById(chestId)
-			local amount = gemReward or (chestDef and chestDef.GemReward) or 500
-			StepFeedbackViewBinder.showGemFeedback(amount)
+			if self._chestRewardBinder then
+				self._chestRewardBinder:ShowReward(chestId, gemReward)
+			else
+				SoundUtil.playSound("RewardCollection")
+			end
 		end)
 	)
 
@@ -668,11 +674,14 @@ function WorldController:_sendClaimRequest(chestDef: ChestConfig.ChestDefinition
 		local now = os.clock()
 
 		if result.success == true then
-			if (now - (self._lastToastTime[chestDef.Id] or 0)) >= 2.0 then
+			if (now - (self._lastToastTime[chestDef.Id] or 0)) >= 1.0 then
 				self._lastToastTime[chestDef.Id] = now
-				SoundUtil.playSound("CollectingGems")
 				local gemAmount = result.gemReward or chestDef.GemReward
-				StepFeedbackViewBinder.showGemFeedback(gemAmount)
+				if self._chestRewardBinder then
+					self._chestRewardBinder:ShowReward(chestDef.Id, gemAmount)
+				else
+					SoundUtil.playSound("RewardCollection")
+				end
 			end
 		elseif result.reason == "COOLDOWN" then
 			if (now - (self._lastToastTime[chestDef.Id] or 0)) >= 2.0 then

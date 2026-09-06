@@ -17,6 +17,7 @@ local FALLBACK_SOUND_IDS: { [string]: string } = {
 	ClaimingHoop = "rbxassetid://9069609200",
 	CollectingOrbs = "rbxassetid://9069609200",
 	CollectingGems = "rbxassetid://9069609200",
+	RewardCollection = "rbxassetid://9069609200",
 }
 
 --[[

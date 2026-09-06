@@ -85,21 +85,31 @@ function EquipmentService:Start(): ()
 					waited += 0.1
 				end
 				self:_applyCharacterVisuals(player, character)
-				self:CheckAutoEquipBestShoe(player)
+				self:BackfillOwnedShoes(player)
 			end
 		end)
 	end
 
-	-- Apply visuals & auto-equip check when profile finishes loading from DataStore
+	-- Apply visuals & backfill owned shoes when profile finishes loading from DataStore
 	table.insert(
 		self._connections,
 		self._playerDataService.ProfileLoaded:Connect(function(player: Player, _profile: any)
 			if player.Character then
 				self:_applyCharacterVisuals(player, player.Character)
 			end
-			self:CheckAutoEquipBestShoe(player)
+			self:BackfillOwnedShoes(player)
 		end)
 	)
+
+	-- Check for newly unlocked shoes immediately whenever player gains Speed
+	if self._playerDataService and self._playerDataService.SpeedGained then
+		table.insert(
+			self._connections,
+			self._playerDataService.SpeedGained:Connect(function(player: Player)
+				self:CheckNewlyUnlockedShoes(player)
+			end)
+		)
+	end
 
 	if self._playerDataService and self._playerDataService.DataReset then
 		table.insert(
@@ -134,46 +144,111 @@ function EquipmentService:Start(): ()
 		end)
 	end
 
-	-- Periodic auto-equip check (every 0.5 seconds for all active players)
+	-- Periodic newly-unlocked shoe check (every 0.5s safety tick)
 	task.spawn(function()
 		while true do
 			task.wait(0.5)
 			for _, player in Players:GetPlayers() do
-				self:CheckAutoEquipBestShoe(player)
+				self:CheckNewlyUnlockedShoes(player)
 			end
 		end
 	end)
 end
 
 --[[
-    Evaluates player speed and owned inventory to auto-equip the highest-tier eligible shoe.
+    Backfills OwnedShoes for all shoes the player currently qualifies for upon session login.
+    Strictly preserves whatever shoe the player has currently equipped (profile.EquippedShoe).
 ]]
-function EquipmentService:CheckAutoEquipBestShoe(player: Player): boolean
+function EquipmentService:BackfillOwnedShoes(player: Player): ()
+	local profile = self._playerDataService:Get(player)
+	if not profile then
+		return
+	end
+
+	local owned = profile.OwnedShoes or {}
+	local currentSpeed = profile.Speed or 0
+	local unownedQualifying: { string } = {}
+
+	for _, shoe in ipairs(ShoeData.OrderedList) do
+		local isEligible = false
+		if shoe.IsRobux == true then
+			isEligible = owned[shoe.Id] == true
+				or (shoe.Id == "Shoe_3" and (owned["TurboStrider"] == true or owned["TurboStriders"] == true or (profile.OwnedGamepasses and (profile.OwnedGamepasses["StarterPack"] == true or profile.OwnedGamepasses["1968013303"] == true))))
+		else
+			isEligible = currentSpeed >= shoe.RequiredSpeed
+		end
+
+		if isEligible and owned[shoe.Id] ~= true then
+			table.insert(unownedQualifying, shoe.Id)
+		end
+	end
+
+	if #unownedQualifying > 0 then
+		self._playerDataService:Mutate(player, function(p)
+			if not p.OwnedShoes then
+				p.OwnedShoes = {}
+			end
+			for _, shoeId in ipairs(unownedQualifying) do
+				p.OwnedShoes[shoeId] = true
+			end
+		end)
+	end
+end
+
+--[[
+    Evaluates player speed and checks if ANY brand-new shoe has been unlocked for the first time.
+    Only auto-equips when a genuinely new shoe milestone is reached.
+    If a player manually equipped a different shoe at Treadmill Island, that choice is preserved!
+]]
+function EquipmentService:CheckNewlyUnlockedShoes(player: Player): boolean
 	local profile = self._playerDataService:Get(player)
 	if not profile then
 		return false
 	end
 
-	local bestShoe = ShoeData.getBestEligibleShoe(profile.Speed, profile.OwnedShoes)
-	local currentShoe = ShoeData.getShoe(profile.EquippedShoe or "Default")
-	local currentMultiplier = currentShoe and currentShoe.Multiplier or 1.0
+	local owned = profile.OwnedShoes or {}
+	local currentSpeed = profile.Speed or 0
+	local newlyUnlocked: { ShoeData.ShoeDefinition } = {}
 
-	if bestShoe and bestShoe.Multiplier > currentMultiplier then
+	for _, shoe in ipairs(ShoeData.OrderedList) do
+		local isEligible = false
+		if shoe.IsRobux == true then
+			isEligible = owned[shoe.Id] == true
+				or (shoe.Id == "Shoe_3" and (owned["TurboStrider"] == true or owned["TurboStriders"] == true or (profile.OwnedGamepasses and (profile.OwnedGamepasses["StarterPack"] == true or profile.OwnedGamepasses["1968013303"] == true))))
+		else
+			isEligible = currentSpeed >= shoe.RequiredSpeed
+		end
+
+		-- Newly unlocked shoe that is not yet in OwnedShoes!
+		if isEligible and owned[shoe.Id] ~= true then
+			table.insert(newlyUnlocked, shoe)
+		end
+	end
+
+	if #newlyUnlocked > 0 then
+		-- Highest multiplier newly unlocked shoe
+		local bestNewShoe = newlyUnlocked[#newlyUnlocked]
+
 		self._playerDataService:Mutate(player, function(p)
-			p.OwnedShoes[bestShoe.Id] = true
-			p.EquippedShoe = bestShoe.Id
+			if not p.OwnedShoes then
+				p.OwnedShoes = {}
+			end
+			for _, shoe in ipairs(newlyUnlocked) do
+				p.OwnedShoes[shoe.Id] = true
+			end
+			p.EquippedShoe = bestNewShoe.Id
 		end)
 
-		self.ShoeEquipped:Fire(player, bestShoe.Id)
+		self.ShoeEquipped:Fire(player, bestNewShoe.Id)
 		EquipmentRemotes.EquipmentChanged:FireClient(player, {
 			Type = "Shoe",
-			Id = bestShoe.Id,
+			Id = bestNewShoe.Id,
 			AutoEquipped = true,
-			DisplayName = bestShoe.DisplayName,
-			Multiplier = bestShoe.Multiplier,
+			DisplayName = bestNewShoe.DisplayName,
+			Multiplier = bestNewShoe.Multiplier,
 		})
 
-		print(`[EquipmentService] ⚡ Auto-equipped better shoe '{bestShoe.DisplayName}' ({bestShoe.Multiplier}x) for {player.Name}!`)
+		print(`[EquipmentService] ⚡ Auto-equipped newly unlocked shoe '{bestNewShoe.DisplayName}' ({bestNewShoe.Multiplier}x) for {player.Name}!`)
 		return true
 	end
 
