@@ -112,6 +112,20 @@ local TrailCatalog: { [string]: TrailDefinition } = {
 		LightEmission = 0.8,
 		Description = "Cosmic void purple trail granting x12 Speed Multiplier.",
 	},
+	["YellowTrail"] = {
+		Id = "YellowTrail",
+		DisplayName = "Yellow Trail",
+		GemCost = 0,
+		RobuxProductId = nil,
+		Multiplier = 20.0, -- x20 Speed
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 240, 0)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 180, 0)),
+		}),
+		Lifetime = 2.0,
+		LightEmission = 0.8,
+		Description = "OP Golden yellow trail granting x20 Speed Multiplier. Claimable via Day 3 Daily Login!",
+	},
 	["RainbowTrail"] = {
 		Id = "RainbowTrail",
 		DisplayName = "Rainbow Trail",
@@ -141,6 +155,7 @@ local TrailData = {
 		TrailCatalog["RedTrail"],
 		TrailCatalog["BlackTrail"],
 		TrailCatalog["PurpleTrail"],
+		TrailCatalog["YellowTrail"],
 		TrailCatalog["RainbowTrail"],
 	},
 }

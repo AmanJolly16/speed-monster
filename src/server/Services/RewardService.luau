@@ -16,6 +16,7 @@ local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local RewardData = require(ReplicatedStorage.Shared.Config.RewardData)
 local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
 local MultiplierUtil = require(ReplicatedStorage.Shared.Utility.MultiplierUtil)
+local EquipmentRemotes = require(ReplicatedStorage.Shared.Utility.Network.EquipmentRemotes)
 local RetentionRemotes = require(ReplicatedStorage.Shared.Utility.Network.RetentionRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
 
@@ -149,6 +150,11 @@ function RewardService:_onPlayerAdded(player: Player): ()
 				elseif cmd == "resetdaily" or cmd == "ready" or cmd == "instant" then
 					self:DebugResetDaily(player)
 					print(`[RewardService DEBUG] Daily reward set to IMMEDIATELY READY for {player.Name}`)
+				elseif string.sub(cmd, 1, 7) == "setday " or string.sub(cmd, 1, 9) == "setdaily " then
+					local numStr = if string.sub(cmd, 1, 7) == "setday " then string.sub(cmd, 8) else string.sub(cmd, 10)
+					local targetDay = tonumber(numStr) or 1
+					self:DebugSetDailyDay(player, targetDay)
+					print(`[RewardService DEBUG] Daily reward day set to Day {targetDay} (READY TO CLAIM) for {player.Name}`)
 				elseif cmd == "skipcooldown" or cmd == "finishcooldown" or cmd == "resetcooldown" then
 					self:DebugSkipCycleCooldown(player)
 					print(`[RewardService DEBUG] Timed reward 1-minute cycle cooldown finished for {player.Name}`)
@@ -292,7 +298,7 @@ function RewardService:ClaimDailyReward(player: Player): { success: boolean, mes
 	end
 	local gemsToAward = math.floor(reward.GemsAmount * gemMult)
 
-	-- Mutate player profile with Speed + Gems + Level recalculation
+	-- Mutate player profile with Speed + Gems + Level recalculation + Day 3/7 Trail/Aura unlocks
 	self._playerDataService:Mutate(player, function(p)
 		p.Speed += speedToAward
 
@@ -304,6 +310,20 @@ function RewardService:ClaimDailyReward(player: Player): { success: boolean, mes
 			p.Level = calculatedLevel
 		end
 		p.Gems += gemsToAward
+
+		-- Handle Exclusive Day 3 Yellow Trail and Day 7 Yellow Aura awards
+		if dayIndex == 3 or reward.RewardType == "Trail" or reward.ItemId == "YellowTrail" then
+			p.OwnedTrails["YellowTrail"] = true
+			if p.EquippedTrail == "None" or not p.EquippedTrail then
+				p.EquippedTrail = "YellowTrail"
+			end
+		elseif dayIndex == 7 or reward.RewardType == "Aura" or reward.ItemId == "YellowAura" then
+			p.OwnedAuras["YellowAura"] = true
+			if p.EquippedAura == "None" or not p.EquippedAura then
+				p.EquippedAura = "YellowAura"
+			end
+		end
+
 		p.DailyLogin.LastClaimTimestamp = now
 		p.DailyLogin.Streak = (p.DailyLogin.Streak or 0) + 1
 
@@ -314,7 +334,7 @@ function RewardService:ClaimDailyReward(player: Player): { success: boolean, mes
 		end
 	end)
 
-	-- Update physical character WalkSpeed
+	-- Update physical character WalkSpeed & equipment visuals
 	if player.Character then
 		local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
 		if humanoid then
@@ -323,12 +343,32 @@ function RewardService:ClaimDailyReward(player: Player): { success: boolean, mes
 				humanoid.WalkSpeed = MathUtil.calculateWalkSpeed(updatedProfile.Speed)
 			end
 		end
+
+		if self._equipmentService then
+			self._equipmentService:_applyCharacterVisuals(player, player.Character)
+		end
+	end
+
+	-- Fire equipment change events to client if equipment was awarded
+	if dayIndex == 3 or reward.RewardType == "Trail" then
+		local currentProfile = self._playerDataService:Get(player)
+		local equipped = currentProfile and currentProfile.EquippedTrail or "YellowTrail"
+		EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Trail", Id = equipped })
+	elseif dayIndex == 7 or reward.RewardType == "Aura" then
+		local currentProfile = self._playerDataService:Get(player)
+		local equipped = currentProfile and currentProfile.EquippedAura or "YellowAura"
+		EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Aura", Id = equipped })
+	end
+
+	local claimMessage = `Claimed Day {dayIndex}: {reward.Description}!`
+	if speedToAward > 0 or gemsToAward > 0 then
+		claimMessage = `Claimed Day {dayIndex}: +{speedToAward} Speed & +{gemsToAward} Gems!`
 	end
 
 	self.DailyClaimed:Fire(player, dayIndex, reward.DisplayName)
 	return {
 		success = true,
-		message = `Claimed Day {dayIndex}: +{speedToAward} Speed & +{gemsToAward} Gems!`,
+		message = claimMessage,
 		reward = reward,
 	}
 end
@@ -477,6 +517,20 @@ end
 function RewardService:DebugResetDaily(player: Player): ()
 	self._playerDataService:Mutate(player, function(p)
 		p.DailyLogin.LastClaimTimestamp = 0
+	end)
+end
+
+--[[
+    DEBUG HELPER: Sets active daily login day index (1 to 7) and makes it immediately claimable (Studio only).
+]]
+function RewardService:DebugSetDailyDay(player: Player, dayIndex: number): ()
+	self._playerDataService:Mutate(player, function(p)
+		if not p.DailyLogin then
+			p.DailyLogin = { CurrentDay = 1, LastClaimTimestamp = 0, Streak = 1, Completed = false }
+		end
+		p.DailyLogin.CurrentDay = math.clamp(dayIndex, 1, 7)
+		p.DailyLogin.LastClaimTimestamp = 0
+		p.DailyLogin.Completed = false
 	end)
 end
 

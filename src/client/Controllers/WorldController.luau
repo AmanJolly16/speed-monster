@@ -159,15 +159,20 @@ function WorldController:Init(): ()
 		end)
 	)
 
-	-- 6. Discover and bind HUD Treadmill Button
+	-- 6. Discover and bind HUD Treadmill Button (RightPanel.RightBar.TreadmillIslandTeleportButton)
 	self:_bindHUDTreadmillButton()
 	local playerGui = localPlayer:FindFirstChild("PlayerGui")
 	if playerGui then
 		table.insert(
 			self._connections,
 			playerGui.DescendantAdded:Connect(function(desc)
-				if desc:IsA("GuiButton") and (string.find(string.lower(desc.Name), "treadmill") or string.find(string.lower(desc.Name), "island")) then
-					self:_bindHUDTreadmillButton()
+				if desc:IsA("GuiButton") or desc:IsA("GuiObject") then
+					local nameLower = string.lower(desc.Name)
+					if string.find(nameLower, "treadmill") or string.find(nameLower, "island") or desc.Name == "TreadmillIslandTeleportButton" then
+						task.defer(function()
+							self:_bindHUDTreadmillButton()
+						end)
+					end
 				end
 			end)
 		)
@@ -307,7 +312,7 @@ function WorldController:ClaimChest(chestId: string): (boolean, string, number?)
 end
 
 --[[
-    Binds any Treadmill Island button in HUD / RightBar to open confirmation modal.
+    Binds any Treadmill Island button in HUD / RightPanel.RightBar to open confirmation modal.
 ]]
 function WorldController:_bindHUDTreadmillButton(): ()
 	local playerGui = localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
@@ -320,34 +325,67 @@ function WorldController:_bindHUDTreadmillButton(): ()
 	end
 
 	local candidates = {
+		"TreadmillIslandTeleportButton",
 		"TreadmillIslandButton",
+		"TreadmillTeleportButton",
 		"TreadmillButton",
 		"TreadmillIsland",
 		"TreadmillBtn",
 		"IslandButton",
 	}
 
-	local foundBtn: GuiButton? = nil
+	local foundBtn: Instance? = nil
 	for _, name in ipairs(candidates) do
 		local btn = playerGui:FindFirstChild(name, true)
-		if btn and btn:IsA("GuiButton") then
+		if btn and (btn:IsA("GuiButton") or btn:IsA("GuiObject")) then
 			foundBtn = btn
 			break
 		end
 	end
 
+	-- Fallback: Search in RightPanel / RightBar or playerGui for treadmill teleport keywords
+	if not foundBtn then
+		local rightBar = playerGui:FindFirstChild("RightBar", true) or playerGui:FindFirstChild("RightPanel", true)
+		local searchRoot = rightBar or playerGui
+		for _, desc in ipairs(searchRoot:GetDescendants()) do
+			if desc:IsA("GuiButton") or desc:IsA("GuiObject") then
+				local nLower = string.lower(desc.Name)
+				if (string.find(nLower, "treadmill") and string.find(nLower, "teleport")) or string.find(nLower, "treadmillisland") then
+					foundBtn = desc
+					break
+				end
+			end
+		end
+	end
+
 	if foundBtn then
-		self._treadmillHudButton = foundBtn
+		local targetGuiObj = (if foundBtn:IsA("GuiButton") then foundBtn else (foundBtn:FindFirstChildWhichIsA("GuiButton", true) or foundBtn)) :: GuiObject
+
+		self._treadmillHudButton = if targetGuiObj:IsA("GuiButton") then targetGuiObj else nil
 		if self._treadmillHudConn then
 			self._treadmillHudConn:Disconnect()
+			self._treadmillHudConn = nil
 		end
-		self._treadmillHudConn = foundBtn.Activated:Connect(function()
+
+		local function triggerTreadmillPrompt()
 			SoundUtil.playSound("ClickOnUi")
 			local route = PortalConfig.ROUTES["HUD_TO_TREADMILL"]
 			if route and self._teleportConfirmBinder then
 				self._teleportConfirmBinder:PromptTeleport(route)
 			end
-		end)
+		end
+
+		if targetGuiObj:IsA("GuiButton") then
+			self._treadmillHudConn = targetGuiObj.Activated:Connect(triggerTreadmillPrompt)
+		else
+			self._treadmillHudConn = targetGuiObj.InputBegan:Connect(function(input)
+				if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+					triggerTreadmillPrompt()
+				end
+			end)
+		end
+
+		print(`[WorldController] Successfully bound Treadmill Island teleport button '{foundBtn.Name}' in RightBar!`)
 	end
 end
 

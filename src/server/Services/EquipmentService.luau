@@ -224,6 +224,13 @@ function EquipmentService:BuyTrail(player: Player, trailId: string): { success: 
 		return { success = false, message = "Trail does not exist." }
 	end
 
+	if trailId == "YellowTrail" or trailDef.GemCost <= 0 then
+		return {
+			success = false,
+			message = `{trailDef.DisplayName} is an exclusive Weekly Reward! Claim it on Day 3 of Daily Login.`,
+		}
+	end
+
 	local profile = self._playerDataService:Get(player)
 	if not profile then
 		return { success = false, message = "Profile not loaded." }
@@ -303,6 +310,13 @@ function EquipmentService:BuyAura(player: Player, auraId: string): { success: bo
 	local auraDef = AuraData.getAura(auraId)
 	if not auraDef then
 		return { success = false, message = "Aura does not exist." }
+	end
+
+	if auraId == "YellowAura" or auraDef.GemCost <= 0 then
+		return {
+			success = false,
+			message = `{auraDef.DisplayName} is an exclusive Weekly Reward! Claim it on Day 7 of Daily Login.`,
+		}
 	end
 
 	local profile = self._playerDataService:Get(player)

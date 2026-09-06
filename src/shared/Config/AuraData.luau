@@ -219,6 +219,39 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 		LightBrightness = 0.9,
 	},
 
+	["YellowAura"] = {
+		Id = "YellowAura",
+		DisplayName = "Yellow Aura",
+		GemCost = 0,
+		RobuxProductId = 0,
+		Multiplier = 20.0, -- x20 Speed Multiplier
+		Rarity = "Godly",
+		Description = "OP Radiant golden yellow aura granting x20 Speed Multiplier. Claimable via Day 7 Daily Login!",
+		HighlightFillColor = Color3.fromRGB(255, 230, 0),
+		HighlightOutlineColor = Color3.fromRGB(255, 255, 150),
+		HighlightFillTransparency = 0.90,
+		HighlightOutlineTransparency = 0.40,
+		CoreParticleColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 255, 200)),
+			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 220, 0)),
+			ColorSequenceKeypoint.new(0.75, Color3.fromRGB(255, 170, 0)),
+			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(120, 60, 0)),
+		}),
+		SparksParticleColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 255, 255)),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 240, 100)),
+			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(255, 180, 0)),
+		}),
+		GroundParticleColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 240, 50)),
+			ColorSequenceKeypoint.new(0.7, Color3.fromRGB(255, 160, 10)),
+			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(80, 40, 0)),
+		}),
+		LightColor = Color3.fromRGB(255, 220, 50),
+		LightRange = 13,
+		LightBrightness = 0.95,
+	},
+
 	["RainbowAura"] = {
 		Id = "RainbowAura",
 		DisplayName = "Rainbow Aura",
@@ -256,7 +289,7 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 	},
 }
 
--- Strict ordered list for UI display (Green -> Blue -> Red -> Black -> Purple -> Rainbow)
+-- Strict ordered list for UI display (Green -> Blue -> Red -> Black -> Purple -> Yellow -> Rainbow)
 local OrderedAuraList: { AuraDefinition } = {
 	AuraCatalog["None"],
 	AuraCatalog["GreenAura"],
@@ -264,6 +297,7 @@ local OrderedAuraList: { AuraDefinition } = {
 	AuraCatalog["RedAura"],
 	AuraCatalog["BlackAura"],
 	AuraCatalog["PurpleAura"],
+	AuraCatalog["YellowAura"],
 	AuraCatalog["RainbowAura"],
 }
 

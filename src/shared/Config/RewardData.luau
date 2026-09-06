@@ -13,6 +13,8 @@ export type DailyReward = {
 	SpeedAmount: number,
 	GemsAmount: number,
 	Description: string,
+	RewardType: ("Gems" | "Speed" | "Trail" | "Aura")?,
+	ItemId: string?,
 }
 
 export type PlaytimeTier = {
@@ -33,6 +35,7 @@ local DailyRewards: { DailyReward } = {
 		SpeedAmount = 0,
 		GemsAmount = 500,
 		Description = "+500 Gems",
+		RewardType = "Gems",
 	},
 	{
 		Day = 2,
@@ -40,13 +43,16 @@ local DailyRewards: { DailyReward } = {
 		SpeedAmount = 0,
 		GemsAmount = 2500,
 		Description = "+2,500 Gems",
+		RewardType = "Gems",
 	},
 	{
 		Day = 3,
 		DisplayName = "Day 3",
 		SpeedAmount = 0,
 		GemsAmount = 0,
-		Description = "+OP Trail",
+		Description = "+OP Yellow Trail (+20x Speed)",
+		RewardType = "Trail",
+		ItemId = "YellowTrail",
 	},
 	{
 		Day = 4,
@@ -54,6 +60,7 @@ local DailyRewards: { DailyReward } = {
 		SpeedAmount = 0,
 		GemsAmount = 5000,
 		Description = "+5,000 Gems",
+		RewardType = "Gems",
 	},
 	{
 		Day = 5,
@@ -61,6 +68,7 @@ local DailyRewards: { DailyReward } = {
 		SpeedAmount = 0,
 		GemsAmount = 10000,
 		Description = "+10K Gems",
+		RewardType = "Gems",
 	},
 	{
 		Day = 6,
@@ -68,13 +76,16 @@ local DailyRewards: { DailyReward } = {
 		SpeedAmount = 0,
 		GemsAmount = 25000,
 		Description = "+25K Gems",
+		RewardType = "Gems",
 	},
 	{
 		Day = 7,
 		DisplayName = "Day 7",
 		SpeedAmount = 0,
 		GemsAmount = 0,
-		Description = "+OP Aura",
+		Description = "+OP Yellow Aura (+20x Speed)",
+		RewardType = "Aura",
+		ItemId = "YellowAura",
 	},
 }
 

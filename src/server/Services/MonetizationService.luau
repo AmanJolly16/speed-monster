@@ -24,6 +24,9 @@ local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
 local MultiplierUtil = require(ReplicatedStorage.Shared.Utility.MultiplierUtil)
 local MonetizationConfig = require(ReplicatedStorage.Shared.Config.MonetizationConfig)
 local MonetizationRemotes = require(ReplicatedStorage.Shared.Utility.Network.MonetizationRemotes)
+local EquipmentRemotes = require(ReplicatedStorage.Shared.Utility.Network.EquipmentRemotes)
+local TrailData = require(ReplicatedStorage.Shared.Config.TrailData)
+local AuraData = require(ReplicatedStorage.Shared.Config.AuraData)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
 
 local MonetizationService = {}
@@ -535,22 +538,64 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 		end)
 		granted = true
 	else
-		local TreadmillConfig = require(ReplicatedStorage.Shared.Config.TreadmillConfig)
-		local treadmillDef = TreadmillConfig.getByDevProductId(productId)
-		if treadmillDef then
+		-- 4. Check Trails Robux DevProduct
+		local matchedTrail: TrailData.TrailDefinition? = nil
+		for _, trailDef in pairs(TrailData.Catalog) do
+			if trailDef.RobuxProductId and trailDef.RobuxProductId > 0 and trailDef.RobuxProductId == productId then
+				matchedTrail = trailDef
+				break
+			end
+		end
+
+		-- 5. Check Auras Robux DevProduct
+		local matchedAura: AuraData.AuraDefinition? = nil
+		for _, auraDef in pairs(AuraData.Catalog) do
+			if auraDef.RobuxProductId and auraDef.RobuxProductId > 0 and auraDef.RobuxProductId == productId then
+				matchedAura = auraDef
+				break
+			end
+		end
+
+		if matchedTrail then
 			self._playerDataService:Mutate(player, function(p)
-				p.UnlockedTreadmills[treadmillDef.Id] = true
-				p.UnlockedTreadmills[tostring(productId)] = true
-				p.UnlockedTreadmills[treadmillDef.DisplayName] = true
+				p.OwnedTrails[matchedTrail.Id] = true
+				p.EquippedTrail = matchedTrail.Id
 			end)
+			if player.Character and self._equipmentService then
+				self._equipmentService:_applyCharacterVisuals(player, player.Character)
+			end
+			EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Trail", Id = matchedTrail.Id })
 			granted = true
-			print(`[MonetizationService] Player '{player.Name}' permanently unlocked treadmill '{treadmillDef.DisplayName}'!`)
+			print(`[MonetizationService] Player '{player.Name}' purchased and equipped trail '{matchedTrail.DisplayName}' via Robux!`)
+		elseif matchedAura then
+			self._playerDataService:Mutate(player, function(p)
+				p.OwnedAuras[matchedAura.Id] = true
+				p.EquippedAura = matchedAura.Id
+			end)
+			if player.Character and self._equipmentService then
+				self._equipmentService:_applyCharacterVisuals(player, player.Character)
+			end
+			EquipmentRemotes.EquipmentChanged:FireClient(player, { Type = "Aura", Id = matchedAura.Id })
+			granted = true
+			print(`[MonetizationService] Player '{player.Name}' purchased and equipped aura '{matchedAura.DisplayName}' via Robux!`)
 		else
-			-- Generic fallback
-			self._playerDataService:Mutate(player, function(p)
-				p.Wheel.AvailablePaidSpins += 1
-			end)
-			granted = true
+			local TreadmillConfig = require(ReplicatedStorage.Shared.Config.TreadmillConfig)
+			local treadmillDef = TreadmillConfig.getByDevProductId(productId)
+			if treadmillDef then
+				self._playerDataService:Mutate(player, function(p)
+					p.UnlockedTreadmills[treadmillDef.Id] = true
+					p.UnlockedTreadmills[tostring(productId)] = true
+					p.UnlockedTreadmills[treadmillDef.DisplayName] = true
+				end)
+				granted = true
+				print(`[MonetizationService] Player '{player.Name}' permanently unlocked treadmill '{treadmillDef.DisplayName}'!`)
+			else
+				-- Generic fallback
+				self._playerDataService:Mutate(player, function(p)
+					p.Wheel.AvailablePaidSpins += 1
+				end)
+				granted = true
+			end
 		end
 	end
 

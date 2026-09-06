@@ -120,16 +120,33 @@ function TrailsViewBinder:_findTrailForContainer(container: Instance, fallbackIn
 		end
 	end
 
-	-- 2. Check container Name exact match
+	-- 2. Check container Name exact match or keywords
 	local byName = TrailData.getTrail(container.Name)
 	if byName and byName.Id ~= "None" then
 		return byName
 	end
 
-	-- 3. Check TrailName label inside for keywords (green, blue, red, black, purple, rainbow)
+	local containerNameLower = string.lower(container.Name)
+	if string.find(containerNameLower, "yellow") or string.find(containerNameLower, "optrail") or string.find(containerNameLower, "weekly") then
+		local yellowDef = TrailData.getTrail("YellowTrail")
+		if yellowDef then
+			return yellowDef
+		end
+	end
+
+	-- 3. Check TrailName label inside for keywords (green, blue, red, black, purple, yellow, rainbow, op)
 	local trailNameLabel = container:FindFirstChild("TrailName", true)
+		or container:FindFirstChild("AuraName", true)
+		or container:FindFirstChild("NameLabel", true) :: TextLabel?
 	if trailNameLabel and trailNameLabel:IsA("TextLabel") and trailNameLabel.Text ~= "" and trailNameLabel.Text ~= "None" then
 		local text = string.lower(string.gsub(trailNameLabel.Text, "%s+", ""))
+		if string.find(text, "yellow") or string.find(text, "optrail") or string.find(text, "op") then
+			local yellowDef = TrailData.getTrail("YellowTrail")
+			if yellowDef then
+				return yellowDef
+			end
+		end
+
 		for id, def in pairs(TrailData.Catalog) do
 			if id ~= "None" then
 				local cleanId = string.lower(string.gsub(id, "%s+", ""))
@@ -307,7 +324,9 @@ function TrailsViewBinder:_bindCard(container: GuiObject, trailDef: TrailData.Tr
 	end
 
 	if gemPriceLabel then
-		gemPriceLabel.Text = FormatUtil.formatNumber(trailDef.GemCost)
+		if trailDef.Id ~= "YellowTrail" and trailDef.GemCost > 0 then
+			gemPriceLabel.Text = FormatUtil.formatNumber(trailDef.GemCost)
+		end
 	end
 
 	-- Connect Equip / Unequip
@@ -327,12 +346,15 @@ function TrailsViewBinder:_bindCard(container: GuiObject, trailDef: TrailData.Tr
 		table.insert(self._cardConns, conn)
 	end
 
-	-- Connect Gem Buy
+	-- Connect Gem Buy (Unclickable for YellowTrail / Weekly reward)
 	if gemBuyBtn then
 		local conn = gemBuyBtn.Activated:Connect(function()
 			local profile = self._dataController:GetProfile()
 			if not profile then
 				return
+			end
+			if trailDef.Id == "YellowTrail" or trailDef.GemCost <= 0 then
+				return -- Unclickable for weekly reward
 			end
 			if profile.Gems < trailDef.GemCost then
 				-- Play gentle wiggle animation on button
@@ -357,7 +379,7 @@ function TrailsViewBinder:_bindCard(container: GuiObject, trailDef: TrailData.Tr
 					MarketplaceService:PromptProductPurchase(localPlayer, trailDef.RobuxProductId :: number)
 				end)
 			else
-				print(`[TrailsViewBinder] Robux purchase for {trailDef.DisplayName} coming soon!`)
+				print(`[TrailsViewBinder] Robux purchase for {trailDef.DisplayName} (Asset ID will be configured).`)
 			end
 		end)
 		table.insert(self._cardConns, conn)
@@ -404,7 +426,7 @@ function TrailsViewBinder:_updateAllCards(): ()
 		local isEquipped = equippedTrail == trailId
 
 		if not isOwned then
-			-- 1. Unowned: Show Gem & Robux buy buttons, Hide Equip
+			-- 1. Unowned: Show both Gems button and Robux button, Hide Equip
 			if card.GemBuyBtn then
 				card.GemBuyBtn.Visible = true
 			end
@@ -415,7 +437,7 @@ function TrailsViewBinder:_updateAllCards(): ()
 				card.EquipBtn.Visible = false
 			end
 		else
-			-- 2. Purchased: Hide Buy buttons, Show Equip / Unequip
+			-- 2. Owned (via Weekly Rewards or Robux): Hide Buy buttons, Show Equip / Unequip
 			if card.GemBuyBtn then
 				card.GemBuyBtn.Visible = false
 			end
