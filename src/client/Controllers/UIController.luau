@@ -2,8 +2,8 @@
 --[[
     UIController.luau
     Centralized UI coordinator for SpeedMonster.
-    Manages HUD views, modal binders (Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards),
-    Race UI binders, and global UI sound effects.
+    Manages HUD views, modal binders (Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards,
+    Teleport Confirmations, Robux Shop), Race UI binders, and global UI sound effects.
 ]]
 
 local Players = game:GetService("Players")
@@ -30,6 +30,7 @@ local RewardsViewBinderModule = require(UIFolder:WaitForChild("RewardsViewBinder
 local MilestonePopupViewBinderModule = require(UIFolder:WaitForChild("MilestonePopupViewBinder") :: ModuleScript)
 local ShopViewBinderModule = require(UIFolder:WaitForChild("ShopViewBinder") :: ModuleScript)
 local LeaderboardViewBinderModule = require(UIFolder:WaitForChild("LeaderboardViewBinder") :: ModuleScript)
+local TeleportConfirmViewBinderModule = require(UIFolder:WaitForChild("TeleportConfirmViewBinder") :: ModuleScript)
 
 local UIController = {}
 UIController.__index = UIController
@@ -43,7 +44,9 @@ function UIController.new(
 	wheelController: any?,
 	rewardController: any?,
 	monetizationController: any?,
-	leaderboardController: any?
+	leaderboardController: any?,
+	zoneController: any?,
+	worldController: any?
 )
 	local self = setmetatable({}, UIController)
 	self._dataController = dataController
@@ -55,6 +58,8 @@ function UIController.new(
 	self._rewardController = rewardController
 	self._monetizationController = monetizationController
 	self._leaderboardController = leaderboardController
+	self._zoneController = zoneController
+	self._worldController = worldController
 
 	self._hudBinder = HUDViewBinderModule.new(dataController)
 	self._rebirthBinder = RebirthViewBinderModule.new(dataController, rebirthController)
@@ -69,6 +74,12 @@ function UIController.new(
 	self._milestonePopupBinder = MilestonePopupViewBinderModule.new(dataController, rebirthController, equipmentController)
 	self._shopBinder = ShopViewBinderModule.new(dataController, monetizationController)
 	self._leaderboardBinder = LeaderboardViewBinderModule.new(leaderboardController)
+	self._teleportConfirmBinder = TeleportConfirmViewBinderModule.new(zoneController)
+
+	-- Inject TeleportConfirmViewBinder into WorldController if available
+	if worldController and typeof(worldController.SetTeleportConfirmBinder) == "function" then
+		worldController:SetTeleportConfirmBinder(self._teleportConfirmBinder)
+	end
 
 	self._connections = {} :: { RBXScriptConnection }
 
@@ -91,6 +102,7 @@ function UIController:Init(): ()
 	self._milestonePopupBinder:Init()
 	self._shopBinder:Init()
 	self._leaderboardBinder:Init()
+	self._teleportConfirmBinder:Init()
 
 	-- Global button click sound handler (plays ClickOnUi for any GuiButton in PlayerGui)
 	self:_setupGlobalButtonClickSounds()
@@ -139,7 +151,8 @@ function UIController:Start(): ()
 	self._milestonePopupBinder:Start()
 	self._shopBinder:Start()
 	self._leaderboardBinder:Start()
-	print("[UIController] Initialized HUD, Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards (7-Day & Timed), Robux Shop, Step Feedback, Milestone Popups, Race, and Leaderboard view binders.")
+	self._teleportConfirmBinder:Start()
+	print("[UIController] Initialized HUD, Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards, Robux Shop, Teleport Confirm, Step Feedback, Milestone Popups, Race, and Leaderboard view binders.")
 end
 
 --[[
@@ -203,6 +216,11 @@ function UIController:_onCharacterRespawned(): ()
 			self._shopBinder:_updateUI()
 		end
 	end
+	if self._teleportConfirmBinder then
+		if typeof(self._teleportConfirmBinder._attemptBind) == "function" then
+			self._teleportConfirmBinder:_attemptBind()
+		end
+	end
 
 	self:_setupGlobalButtonClickSounds()
 end
@@ -241,6 +259,10 @@ function UIController:_setupGlobalButtonClickSounds(): ()
 	)
 end
 
+function UIController:GetTeleportConfirmBinder(): any
+	return self._teleportConfirmBinder
+end
+
 function UIController:Destroy(): ()
 	for _, conn in self._connections do
 		conn:Disconnect()
@@ -259,6 +281,8 @@ function UIController:Destroy(): ()
 	self._rewardsBinder:Destroy()
 	self._milestonePopupBinder:Destroy()
 	self._shopBinder:Destroy()
+	self._leaderboardBinder:Destroy()
+	self._teleportConfirmBinder:Destroy()
 end
 
 return UIController

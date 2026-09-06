@@ -72,6 +72,7 @@ function RaceService.new(playerDataService: any, monetizationService: any?)
 	self._participants = {} :: { [Player]: boolean }
 	self._savedPositions = {} :: { [Player]: CFrame }
 	self._finishers = {} :: { Player }
+	self._finisherData = {} :: { [Player]: PodiumResult }
 	self._connections = {} :: { RBXScriptConnection }
 	self._activeRaceConns = {} :: { RBXScriptConnection }
 	self._activeBarrierParts = {} :: { BasePart }
@@ -104,6 +105,7 @@ function RaceService:Init(): ()
 		Players.PlayerRemoving:Connect(function(player)
 			self._participants[player] = nil
 			self._savedPositions[player] = nil
+			self._finisherData[player] = nil
 		end)
 	)
 end
@@ -194,6 +196,7 @@ function RaceService:_runRaceCycle(): ()
 	table.clear(self._participants)
 	table.clear(self._savedPositions)
 	table.clear(self._finishers)
+	table.clear(self._finisherData)
 
 	self:_broadcastState("Invite", RaceConfig.INVITE_DURATION_SECONDS, mapInfo.Name, mapInfo.Id)
 
@@ -246,7 +249,7 @@ function RaceService:_runRaceCycle(): ()
 		task.wait(0.1)
 	end
 
-	-- 4. Phase 3: Active Race (30 seconds or until top 3 finish)
+	-- 4. Phase 3: Active Race (30 seconds or until all racers finish)
 	-- Drop physical barrier and make CheckeredFlagStart invisible on GO!
 	self:_setBarrierActive(false)
 	for _, player in ipairs(activeRacers) do
@@ -257,7 +260,7 @@ function RaceService:_runRaceCycle(): ()
 	self:_broadcastState("ActiveRace", RaceConfig.RACE_MAX_DURATION_SECONDS, mapInfo.Name, mapInfo.Id)
 
 	-- Wire touch finish triggers (with instant return teleport upon finishing)
-	self:_wireFinishLine(finishTriggers, activeRacers)
+	self:_wireFinishLine(finishTriggers, activeRacers, mapInfo.Name)
 
 	local maxFinishers = math.min(RaceConfig.MAX_FINISHERS, #activeRacers)
 	local raceStart = os.clock()
@@ -266,7 +269,24 @@ function RaceService:_runRaceCycle(): ()
 		if #self._finishers >= maxFinishers then
 			break
 		end
-		task.wait(0.2)
+
+		-- Spatial proximity sweep (fallback for supersonic racers >150 walkspeed)
+		for _, player in ipairs(activeRacers) do
+			if not table.find(self._finishers, player) then
+				local char = player.Character
+				local root = char and (char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart) :: BasePart?
+				if root and finishTriggers then
+					for _, trigger in ipairs(finishTriggers) do
+						if (root.Position - trigger.Position).Magnitude <= 24 then
+							self:_onRacerFinished(player, mapInfo.Name)
+							break
+						end
+					end
+				end
+			end
+		end
+
+		task.wait(0.1)
 	end
 
 	-- Clean up active finish line connections
@@ -495,7 +515,7 @@ function RaceService:_resetAllMapBarriers(): ()
 	print("[RaceService] All race map barriers and checkered flags successfully reset.")
 end
 
-function RaceService:_wireFinishLine(finishTriggers: { BasePart }, activeRacers: { Player }): ()
+function RaceService:_wireFinishLine(finishTriggers: { BasePart }, activeRacers: { Player }, mapName: string): ()
 	for _, trigger in finishTriggers do
 		table.insert(
 			self._activeRaceConns,
@@ -514,39 +534,80 @@ function RaceService:_wireFinishLine(finishTriggers: { BasePart }, activeRacers:
 					return
 				end
 
-				if table.find(self._finishers, player) then
-					return
-				end
-
-				local placing = #self._finishers + 1
-				table.insert(self._finishers, player)
-				print(`[RaceService] Racer '{player.Name}' crossed finish line! Placing: {placing}`)
-
-				-- 1. Notify finisher's client immediately so ZoneController restores MAIN_MAP
-				RaceRemotes.RaceFinished:FireClient(player, {
-					Finished = true,
-					Placing = placing,
-					MapName = mapModel.Name,
-				})
-
-				-- 2. Teleport racer back to the main island immediately
-				local savedPos = self._savedPositions[player]
-				if character and character.PrimaryPart then
-					if savedPos then
-						character:PivotTo(savedPos + Vector3.new(0, 3.5, 0))
-					else
-						local spawnLoc = Workspace:FindFirstChildOfClass("SpawnLocation") or Workspace:FindFirstChild("SpawnLocation", true) :: BasePart?
-						if spawnLoc and spawnLoc:IsA("BasePart") then
-							character:PivotTo(spawnLoc.CFrame + Vector3.new(0, 4.0, 0))
-						else
-							character:PivotTo(CFrame.new(0, 50, 0))
-						end
-					end
-				end
-				self:_restorePlayerSpeed(player)
+				self:_onRacerFinished(player, mapName)
 			end)
 		)
 	end
+end
+
+--[[
+    Instantly awards rewards and teleports a finisher back to MAIN MAP with ZERO delay!
+]]
+function RaceService:_onRacerFinished(player: Player, mapName: string): ()
+	if self._state ~= "ActiveRace" then
+		return
+	end
+
+	if table.find(self._finishers, player) then
+		return
+	end
+
+	local placing = #self._finishers + 1
+	table.insert(self._finishers, player)
+	print(`[RaceService] 🏁 Racer '{player.Name}' crossed finish line! Placing: {placing}`)
+
+	-- 1. Calculate and immediately award rewards
+	local reward = RaceConfig.PODIUM_REWARDS[placing]
+	local baseGems = reward and reward.Gems or RaceConfig.PARTICIPATION_GEMS
+	local baseGemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
+	local isPodium = placing <= 3
+	local racePassMult = if (isPodium and self._monetizationService and self._monetizationService:HasDoubleRaces(player)) then 2.0 else 1.0
+	local totalGemMult = baseGemMult * racePassMult
+	local gemsAwarded = math.floor(baseGems * totalGemMult)
+	local racesWonGain = if placing == 1 then (if (self._monetizationService and self._monetizationService:HasDoubleRaces(player)) then 2 else 1) else 0
+
+	self._playerDataService:Mutate(player, function(p)
+		p.Gems += gemsAwarded
+		p.TotalGemsEarned += gemsAwarded
+		if placing == 1 then
+			p.RacesWon = (p.RacesWon or 0) + racesWonGain
+		end
+	end)
+
+	self._finisherData[player] = {
+		PlayerName = player.Name,
+		DisplayName = player.DisplayName,
+		UserId = player.UserId,
+		Placing = placing,
+		Gems = gemsAwarded,
+	}
+
+	-- 2. Teleport racer back to the MAIN MAP immediately (ZERO delay!)
+	local character = player.Character
+	local rootPart = character and (character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart) :: BasePart?
+	local savedPos = self._savedPositions[player]
+
+	if character and rootPart then
+		if savedPos then
+			character:PivotTo(savedPos + Vector3.new(0, 3.5, 0))
+		else
+			local spawnLoc = Workspace:FindFirstChildOfClass("SpawnLocation") or Workspace:FindFirstChild("SpawnLocation", true) :: BasePart?
+			if spawnLoc and spawnLoc:IsA("BasePart") then
+				character:PivotTo(spawnLoc.CFrame + Vector3.new(0, 4.0, 0))
+			else
+				character:PivotTo(CFrame.new(0, 50, 0))
+			end
+		end
+	end
+	self:_restorePlayerSpeed(player)
+
+	-- 3. Notify finisher's client immediately so ZoneController and HUD switch back to Main Map
+	RaceRemotes.RaceFinished:FireClient(player, {
+		Finished = true,
+		Placing = placing,
+		Gems = gemsAwarded,
+		MapName = mapName,
+	})
 end
 
 function RaceService:_handlePodiumAndRewards(mapName: string, activeRacers: { Player }): ()
@@ -554,34 +615,23 @@ function RaceService:_handlePodiumAndRewards(mapName: string, activeRacers: { Pl
 
 	local podiumResults: { PodiumResult } = {}
 
-	-- 1. Award Winners
+	-- 1. Gather finishers (already awarded on crossing)
 	for placing, player in ipairs(self._finishers) do
-		local reward = RaceConfig.PODIUM_REWARDS[placing]
-		local baseGems = reward and reward.Gems or RaceConfig.PARTICIPATION_GEMS
-		local baseGemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
-		local isPodium = placing <= 3
-		local racePassMult = if (isPodium and self._monetizationService and self._monetizationService:HasDoubleRaces(player)) then 2.0 else 1.0
-		local totalGemMult = baseGemMult * racePassMult
-		local gemsAwarded = math.floor(baseGems * totalGemMult)
-		local racesWonGain = if placing == 1 then (if (self._monetizationService and self._monetizationService:HasDoubleRaces(player)) then 2 else 1) else 0
-
-		self._playerDataService:Mutate(player, function(p)
-			p.Gems += gemsAwarded
-			if placing == 1 then
-				p.RacesWon = (p.RacesWon or 0) + racesWonGain
-			end
-		end)
-
-		table.insert(podiumResults, {
-			PlayerName = player.Name,
-			DisplayName = player.DisplayName,
-			UserId = player.UserId,
-			Placing = placing,
-			Gems = gemsAwarded,
-		})
+		local data = self._finisherData[player]
+		if data then
+			table.insert(podiumResults, data)
+		else
+			table.insert(podiumResults, {
+				PlayerName = player.Name,
+				DisplayName = player.DisplayName,
+				UserId = player.UserId,
+				Placing = placing,
+				Gems = 50,
+			})
+		end
 	end
 
-	-- 2. Award Non-Finishing Participants
+	-- 2. Award Non-Finishing Participants (DNF)
 	for _, player in ipairs(activeRacers) do
 		if not table.find(self._finishers, player) then
 			local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
@@ -589,6 +639,7 @@ function RaceService:_handlePodiumAndRewards(mapName: string, activeRacers: { Pl
 
 			self._playerDataService:Mutate(player, function(p)
 				p.Gems += participantGems
+				p.TotalGemsEarned += participantGems
 			end)
 
 			table.insert(podiumResults, {
@@ -616,21 +667,24 @@ end
 
 function RaceService:_returnRacers(activeRacers: { Player }): ()
 	for _, player in ipairs(activeRacers) do
-		local character = player.Character
-		if character and character.PrimaryPart then
-			local savedPos = self._savedPositions[player]
-			if savedPos then
-				character:PivotTo(savedPos + Vector3.new(0, 3.5, 0))
-			else
-				local spawnLoc = Workspace:FindFirstChildOfClass("SpawnLocation") or Workspace:FindFirstChild("SpawnLocation", true) :: BasePart?
-				if spawnLoc and spawnLoc:IsA("BasePart") then
-					character:PivotTo(spawnLoc.CFrame + Vector3.new(0, 4.0, 0))
+		if not table.find(self._finishers, player) then
+			local character = player.Character
+			local rootPart = character and (character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart) :: BasePart?
+			if character and rootPart then
+				local savedPos = self._savedPositions[player]
+				if savedPos then
+					character:PivotTo(savedPos + Vector3.new(0, 3.5, 0))
 				else
-					character:PivotTo(CFrame.new(0, 50, 0))
+					local spawnLoc = Workspace:FindFirstChildOfClass("SpawnLocation") or Workspace:FindFirstChild("SpawnLocation", true) :: BasePart?
+					if spawnLoc and spawnLoc:IsA("BasePart") then
+						character:PivotTo(spawnLoc.CFrame + Vector3.new(0, 4.0, 0))
+					else
+						character:PivotTo(CFrame.new(0, 50, 0))
+					end
 				end
 			end
+			self:_restorePlayerSpeed(player)
 		end
-		self:_restorePlayerSpeed(player)
 	end
 end
 

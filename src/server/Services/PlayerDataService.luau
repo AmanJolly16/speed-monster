@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Types = require(ReplicatedStorage.Shared.Types.PlayerTypes)
+local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
 local PlayerRemotes = require(ReplicatedStorage.Shared.Utility.Network.PlayerRemotes)
@@ -350,23 +351,27 @@ function PlayerDataService:_setupLeaderstats(player: Player, data: PlayerProfile
 		leaderstats.Parent = player
 	end
 
-	local function getOrMakeInt(name: string, initialVal: number): IntValue
-		local val = leaderstats:FindFirstChild(name) :: IntValue?
-		if not val then
-			val = Instance.new("IntValue")
+	local function setStat(name: string, numVal: number): StringValue
+		local formatted = FormatUtil.formatNumber(numVal)
+		local val = leaderstats:FindFirstChild(name)
+		if not val or not val:IsA("StringValue") then
+			if val then
+				val:Destroy()
+			end
+			val = Instance.new("StringValue")
 			val.Name = name
-			val.Value = math.floor(initialVal)
+			val.Value = formatted
 			val.Parent = leaderstats
 		else
-			val.Value = math.floor(initialVal)
+			val.Value = formatted
 		end
-		return val
+		return val :: StringValue
 	end
 
-	getOrMakeInt("Speed", data.Speed or 0)
-	getOrMakeInt("Gems", data.Gems or 0)
-	getOrMakeInt("Rebirths", data.Rebirths or 0)
-	getOrMakeInt("Races Won", data.RacesWon or 0)
+	setStat("Speed", data.Speed or 0)
+	setStat("Gems", data.Gems or 0)
+	setStat("Rebirths", data.Rebirths or 0)
+	setStat("Races Won", data.RacesWon or 0)
 end
 
 --[[
@@ -379,25 +384,26 @@ function PlayerDataService:_updateLeaderstats(player: Player, data: PlayerProfil
 		return
 	end
 
-	local speedVal = leaderstats:FindFirstChild("Speed") :: IntValue?
-	if speedVal then
-		speedVal.Value = math.floor(data.Speed or 0)
+	local function setStat(name: string, numVal: number)
+		local formatted = FormatUtil.formatNumber(numVal)
+		local val = leaderstats:FindFirstChild(name)
+		if not val or not val:IsA("StringValue") then
+			if val then
+				val:Destroy()
+			end
+			val = Instance.new("StringValue")
+			val.Name = name
+			val.Value = formatted
+			val.Parent = leaderstats
+		else
+			val.Value = formatted
+		end
 	end
 
-	local gemsVal = leaderstats:FindFirstChild("Gems") :: IntValue?
-	if gemsVal then
-		gemsVal.Value = math.floor(data.Gems or 0)
-	end
-
-	local rebirthsVal = leaderstats:FindFirstChild("Rebirths") :: IntValue?
-	if rebirthsVal then
-		rebirthsVal.Value = math.floor(data.Rebirths or 0)
-	end
-
-	local racesWonVal = leaderstats:FindFirstChild("Races Won") :: IntValue?
-	if racesWonVal then
-		racesWonVal.Value = math.floor(data.RacesWon or 0)
-	end
+	setStat("Speed", data.Speed or 0)
+	setStat("Gems", data.Gems or 0)
+	setStat("Rebirths", data.Rebirths or 0)
+	setStat("Races Won", data.RacesWon or 0)
 end
 
 function PlayerDataService:_unloadProfile(player: Player): ()

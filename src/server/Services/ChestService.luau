@@ -1,14 +1,22 @@
 --!strict
 --[[
     ChestService.luau
-    Authoritative server service managing Obby Checkpoints, Treasure Chests with 12h cooldowns,
-    and Aerial Hoop pass rewards scaled by total player speed multipliers.
+    Authoritative server service managing:
+    1. MAIN MAP Daily Group Chest (+1,000 Gems, 24h Cooldown, Requires Roblox Group ID 351039089)
+    2. Frost Obby Chest (+500 Gems, 30m Cooldown)
+    3. Grass Course Obby Chest (+500 Gems, 30m Cooldown)
+    4. Aerial Hoop pass rewards scaled by total player speed multipliers
+    5. Obby checkpoints
 ]]
 
 local CollectionService = game:GetService("CollectionService")
+local GroupService = game:GetService("GroupService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
+local ChestConfig = require(ReplicatedStorage.Shared.Config.ChestConfig)
+local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
 local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
 local MultiplierUtil = require(ReplicatedStorage.Shared.Utility.MultiplierUtil)
 local WorldConfig = require(ReplicatedStorage.Shared.Config.WorldConfig)
@@ -29,6 +37,8 @@ function ChestService.new(playerDataService: any, equipmentService: any?, moneti
 	self._monetizationService = monetizationService
 	self._checkpoints = {} :: { [Player]: { [string]: number } } -- [Player][ObbyId] = highestCheckpoint
 	self._hoopCooldowns = {} :: { [Player]: { [Instance]: number } }
+	self._touchDebounces = {} :: { [Player]: { [string]: number } }
+	self._registeredChests = {} :: { [Instance]: boolean }
 	self._connections = {} :: { RBXScriptConnection }
 
 	self.ChestClaimed = Signal.new() :: Signal.Signal<Player, string, number>
@@ -38,19 +48,34 @@ function ChestService.new(playerDataService: any, equipmentService: any?, moneti
 end
 
 function ChestService:Init(): ()
-	WorldRemotes.ClaimChest.OnServerInvoke = function(player: Player, obbyId: unknown)
-		if typeof(obbyId) ~= "string" then
-			return { success = false, message = "Invalid Obby ID." }
+	print("[ChestService] 🚀 Initializing ChestService on Server...")
+
+	-- 1. RemoteFunction invocation from client
+	WorldRemotes.ClaimChest.OnServerInvoke = function(player: Player, chestId: unknown)
+		if typeof(chestId) ~= "string" then
+			return { success = false, message = "Invalid Chest ID." }
 		end
-		return self:ClaimChest(player, obbyId :: string)
+		return self:ClaimChest(player, chestId :: string)
 	end
 
+	-- 2. Hoop pass handler
 	WorldRemotes.HoopPassed.OnServerEvent:Connect(function(player: Player, hoopInstance: unknown)
 		if typeof(hoopInstance) == "Instance" then
 			self:_handleHoopPassed(player, hoopInstance :: Instance)
 		end
 	end)
 
+	-- 3. Discover chests in Workspace
+	self:_scanWorkspaceChests()
+
+	table.insert(
+		self._connections,
+		Workspace.DescendantAdded:Connect(function(desc)
+			self:_checkInstanceForChest(desc)
+		end)
+	)
+
+	-- 4. Checkpoints
 	table.insert(
 		self._connections,
 		CollectionService:GetInstanceAddedSignal(CHECKPOINT_TAG):Connect(function(instance)
@@ -68,40 +93,177 @@ function ChestService:Start(): ()
 		Players.PlayerRemoving:Connect(function(player)
 			self._checkpoints[player] = nil
 			self._hoopCooldowns[player] = nil
+			self._touchDebounces[player] = nil
 		end)
 	)
 end
 
-function ChestService:ClaimChest(player: Player, obbyId: string): { success: boolean, message: string, gemReward: number? }
+--[[
+    Scans Workspace recursively for Chest models and Reward Area parts.
+]]
+function ChestService:_scanWorkspaceChests(): ()
+	for _, desc in Workspace:GetDescendants() do
+		self:_checkInstanceForChest(desc)
+	end
+end
+
+function ChestService:_checkInstanceForChest(inst: Instance): ()
+	local chestDef = ChestConfig.identifyChestByHierarchy(inst)
+	if not chestDef then
+		return
+	end
+
+	if inst:IsA("BasePart") then
+		self:_setupChestRewardArea(inst)
+	elseif inst:IsA("Model") or inst:IsA("Folder") then
+		for _, desc in ipairs(inst:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				local childChestDef = ChestConfig.identifyChestByHierarchy(desc)
+				if childChestDef then
+					self:_setupChestRewardArea(desc)
+				end
+			end
+		end
+	end
+end
+
+--[[
+    Configures server-side physical touch handling & proximity tracking for a Chest's Reward Area part.
+]]
+function ChestService:_setupChestRewardArea(rewardPart: BasePart): ()
+	if self._registeredChests[rewardPart] then
+		return
+	end
+
+	local chestDef = ChestConfig.identifyChestByHierarchy(rewardPart)
+	if not chestDef then
+		return
+	end
+
+	self._registeredChests[rewardPart] = true
+	rewardPart.CanTouch = true
+
+	print(`[ChestService] 🎁 Bound Chest '{chestDef.DisplayName}' ({chestDef.Id}) on '{rewardPart:GetFullName()}'`)
+
+	table.insert(
+		self._connections,
+		rewardPart.Touched:Connect(function(hit)
+			local character = hit:FindFirstAncestorOfClass("Model")
+			if not character then
+				return
+			end
+			local player = Players:GetPlayerFromCharacter(character)
+			if not player then
+				return
+			end
+
+			-- Touch debounce per player & chest
+			local now = os.clock()
+			local playerTouches = self._touchDebounces[player]
+			if not playerTouches then
+				playerTouches = {}
+				self._touchDebounces[player] = playerTouches
+			end
+
+			local lastTouch = playerTouches[chestDef.Id] or 0
+			if (now - lastTouch) < 3.0 then
+				return
+			end
+			playerTouches[chestDef.Id] = now
+
+			self:ClaimChest(player, chestDef.Id, rewardPart)
+		end)
+	)
+end
+
+--[[
+    Authoritatively claims a chest for a player:
+    - Verifies Roblox Group membership for Main Map Chest (Group ID: 351039089)
+    - Verifies 24h / 30m cooldowns
+    - Multiplies gems by player's active Gem Multipliers
+    - Saves claim timestamp in profile.CompletedObbyChests
+]]
+function ChestService:ClaimChest(player: Player, chestId: string, rewardAreaPart: BasePart?): { success: boolean, message: string, gemReward: number?, reason: string?, timeRemaining: number? }
 	local profile = self._playerDataService:Get(player)
 	if not profile then
 		return { success = false, message = "Profile not loaded." }
 	end
 
+	local chestDef = ChestConfig.getChestById(chestId)
+	if not chestDef and rewardAreaPart then
+		chestDef = ChestConfig.identifyChestByHierarchy(rewardAreaPart)
+	end
+	if not chestDef then
+		return { success = false, message = "Invalid Chest ID." }
+	end
+
+	-- Security: Proximity check if rewardAreaPart is known (generous 85 stud threshold for latency)
+	if rewardAreaPart then
+		local character = player.Character
+		local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if rootPart then
+			local dist = (rootPart.Position - rewardAreaPart.Position).Magnitude
+			if dist > 85 then
+				return { success = false, message = "Too far from chest." }
+			end
+		end
+	end
+
+	-- 1. Check Group Requirement (Main Map Chest)
+	if chestDef.RequireGroup and chestDef.GroupId then
+		local inGroup = false
+		if player:GetAttribute("IsGroupMember") == true then
+			inGroup = true
+		else
+			local success, _ = pcall(function()
+				inGroup = player:GetRankInGroup(chestDef.GroupId :: number) > 0 or player:IsInGroup(chestDef.GroupId :: number)
+			end)
+			if success and inGroup then
+				player:SetAttribute("IsGroupMember", true)
+			end
+		end
+
+		if not inGroup then
+			return {
+				success = false,
+				reason = "NOT_IN_GROUP",
+				message = "Must be in group to claim daily chest.",
+			}
+		end
+	end
+
+	-- 2. Check Cooldown
 	local now = os.time()
-	local lastClaim = profile.CompletedObbyChests[obbyId] or 0
-	local timeRemaining = (lastClaim + WorldConfig.CHEST_COOLDOWN_SECONDS) - now
+	local lastClaim = profile.CompletedObbyChests[chestDef.Id] or 0
+	local timeRemaining = (lastClaim + chestDef.CooldownSeconds) - now
 
 	if timeRemaining > 0 then
-		local hoursLeft = math.ceil(timeRemaining / 3600)
+		print(`[ChestService] ⏳ {player.Name} on cooldown for '{chestDef.DisplayName}' ({timeRemaining}s remaining)`)
 		return {
 			success = false,
-			message = `Chest is on cooldown! Available in {hoursLeft} hour(s).`,
+			reason = "COOLDOWN",
+			timeRemaining = timeRemaining,
+			message = `{chestDef.DisplayName} is on cooldown! Available in {FormatUtil.formatTime(timeRemaining)}.`,
 		}
 	end
 
+	-- 3. Award Multiplier-Scaled Gems
 	local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
-	local rewardGems = math.floor(WorldConfig.DEFAULT_CHEST_GEM_REWARD * gemMult)
+	local rewardGems = math.floor(chestDef.GemReward * gemMult)
 
 	self._playerDataService:Mutate(player, function(p)
 		p.Gems += rewardGems
-		p.CompletedObbyChests[obbyId] = now
+		p.TotalGemsEarned += rewardGems
+		p.CompletedObbyChests[chestDef.Id] = now
 	end)
 
-	self.ChestClaimed:Fire(player, obbyId, rewardGems)
+	self.ChestClaimed:Fire(player, chestDef.Id, rewardGems)
+	WorldRemotes.ChestClaimedEvent:FireClient(player, chestDef.Id, rewardGems)
+	print(`[ChestService] 💎 {player.Name} successfully claimed '{chestDef.DisplayName}' (+{rewardGems} Gems, Mult={gemMult}x)`)
+
 	return {
 		success = true,
-		message = `Chest Opened! You received +{rewardGems} Gems!`,
+		message = `+{FormatUtil.formatNumber(rewardGems)} Gems Claimed!`,
 		gemReward = rewardGems,
 	}
 end
@@ -219,6 +381,8 @@ function ChestService:Destroy(): ()
 	table.clear(self._connections)
 	table.clear(self._checkpoints)
 	table.clear(self._hoopCooldowns)
+	table.clear(self._touchDebounces)
+	table.clear(self._registeredChests)
 	self.ChestClaimed:Destroy()
 	self.HoopPassed:Destroy()
 end

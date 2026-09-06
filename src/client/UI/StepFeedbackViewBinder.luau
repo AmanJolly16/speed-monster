@@ -67,6 +67,104 @@ function StepFeedbackViewBinder.getContainer(): Frame?
 	return container
 end
 
+--[[
+    Dedicated, standalone procedural floating toast for Gems, Cooldowns, and World notices.
+    Completely independent of GetSpeedUi template (no speed shoes, no layout conflicts).
+]]
+function StepFeedbackViewBinder.showFloatingToast(text: string, color: Color3?): ()
+	local container = StepFeedbackViewBinder.getContainer()
+	if not container then
+		return
+	end
+
+	local toastColor = color or Color3.fromRGB(0, 255, 140)
+
+	local toastFrame = Instance.new("Frame")
+	toastFrame.Name = "FloatingToast"
+	toastFrame.Size = UDim2.new(0, 420, 0, 56)
+	toastFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+	toastFrame.BackgroundTransparency = 1
+	toastFrame.ZIndex = 260
+
+	local label = Instance.new("TextLabel")
+	label.Name = "ToastLabel"
+	label.Size = UDim2.new(1, 0, 1, 0)
+	label.Position = UDim2.new(0, 0, 0, 0)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.FredokaOne
+	label.TextSize = 28
+	label.TextScaled = false
+	label.RichText = true
+	label.TextColor3 = toastColor
+	label.Text = text
+	label.TextXAlignment = Enum.TextXAlignment.Center
+	label.TextYAlignment = Enum.TextYAlignment.Center
+	label.TextTransparency = 0
+	label.ZIndex = 261
+	label.Parent = toastFrame
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 3.5
+	stroke.Color = Color3.fromRGB(15, 20, 25)
+	stroke.Transparency = 0
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	stroke.Parent = label
+
+	local scale = Instance.new("UIScale")
+	scale.Scale = 0.75
+	scale.Parent = toastFrame
+
+	local randOffsetX = (math.random() - 0.5) * 80
+	local startY = 0.50
+	toastFrame.Position = UDim2.new(0.5, randOffsetX, startY, 0)
+	toastFrame.Parent = container
+
+	-- 1. Pop & Rise Animation (0.85s)
+	local targetY = startY - 0.16
+	local targetPos = UDim2.new(0.5, randOffsetX + ((math.random() - 0.5) * 30), targetY, 0)
+
+	local motionTween = TweenService:Create(
+		toastFrame,
+		TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Position = targetPos }
+	)
+	local scaleTween = TweenService:Create(
+		scale,
+		TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{ Scale = 1.20 }
+	)
+
+	motionTween:Play()
+	scaleTween:Play()
+
+	-- 2. Fade Out Phase (after 0.65s hold)
+	task.delay(0.65, function()
+		if not toastFrame or not toastFrame.Parent then
+			return
+		end
+
+		local fadeInfo = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		local fadeLabel = TweenService:Create(label, fadeInfo, { TextTransparency = 1 })
+		local fadeStroke = TweenService:Create(stroke, fadeInfo, { Transparency = 1 })
+
+		fadeLabel:Play()
+		fadeStroke:Play()
+
+		fadeLabel.Completed:Once(function()
+			toastFrame:Destroy()
+		end)
+	end)
+end
+
+function StepFeedbackViewBinder.showGemFeedback(gemAmount: number): ()
+	StepFeedbackViewBinder.showFloatingToast(`+{FormatUtil.formatComma(gemAmount)} GEMS!`, Color3.fromRGB(0, 255, 140))
+end
+
+function StepFeedbackViewBinder.showCooldownFeedback(timeRemaining: number): ()
+	local timeStr = FormatUtil.formatTime(math.max(0, math.ceil(timeRemaining)))
+	StepFeedbackViewBinder.showFloatingToast(`Next reward in {timeStr}`, Color3.fromRGB(255, 205, 50))
+end
+
 function StepFeedbackViewBinder.new(dataController: any)
 	local self = setmetatable({}, StepFeedbackViewBinder)
 	self._dataController = dataController
@@ -149,9 +247,15 @@ function StepFeedbackViewBinder:Start(): ()
 end
 
 --[[
-    Spawns standard Speed reward popup (e.g. +120 Speed).
+    Spawns standard Speed reward popup (e.g. +120 Speed) with shoe icon.
 ]]
 function StepFeedbackViewBinder:ShowFeedback(amount: number, customColor: Color3?, customText: string?): ()
+	if customText then
+		-- Route custom text (gems, cooldowns, custom notices) directly to procedural toast
+		StepFeedbackViewBinder.showFloatingToast(customText, customColor)
+		return
+	end
+
 	local container = StepFeedbackViewBinder.getContainer()
 	if not container then
 		return
@@ -159,7 +263,7 @@ function StepFeedbackViewBinder:ShowFeedback(amount: number, customColor: Color3
 
 	local template = self:_locateTemplate()
 	local color = customColor or Color3.fromRGB(255, 225, 0)
-	local displayText = customText or `+{FormatUtil.formatNumber(amount)}`
+	local displayText = `+{FormatUtil.formatNumber(amount)}`
 
 	-- Clone template or create procedural fallback
 	local element: GuiObject
@@ -170,7 +274,6 @@ function StepFeedbackViewBinder:ShowFeedback(amount: number, customColor: Color3
 	if template then
 		element = template:Clone()
 
-		-- Robust component extraction (handles when template itself is TextLabel or Frame)
 		if element:IsA("TextLabel") then
 			textLabel = element
 		else
@@ -210,7 +313,6 @@ function StepFeedbackViewBinder:ShowFeedback(amount: number, customColor: Color3
 		element = frame
 	end
 
-	-- Explicitly enforce 100% solid opacity and visibility on spawn
 	if textLabel then
 		local textConstraint = textLabel:FindFirstChildOfClass("UITextSizeConstraint")
 		if textConstraint then
@@ -335,10 +437,10 @@ function StepFeedbackViewBinder:ShowFeedback(amount: number, customColor: Color3
 end
 
 --[[
-    Spawns custom reward popup (e.g. for Hoops, Gems, Orbs).
+    Spawns custom reward popup (e.g. for Hoops, Gems, Orbs, Cooldowns).
 ]]
 function StepFeedbackViewBinder:ShowCustomFeedback(text: string, color: Color3): ()
-	self:ShowFeedback(0, color, text)
+	StepFeedbackViewBinder.showFloatingToast(text, color)
 end
 
 function StepFeedbackViewBinder:Destroy(): ()

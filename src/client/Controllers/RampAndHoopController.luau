@@ -104,6 +104,16 @@ function RampAndHoopController:Init(): ()
 		end)
 	)
 
+	-- Re-check/refresh hoop billboards on character respawn
+	table.insert(
+		self._connections,
+		localPlayer.CharacterAdded:Connect(function()
+			task.defer(function()
+				self:_refreshAllHoopBillboards()
+			end)
+		end)
+	)
+
 	-- Tag-based registration
 	for _, tag in ipairs(RAMP_TAGS) do
 		table.insert(
@@ -149,7 +159,7 @@ function RampAndHoopController:Init(): ()
 end
 
 function RampAndHoopController:Start(): ()
-	-- Runtime lifecycle
+	self:_refreshAllHoopBillboards()
 end
 
 function RampAndHoopController:_handleTaggedInstance(inst: Instance, category: "Ramp" | "Hoop"): ()
@@ -175,7 +185,7 @@ function RampAndHoopController:_scanWorkspaceForRampsAndHoops(): ()
 end
 
 function RampAndHoopController:_checkInstanceForRampOrHoop(inst: Instance): ()
-	if inst:IsA("Model") or inst:IsA("Folder") then
+	if inst:IsA("Model") then
 		local name = string.lower(inst.Name)
 		if string.find(name, "ramp") or string.find(name, "speedramp") then
 			for _, desc in inst:GetDescendants() do
@@ -183,21 +193,41 @@ function RampAndHoopController:_checkInstanceForRampOrHoop(inst: Instance): ()
 					self:_setupRamp(desc)
 				end
 			end
-		elseif string.find(name, "hoop") or string.find(name, "aerialhoop") or string.find(name, "ring") then
+		elseif string.find(name, "hoop") or string.find(name, "aerialhoop") or string.find(name, "ring") or string.find(name, "torus") then
+			self:_setupHoop(inst)
+		end
+	elseif inst:IsA("Folder") then
+		local name = string.lower(inst.Name)
+		if string.find(name, "ramp") or string.find(name, "speedramp") then
 			for _, desc in inst:GetDescendants() do
 				if desc:IsA("BasePart") then
-					self:_setupHoop(desc)
+					self:_setupRamp(desc)
+				end
+			end
+		elseif string.find(name, "hoop") or string.find(name, "aerialhoop") or string.find(name, "ring") or string.find(name, "torus") then
+			for _, child in inst:GetChildren() do
+				if child:IsA("Model") or child:IsA("BasePart") then
+					self:_setupHoop(child)
 				end
 			end
 		end
 	elseif inst:IsA("BasePart") then
-		local name = string.lower(inst.Name)
 		local parent = inst.Parent
-		local parentName = parent and string.lower(parent.Name) or ""
+		if parent and parent:IsA("Model") then
+			local parentName = string.lower(parent.Name)
+			if string.find(parentName, "hoop") or string.find(parentName, "ring") or string.find(parentName, "torus") then
+				self:_setupHoop(parent)
+				return
+			elseif string.find(parentName, "ramp") then
+				self:_setupRamp(inst)
+				return
+			end
+		end
 
-		if string.find(name, "ramp") or string.find(parentName, "ramp") then
+		local name = string.lower(inst.Name)
+		if string.find(name, "ramp") then
 			self:_setupRamp(inst)
-		elseif string.find(name, "hoop") or string.find(name, "ring") or string.find(parentName, "hoop") or string.find(parentName, "ring") then
+		elseif string.find(name, "hoop") or string.find(name, "ring") or string.find(name, "torus") then
 			self:_setupHoop(inst)
 		end
 	end
@@ -376,14 +406,10 @@ local function getHoopRewardInfo(inst: Instance, primaryPart: BasePart?): (numbe
 	return baseReward, themeColor, `+{FormatUtil.formatNumber(baseReward)} Speed`
 end
 
-function RampAndHoopController:_setupHoopBillboard(inst: Instance, primaryPart: BasePart, color: Color3?): BillboardGui?
-	if self._hoopBillboards[inst] then
-		return self._hoopBillboards[inst]
-	end
-
-	local playerGui = localPlayer:FindFirstChild("PlayerGui") or localPlayer:WaitForChild("PlayerGui", 5) :: PlayerGui?
-	if not playerGui then
-		return nil
+function RampAndHoopController:_setupHoopBillboard(inst: Instance, primaryPart: BasePart, _color: Color3?): BillboardGui?
+	local cached = self._hoopBillboards[inst]
+	if cached and cached.Parent then
+		return cached
 	end
 
 	local _, hoopColor, readyText = getHoopRewardInfo(inst, primaryPart)
@@ -393,34 +419,87 @@ function RampAndHoopController:_setupHoopBillboard(inst: Instance, primaryPart: 
 	local bbWidth = math.clamp(radius * 1.8, 20.0, 36.0)
 	local bbHeight = math.clamp(radius * 0.6, 6.5, 12.0)
 
-	local billboard = Instance.new("BillboardGui")
-	billboard.Name = `HoopBillboard_{inst.Name}`
-	billboard.Size = UDim2.new(bbWidth, 0, bbHeight, 0) -- Sized in 3D World Studs to fit boldly inside the hoop
-	billboard.AlwaysOnTop = true
-	billboard.MaxDistance = 250 -- Clear visibility across approach distance
+	-- 1. Check if there is already a BillboardGui inside primaryPart or inst (e.g. from Studio or previous creation)
+	local existingBillboard = primaryPart:FindFirstChildWhichIsA("BillboardGui")
+		or (inst:IsA("Model") and inst:FindFirstChildWhichIsA("BillboardGui", true))
+		or (primaryPart.Parent and primaryPart.Parent:FindFirstChildWhichIsA("BillboardGui"))
+
+	local billboard = existingBillboard
+	if not billboard then
+		billboard = Instance.new("BillboardGui")
+		billboard.Name = `HoopBillboard_{inst.Name}`
+		billboard.Size = UDim2.new(bbWidth, 0, bbHeight, 0)
+		billboard.AlwaysOnTop = true
+		billboard.MaxDistance = 250
+		billboard.LightInfluence = 0
+		billboard.Enabled = true
+		billboard.Parent = primaryPart -- Parented directly to the 3D hoop part in Workspace!
+	else
+		billboard.Enabled = true
+		billboard.AlwaysOnTop = true
+		billboard.MaxDistance = 250
+		billboard.LightInfluence = 0
+		billboard.Size = UDim2.new(bbWidth, 0, bbHeight, 0)
+		if billboard.Parent ~= primaryPart and not billboard:IsDescendantOf(inst) then
+			billboard.Parent = primaryPart
+		end
+	end
+
 	billboard.Adornee = primaryPart
-	billboard.LightInfluence = 0
-	billboard.Enabled = true -- Visible when ready
 
-	local label = Instance.new("TextLabel")
-	label.Name = "TimerLabel"
-	label.Size = UDim2.new(1, 0, 1, 0)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.FredokaOne
-	label.TextScaled = true
-	label.TextColor3 = hoopColor -- Exactly matches hoop color
-	label.Text = readyText
+	-- Find or create TimerLabel
+	local label = billboard:FindFirstChild("TimerLabel") :: TextLabel?
+		or billboard:FindFirstChildWhichIsA("TextLabel", true)
 
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 3.5
-	stroke.Color = Color3.fromRGB(10, 10, 15)
-	stroke.Parent = label
+	if not label then
+		label = Instance.new("TextLabel")
+		label.Name = "TimerLabel"
+		label.Size = UDim2.new(1, 0, 1, 0)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.FredokaOne
+		label.TextScaled = true
+		label.TextColor3 = hoopColor
+		label.Text = readyText
 
-	label.Parent = billboard
-	billboard.Parent = playerGui
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = 3.5
+		stroke.Color = Color3.fromRGB(10, 10, 15)
+		stroke.Parent = label
+
+		label.Parent = billboard
+	else
+		label.Text = readyText
+		label.TextColor3 = hoopColor
+		label.TextScaled = true
+		label.Font = Enum.Font.FredokaOne
+		label.BackgroundTransparency = 1
+	end
 
 	self._hoopBillboards[inst] = billboard
 	return billboard
+end
+
+function RampAndHoopController:_refreshAllHoopBillboards(): ()
+	for inst, hoopData in pairs(self._hoopRegistry) do
+		if inst.Parent and hoopData.primaryPart and hoopData.primaryPart.Parent then
+			local bb = self._hoopBillboards[inst]
+			if not bb or not bb.Parent then
+				self._hoopBillboards[inst] = nil
+				self:_setupHoopBillboard(inst, hoopData.primaryPart, hoopData.color)
+			else
+				bb.Enabled = true
+				local label = bb:FindFirstChild("TimerLabel") :: TextLabel? or bb:FindFirstChildWhichIsA("TextLabel", true)
+				if label then
+					local _, _, readyText = getHoopRewardInfo(inst, hoopData.primaryPart)
+					local lastPass = self._hoopDebounces[inst] or 0
+					if (os.clock() - lastPass) >= self:_getHoopCooldown() then
+						label.Text = readyText
+						label.TextColor3 = hoopData.color
+					end
+				end
+			end
+		end
+	end
 end
 
 function RampAndHoopController:_getHoopCooldown(): number

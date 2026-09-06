@@ -11,6 +11,7 @@ local WorldRemotes = {
 	ClaimCollectible = Remotes.getOrCreate("RemoteFunction", "ClaimCollectible") :: RemoteFunction,
 	ClaimCollectibleEvent = Remotes.getOrCreate("RemoteEvent", "ClaimCollectibleEvent") :: RemoteEvent,
 	ClaimChest = Remotes.getOrCreate("RemoteFunction", "ClaimChest") :: RemoteFunction,
+	ChestClaimedEvent = Remotes.getOrCreate("RemoteEvent", "ChestClaimedEvent") :: RemoteEvent,
 	TreadmillState = Remotes.getOrCreate("RemoteEvent", "TreadmillState") :: RemoteEvent,
 	RequestTreadmillMount = Remotes.getOrCreate("RemoteFunction", "RequestTreadmillMount") :: RemoteFunction,
 	RequestTreadmillDismount = Remotes.getOrCreate("RemoteEvent", "RequestTreadmillDismount") :: RemoteEvent,
@@ -20,6 +21,8 @@ local WorldRemotes = {
 	RampLaunched = Remotes.getOrCreate("RemoteEvent", "RampLaunched") :: RemoteEvent,
 	CollectibleSpawned = Remotes.getOrCreate("RemoteEvent", "CollectibleSpawned") :: RemoteEvent,
 	CollectibleCollected = Remotes.getOrCreate("RemoteEvent", "CollectibleCollected") :: RemoteEvent,
+	RequestPortalTeleport = Remotes.getOrCreate("RemoteFunction", "RequestPortalTeleport") :: RemoteFunction,
+	PortalTeleportedEvent = Remotes.getOrCreate("RemoteEvent", "PortalTeleportedEvent") :: RemoteEvent,
 }
 
 return WorldRemotes

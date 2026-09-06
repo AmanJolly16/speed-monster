@@ -73,10 +73,10 @@ local LeaderboardConfig = {
 
 	-- Default Roblox player list (leaderstats) column ordering & display names
 	LEADERSTATS_COLUMNS = {
-		{ Key = "Speed", DisplayName = "Speed", ValueType = "IntValue" },
-		{ Key = "Gems", DisplayName = "Gems", ValueType = "IntValue" },
-		{ Key = "Rebirths", DisplayName = "Rebirths", ValueType = "IntValue" },
-		{ Key = "RacesWon", DisplayName = "Races Won", ValueType = "IntValue" },
+		{ Key = "Speed", DisplayName = "Speed", ValueType = "StringValue" },
+		{ Key = "Gems", DisplayName = "Gems", ValueType = "StringValue" },
+		{ Key = "Rebirths", DisplayName = "Rebirths", ValueType = "StringValue" },
+		{ Key = "RacesWon", DisplayName = "Races Won", ValueType = "StringValue" },
 	},
 }
 

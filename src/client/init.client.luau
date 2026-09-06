@@ -53,8 +53,20 @@ local rewardController = RewardControllerModule.new(dataController)
 local questController = QuestControllerModule.new(dataController)
 local wheelController = WheelControllerModule.new(dataController)
 local leaderboardController = LeaderboardControllerModule.new()
-local uiController = UIControllerModule.new(dataController, rebirthController, equipmentController, raceController, questController, wheelController, rewardController, monetizationController, leaderboardController)
 local audioController = AudioControllerModule.new(dataController, settingsController)
+local uiController = UIControllerModule.new(
+	dataController,
+	rebirthController,
+	equipmentController,
+	raceController,
+	questController,
+	wheelController,
+	rewardController,
+	monetizationController,
+	leaderboardController,
+	zoneController,
+	worldController
+)
 local chatController = ChatControllerModule.new(dataController, monetizationController)
 local overheadController = OverheadControllerModule.new()
 
