@@ -36,6 +36,7 @@ function RewardController.new(dataController: any)
 end
 
 function RewardController:Init(): ()
+	self._lastSyncedSessionPlaytime = nil :: number?
 	self._lastCycleCount = nil :: number?
 	self._lastCompletionTimestamp = nil :: number?
 
@@ -44,12 +45,21 @@ function RewardController:Init(): ()
 		if profile and profile.PlaytimeRewards then
 			local currentCycle = profile.PlaytimeRewards.CycleCount or 0
 			local completionTime = profile.PlaytimeRewards.CycleCompletionTimestamp or 0
+			local currentSessionPlaytime = profile.PlaytimeRewards.SessionPlaytime or 0
 
 			if self._lastCycleCount ~= nil and currentCycle ~= self._lastCycleCount then
 				-- Cycle has incremented / reset! Reset session start for the new cycle
 				self._sessionStart = os.clock()
+				self._lastSyncedSessionPlaytime = currentSessionPlaytime
 			elseif self._lastCompletionTimestamp ~= nil and self._lastCompletionTimestamp > 0 and completionTime == 0 then
 				-- 1-minute cooldown finished and reset back to 0! Reset session start
+				self._sessionStart = os.clock()
+				self._lastSyncedSessionPlaytime = currentSessionPlaytime
+			elseif self._lastSyncedSessionPlaytime == nil then
+				self._lastSyncedSessionPlaytime = currentSessionPlaytime
+				self._sessionStart = os.clock()
+			elseif currentSessionPlaytime ~= self._lastSyncedSessionPlaytime then
+				self._lastSyncedSessionPlaytime = currentSessionPlaytime
 				self._sessionStart = os.clock()
 			end
 

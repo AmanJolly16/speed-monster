@@ -68,6 +68,16 @@ function RewardService:Init(): ()
 		)
 	end
 
+	-- Connect to ProfileRemoving to ensure SessionPlaytime is flushed BEFORE session ends and saves
+	if self._playerDataService and self._playerDataService.ProfileRemoving then
+		table.insert(
+			self._connections,
+			self._playerDataService.ProfileRemoving:Connect(function(player: Player)
+				self:_onPlayerRemoving(player)
+			end)
+		)
+	end
+
 	table.insert(
 		self._connections,
 		Players.PlayerAdded:Connect(function(player)
@@ -105,6 +115,25 @@ function RewardService:Start(): ()
 			end
 		end
 	end)
+
+	-- Periodic SessionPlaytime persistence flush (flushes accumulated cycle playtime every 15s)
+	task.spawn(function()
+		while true do
+			task.wait(15.0)
+			for _, player in Players:GetPlayers() do
+				if player.Parent == Players and self._sessionStart[player] then
+					local profile = self._playerDataService:Get(player)
+					if profile and profile.PlaytimeRewards then
+						local elapsed = self:GetCycleElapsed(player)
+						self._playerDataService:Mutate(player, function(p)
+							p.PlaytimeRewards.SessionPlaytime = elapsed
+						end)
+						self._sessionStart[player] = os.clock()
+					end
+				end
+			end
+		end
+	end)
 end
 
 function RewardService:_onPlayerAdded(player: Player): ()
@@ -122,6 +151,7 @@ function RewardService:_onPlayerAdded(player: Player): ()
 		if profile and player.Parent == Players then
 			local now = os.time()
 			local lastCycleReset = profile.PlaytimeRewards.LastCycleResetTimestamp or 0
+			local completionTime = profile.PlaytimeRewards.CycleCompletionTimestamp or 0
 
 			-- Check daily reset for CycleCount (resets daily so 1st cycle of every day awards Free Rebirth)
 			if lastCycleReset == 0 or (now - lastCycleReset) >= (20 * 3600) then
@@ -129,6 +159,11 @@ function RewardService:_onPlayerAdded(player: Player): ()
 					p.PlaytimeRewards.CycleCount = 0
 					p.PlaytimeRewards.LastCycleResetTimestamp = now
 				end)
+			end
+
+			-- If cycle completion cooldown elapsed while player was offline, reset cycle now
+			if completionTime > 0 and (now - completionTime) >= RewardData.CYCLE_COOLDOWN_SECONDS then
+				self:ResetPlaytimeCycleIfEligible(player)
 			end
 		end
 	end)
@@ -185,9 +220,13 @@ function RewardService:_onPlayerAdded(player: Player): ()
 end
 
 function RewardService:_onPlayerRemoving(player: Player): ()
+	if not self._sessionStart[player] then
+		return
+	end
+
 	local elapsed = self:GetCycleElapsed(player)
 	local profile = self._playerDataService:Get(player)
-	if profile then
+	if profile and profile.PlaytimeRewards then
 		self._playerDataService:Mutate(player, function(p)
 			p.PlaytimeRewards.SessionPlaytime = elapsed
 		end)
@@ -451,6 +490,7 @@ function RewardService:ClaimPlaytimeReward(player: Player, tierNumber: number): 
 
 	self._playerDataService:Mutate(player, function(p)
 		p.PlaytimeRewards.ClaimedTiers[tostring(tierNumber)] = true
+		p.PlaytimeRewards.SessionPlaytime = cycleElapsed
 		p.Speed += tierSpeed
 
 		local hasUnlimitedLevels = self._monetizationService and self._monetizationService:HasUnlimitedLevels(player) or false
@@ -466,6 +506,8 @@ function RewardService:ClaimPlaytimeReward(player: Player, tierNumber: number): 
 			p.PlaytimeRewards.CycleCompletionTimestamp = os.time()
 		end
 	end)
+
+	self._sessionStart[player] = os.clock()
 
 	-- Update physical character WalkSpeed
 	if player.Character then

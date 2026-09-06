@@ -218,7 +218,7 @@ local TestPlaytimeTiers: { PlaytimeTier } = {
 
 local PlaytimeTiers = if USE_TEST_TIMERS then TestPlaytimeTiers else StandardPlaytimeTiers
 local DAILY_RESET_COOLDOWN = if USE_TEST_TIMERS then 10 else (24 * 3600)
-local CYCLE_DURATION_SECONDS = if USE_TEST_TIMERS then 80 else 3600
+local CYCLE_DURATION_SECONDS = PlaytimeTiers[#PlaytimeTiers].RequiredSeconds
 local CYCLE_COOLDOWN_SECONDS = if USE_TEST_TIMERS then 10 else 60 -- Cooldown wait after claiming last reward before next cycle begins
 
 local RewardData = {
