@@ -62,23 +62,8 @@ local function distanceToSegment(point: Vector3, segA: Vector3, segB: Vector3): 
 end
 
 local function extractHoopColor(inst: Instance, primaryPart: BasePart?): Color3
-	if primaryPart and primaryPart.Color ~= Color3.fromRGB(163, 162, 165) and primaryPart.Color ~= Color3.fromRGB(255, 255, 255) then
-		return primaryPart.Color
-	end
-
-	if inst:IsA("Model") then
-		for _, desc in inst:GetDescendants() do
-			if desc:IsA("BasePart") and desc.Name ~= "HoopCenterTrigger" then
-				local c = desc.Color
-				-- Skip plain greys / default dark bases
-				if not (math.abs(c.R - c.G) < 0.05 and math.abs(c.G - c.B) < 0.05) then
-					return c
-				end
-			end
-		end
-	end
-
-	return primaryPart and primaryPart.Color or Color3.fromRGB(255, 200, 40)
+	local _, themeColor = WorldConfig.getHoopBaseRewardAndTheme(inst, primaryPart)
+	return themeColor
 end
 
 local function getRampLaunchDirection(rampPart: BasePart): Vector3
@@ -166,6 +151,13 @@ function RampAndHoopController.new(dataController: any?, monetizationController:
 	self._hoopBillboards = {} :: { [Instance]: BillboardGui }
 	self._lastRootPos = nil :: Vector3?
 	self._isFlipping = false
+
+	-- Screen edge vignette glow on hoop collection
+	self._screenGlowGui = nil :: ScreenGui?
+	self._glowCanvasGroup = nil :: CanvasGroup?
+	self._glowEdgeFrames = {} :: { Frame }
+	self._glowStroke = nil :: UIStroke?
+	self._glowThread = nil :: thread?
 
 	self.RampLaunched = Signal.new() :: Signal.Signal<boolean> -- (isSuperBoost)
 	self.HoopPassed = Signal.new() :: Signal.Signal<BasePart>
@@ -692,6 +684,9 @@ function RampAndHoopController:_triggerHoopSuccess(inst: Instance, primaryPart: 
 	-- Trigger local visual reward effects & floating toast
 	self:_onHoopCollected(center, hoopColor, baseReward)
 
+	-- Trigger matching screen edge color vignette glow (1.5 - 2.0s duration)
+	self:_showHoopScreenEdgeGlow(hoopColor)
+
 	-- Start local 5-second cooldown and countdown timer
 	self:_startHoopCooldownCountdown(inst, primaryPart, hoopColor)
 end
@@ -941,6 +936,211 @@ function RampAndHoopController:_showFloatingToast(text: string, color: Color3): 
 	end)
 end
 
+--[[
+    Ensures the ScreenGui and CanvasGroup containing the 4 directional screen-edge gradient frames
+    and border stroke exist and are ready for color-matched hoop vignette flares.
+]]
+function RampAndHoopController:_ensureScreenGlowGui(): (ScreenGui, CanvasGroup, { Frame }, UIStroke?)
+	local playerGui = localPlayer:WaitForChild("PlayerGui") :: PlayerGui
+	if self._screenGlowGui and self._screenGlowGui.Parent == playerGui and self._glowCanvasGroup and #self._glowEdgeFrames == 4 then
+		return self._screenGlowGui, self._glowCanvasGroup, self._glowEdgeFrames, self._glowStroke
+	end
+
+	local screenGui = playerGui:FindFirstChild("HoopScreenGlowGui") :: ScreenGui?
+	if not screenGui then
+		screenGui = Instance.new("ScreenGui")
+		screenGui.Name = "HoopScreenGlowGui"
+		screenGui.DisplayOrder = 20
+		screenGui.IgnoreGuiInset = true
+		screenGui.ResetOnSpawn = false
+		screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		screenGui.Parent = playerGui
+	end
+
+	local canvasGroup = screenGui:FindFirstChild("GlowCanvasGroup") :: CanvasGroup?
+	if not canvasGroup then
+		canvasGroup = Instance.new("CanvasGroup")
+		canvasGroup.Name = "GlowCanvasGroup"
+		canvasGroup.Size = UDim2.new(1, 0, 1, 0)
+		canvasGroup.Position = UDim2.new(0, 0, 0, 0)
+		canvasGroup.BackgroundTransparency = 1
+		canvasGroup.GroupTransparency = 1
+		canvasGroup.Parent = screenGui
+	end
+
+	local edgeFrames: { Frame } = {}
+
+	-- 1. Top Edge (subtle 8% edge rim)
+	local topEdge = canvasGroup:FindFirstChild("TopEdge") :: Frame?
+	if not topEdge then
+		topEdge = Instance.new("Frame")
+		topEdge.Name = "TopEdge"
+		topEdge.Size = UDim2.new(1, 0, 0.08, 0)
+		topEdge.Position = UDim2.new(0, 0, 0, 0)
+		topEdge.BorderSizePixel = 0
+		topEdge.BackgroundColor3 = Color3.fromRGB(195, 80, 255)
+		local grad = Instance.new("UIGradient")
+		grad.Rotation = 90
+		grad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.30),
+			NumberSequenceKeypoint.new(0.40, 0.70),
+			NumberSequenceKeypoint.new(1, 1.0),
+		})
+		grad.Parent = topEdge
+		topEdge.Parent = canvasGroup
+	else
+		topEdge.Size = UDim2.new(1, 0, 0.08, 0)
+		topEdge.Position = UDim2.new(0, 0, 0, 0)
+	end
+	table.insert(edgeFrames, topEdge)
+
+	-- 2. Bottom Edge (subtle 8% edge rim)
+	local bottomEdge = canvasGroup:FindFirstChild("BottomEdge") :: Frame?
+	if not bottomEdge then
+		bottomEdge = Instance.new("Frame")
+		bottomEdge.Name = "BottomEdge"
+		bottomEdge.Size = UDim2.new(1, 0, 0.08, 0)
+		bottomEdge.Position = UDim2.new(0, 0, 0.92, 0)
+		bottomEdge.BorderSizePixel = 0
+		bottomEdge.BackgroundColor3 = Color3.fromRGB(195, 80, 255)
+		local grad = Instance.new("UIGradient")
+		grad.Rotation = -90
+		grad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.30),
+			NumberSequenceKeypoint.new(0.40, 0.70),
+			NumberSequenceKeypoint.new(1, 1.0),
+		})
+		grad.Parent = bottomEdge
+		bottomEdge.Parent = canvasGroup
+	else
+		bottomEdge.Size = UDim2.new(1, 0, 0.08, 0)
+		bottomEdge.Position = UDim2.new(0, 0, 0.92, 0)
+	end
+	table.insert(edgeFrames, bottomEdge)
+
+	-- 3. Left Edge (subtle 8% edge rim)
+	local leftEdge = canvasGroup:FindFirstChild("LeftEdge") :: Frame?
+	if not leftEdge then
+		leftEdge = Instance.new("Frame")
+		leftEdge.Name = "LeftEdge"
+		leftEdge.Size = UDim2.new(0.08, 0, 1, 0)
+		leftEdge.Position = UDim2.new(0, 0, 0, 0)
+		leftEdge.BorderSizePixel = 0
+		leftEdge.BackgroundColor3 = Color3.fromRGB(195, 80, 255)
+		local grad = Instance.new("UIGradient")
+		grad.Rotation = 0
+		grad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.30),
+			NumberSequenceKeypoint.new(0.40, 0.70),
+			NumberSequenceKeypoint.new(1, 1.0),
+		})
+		grad.Parent = leftEdge
+		leftEdge.Parent = canvasGroup
+	else
+		leftEdge.Size = UDim2.new(0.08, 0, 1, 0)
+		leftEdge.Position = UDim2.new(0, 0, 0, 0)
+	end
+	table.insert(edgeFrames, leftEdge)
+
+	-- 4. Right Edge (subtle 8% edge rim)
+	local rightEdge = canvasGroup:FindFirstChild("RightEdge") :: Frame?
+	if not rightEdge then
+		rightEdge = Instance.new("Frame")
+		rightEdge.Name = "RightEdge"
+		rightEdge.Size = UDim2.new(0.08, 0, 1, 0)
+		rightEdge.Position = UDim2.new(0.92, 0, 0, 0)
+		rightEdge.BorderSizePixel = 0
+		rightEdge.BackgroundColor3 = Color3.fromRGB(195, 80, 255)
+		local grad = Instance.new("UIGradient")
+		grad.Rotation = 180
+		grad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.30),
+			NumberSequenceKeypoint.new(0.40, 0.70),
+			NumberSequenceKeypoint.new(1, 1.0),
+		})
+		grad.Parent = rightEdge
+		rightEdge.Parent = canvasGroup
+	else
+		rightEdge.Size = UDim2.new(0.08, 0, 1, 0)
+		rightEdge.Position = UDim2.new(0.92, 0, 0, 0)
+	end
+	table.insert(edgeFrames, rightEdge)
+
+	-- 5. Border Frame with subtle UIStroke
+	local borderFrame = canvasGroup:FindFirstChild("BorderFrame") :: Frame?
+	if not borderFrame then
+		borderFrame = Instance.new("Frame")
+		borderFrame.Name = "BorderFrame"
+		borderFrame.Size = UDim2.new(1, -4, 1, -4)
+		borderFrame.Position = UDim2.new(0, 2, 0, 2)
+		borderFrame.BackgroundTransparency = 1
+		local stroke = Instance.new("UIStroke")
+		stroke.Name = "BorderStroke"
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Thickness = 2.5
+		stroke.Transparency = 0.45
+		stroke.Color = Color3.fromRGB(195, 80, 255)
+		stroke.Parent = borderFrame
+		borderFrame.Parent = canvasGroup
+	end
+
+	local stroke = borderFrame:FindFirstChild("BorderStroke") :: UIStroke?
+		or borderFrame:FindFirstChildWhichIsA("UIStroke")
+	if stroke then
+		stroke.Thickness = 2.5
+		stroke.Transparency = 0.45
+	end
+
+	self._screenGlowGui = screenGui
+	self._glowCanvasGroup = canvasGroup
+	self._glowEdgeFrames = edgeFrames
+	self._glowStroke = stroke
+
+	return screenGui, canvasGroup, edgeFrames, stroke
+end
+
+--[[
+    Triggers a vibrant, color-matched screen edge vignette glow when collecting a hoop.
+    Lasts for ~1.65 seconds (0.15s soft flare + 0.65s hold + 0.85s smooth fade out).
+]]
+function RampAndHoopController:_showHoopScreenEdgeGlow(color: Color3): ()
+	local _, canvasGroup, edgeFrames, borderStroke = self:_ensureScreenGlowGui()
+
+	-- Update all edges and border stroke to the exact hoop color
+	for _, frame in ipairs(edgeFrames) do
+		frame.BackgroundColor3 = color
+	end
+	if borderStroke then
+		borderStroke.Color = color
+	end
+
+	-- Cancel any existing animation to gracefully handle multiple hoops collected in sequence
+	if self._glowThread then
+		task.cancel(self._glowThread)
+		self._glowThread = nil
+	end
+
+	self._glowThread = task.spawn(function()
+		-- Phase 1: Soft vibrant flare pop (0.15s) - capped at subtle 0.25 transparency
+		local fadeIn = TweenService:Create(canvasGroup, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			GroupTransparency = 0.25,
+		})
+		fadeIn:Play()
+		task.wait(0.15)
+
+		-- Phase 2: Hold subtle edge glow (0.65s)
+		task.wait(0.65)
+
+		-- Phase 3: Smooth gradual fade back to transparent (0.85s)
+		-- Total duration: 0.15 + 0.65 + 0.85 = 1.65s (in 1.5 - 2.0s range)
+		local fadeOut = TweenService:Create(canvasGroup, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), {
+			GroupTransparency = 1.0,
+		})
+		fadeOut:Play()
+		fadeOut.Completed:Wait()
+	end)
+end
+
 function RampAndHoopController:Destroy(): ()
 	for _, connection in self._connections do
 		connection:Disconnect()
@@ -955,6 +1155,16 @@ function RampAndHoopController:Destroy(): ()
 		bb:Destroy()
 	end
 	table.clear(self._hoopBillboards)
+
+	if self._glowThread then
+		task.cancel(self._glowThread)
+		self._glowThread = nil
+	end
+	if self._screenGlowGui then
+		self._screenGlowGui:Destroy()
+		self._screenGlowGui = nil
+	end
+
 	self.RampLaunched:Destroy()
 	self.HoopPassed:Destroy()
 end

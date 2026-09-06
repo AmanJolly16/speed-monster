@@ -112,10 +112,10 @@ function CollectibleController:Start(): ()
 			local lastRootPos = self._lastRootPos or currentRootPos
 			self._lastRootPos = currentRootPos
 
-			-- Natural collection radius calibrated for precise proximity
+			-- Natural collection radius calibrated for precise proximity (reduced by half)
 			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 			local currentSpeed = humanoid and humanoid.WalkSpeed or 16
-			local vacuumRadius = math.clamp(8.5 + (currentSpeed * 0.08), 8.5, 22)
+			local vacuumRadius = math.clamp(4.25 + (currentSpeed * 0.04), 4.25, 11.0)
 			local vacuumRadiusSq = vacuumRadius * vacuumRadius
 
 			for id, orb in pairs(self._orbs) do
@@ -260,11 +260,11 @@ function CollectibleController:_animateOrbDestruction(orb: TrackedOrb): ()
 		SoundUtil.playSound("CollectingOrbs", 0.65)
 	end
 
-	-- 3. Shrink and destroy orb model
-	if orb.Instance and orb.PrimaryPart.Parent then
+	-- 3. Shrink and destroy orb model smoothly
+	if orb.Instance and orb.PrimaryPart and orb.PrimaryPart.Parent then
 		local targetPart = orb.PrimaryPart
 
-		local scaleTween = TweenService:Create(targetPart, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
+		local scaleTween = TweenService:Create(targetPart, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
 			Size = Vector3.new(0.05, 0.05, 0.05),
 			Transparency = 1,
 		})
@@ -341,8 +341,8 @@ function CollectibleController:_spawnInWorldBurst(position: Vector3, orbDef: Orb
 		ColorSequenceKeypoint.new(1.0, orbDef.LightColor),
 	})
 	emitter.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0.0, 0.65),
-		NumberSequenceKeypoint.new(0.6, 0.4),
+		NumberSequenceKeypoint.new(0.0, 0.70),
+		NumberSequenceKeypoint.new(0.6, 0.45),
 		NumberSequenceKeypoint.new(1.0, 0.0),
 	})
 	emitter.Transparency = NumberSequence.new({
@@ -350,13 +350,13 @@ function CollectibleController:_spawnInWorldBurst(position: Vector3, orbDef: Orb
 		NumberSequenceKeypoint.new(0.7, 0.2),
 		NumberSequenceKeypoint.new(1.0, 1.0),
 	})
-	emitter.Lifetime = NumberRange.new(0.35, 0.65)
-	emitter.Speed = NumberRange.new(14.0, 28.0)
+	emitter.Lifetime = NumberRange.new(0.65, 1.05)
+	emitter.Speed = NumberRange.new(12.0, 24.0)
 	emitter.SpreadAngle = Vector2.new(180, 180) -- Full spherical explosion
-	emitter.Acceleration = Vector3.new(0, 4, 0)
+	emitter.Acceleration = Vector3.new(0, 2.5, 0)
 	emitter.LightEmission = 1.0
 	emitter.LightInfluence = 0.0
-	emitter.Drag = 4.5
+	emitter.Drag = 2.8
 	emitter.Rotation = NumberRange.new(-180, 180)
 	emitter.RotSpeed = NumberRange.new(-180, 180)
 	emitter.Enabled = false
@@ -365,21 +365,21 @@ function CollectibleController:_spawnInWorldBurst(position: Vector3, orbDef: Orb
 	burstModel.Parent = effectFolder
 
 	-- Emit explosive particle burst immediately
-	emitter:Emit(24)
+	emitter:Emit(26)
 
 	-- Tween Shockwave expansion and light fade
-	TweenService:Create(shockwave, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = Vector3.new(6.0, 6.0, 6.0),
+	TweenService:Create(shockwave, TweenInfo.new(0.52, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(7.0, 7.0, 7.0),
 		Transparency = 1.0,
 	}):Play()
 
-	TweenService:Create(flashLight, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+	TweenService:Create(flashLight, TweenInfo.new(0.48, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		Brightness = 0,
 		Range = 4,
 	}):Play()
 
 	-- Clean up temporary burst model after particles dissolve
-	task.delay(0.70, function()
+	task.delay(1.25, function()
 		if burstModel and burstModel.Parent then
 			burstModel:Destroy()
 		end

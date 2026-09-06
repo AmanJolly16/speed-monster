@@ -155,16 +155,18 @@ function WorldService:_setupCharacter(player: Player, character: Model): ()
 		-- Detect entering swimming state or stepping on water material
 		humanoid.StateChanged:Connect(function(_oldState, newState)
 			if newState == Enum.HumanoidStateType.Swimming then
-				if self._playerActiveObby[player] then
-					humanoid.Health = 0
+				local activeObby = self._playerActiveObby[player]
+				if activeObby and PortalConfig.isObbyZone(activeObby) then
+					self:TeleportPlayerToObbyEntry(player, activeObby)
 				end
 			end
 		end)
 
 		humanoid:GetPropertyChangedSignal("FloorMaterial"):Connect(function()
 			if humanoid.FloorMaterial == Enum.Material.Water then
-				if self._playerActiveObby[player] then
-					humanoid.Health = 0
+				local activeObby = self._playerActiveObby[player]
+				if activeObby and PortalConfig.isObbyZone(activeObby) then
+					self:TeleportPlayerToObbyEntry(player, activeObby)
 				end
 			end
 		end)
@@ -198,12 +200,90 @@ function WorldService:_setupCharacter(player: Player, character: Model): ()
 						or string.find(string.lower(hit.Name), "water")
 
 					if isObbyWater then
-						hum.Health = 0
+						local activeZone = playerActiveObby
+						if not activeZone or not PortalConfig.isObbyZone(activeZone) then
+							if string.find(string.lower(hit:GetFullName()), "frost") then
+								activeZone = "FROST_OBBY"
+							else
+								activeZone = "GRASS_COURSE_OBBY"
+							end
+						end
+						self:TeleportPlayerToObbyEntry(player, activeZone)
 					end
 				end
 			end)
 		end
 	end
+end
+
+--[[
+    Instantly teleports a player back to the Obby Entry teleport point without killing them.
+]]
+function WorldService:TeleportPlayerToObbyEntry(player: Player, zoneId: string?): boolean
+	local targetZone = zoneId
+	if not targetZone or not PortalConfig.isObbyZone(targetZone) then
+		targetZone = self._playerActiveObby[player]
+	end
+	if not targetZone or not PortalConfig.isObbyZone(targetZone) then
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if root then
+			local frostEntry = self:ResolveObbyEntryCFrame("FROST_OBBY")
+			local grassEntry = self:ResolveObbyEntryCFrame("GRASS_COURSE_OBBY")
+			local distFrost = frostEntry and (root.Position - frostEntry.Position).Magnitude or math.huge
+			local distGrass = grassEntry and (root.Position - grassEntry.Position).Magnitude or math.huge
+			targetZone = if distFrost <= distGrass then "FROST_OBBY" else "GRASS_COURSE_OBBY"
+		else
+			targetZone = "FROST_OBBY"
+		end
+	end
+
+	local now = os.clock()
+	local lastTeleport = self._teleportDebounce[player] or 0
+	if (now - lastTeleport) < 0.4 then
+		return false
+	end
+	self._teleportDebounce[player] = now
+
+	local character = player.Character
+	if not character or not character.Parent then
+		return false
+	end
+
+	local rootPart = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not rootPart or not humanoid or humanoid.Health <= 0 then
+		return false
+	end
+
+	local entryCFrame = self:ResolveObbyEntryCFrame(targetZone)
+	if not entryCFrame then
+		return false
+	end
+
+	-- 1. Stabilize Humanoid Posture & Cancel swimming/ragdoll states
+	humanoid.PlatformStand = false
+	humanoid.Sit = false
+	humanoid.AutoRotate = true
+	humanoid:ChangeState(Enum.HumanoidStateType.Running)
+
+	-- 2. Clear all linear & angular momentum
+	rootPart.AssemblyLinearVelocity = Vector3.zero
+	rootPart.AssemblyAngularVelocity = Vector3.zero
+
+	-- 3. Instantly pivot character to Obby Entry
+	character:PivotTo(entryCFrame)
+
+	rootPart.AssemblyLinearVelocity = Vector3.zero
+	rootPart.AssemblyAngularVelocity = Vector3.zero
+	humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+
+	-- 4. Update state tracking & notify client
+	self._playerActiveObby[player] = targetZone
+	WorldRemotes.PortalTeleportedEvent:FireClient(player, targetZone, entryCFrame)
+
+	print(`[WorldService] 🌊 Teleported '{player.Name}' from obby water back to Entry '{targetZone}' at {tostring(entryCFrame.Position)}`)
+	return true
 end
 
 --[[
@@ -219,7 +299,7 @@ function WorldService:_checkObbyFalls(): ()
 			if root and humanoid and humanoid.Health > 0 then
 				-- 1. Check if swimming or floor is water
 				if humanoid:GetState() == Enum.HumanoidStateType.Swimming or humanoid.FloorMaterial == Enum.Material.Water then
-					humanoid.Health = 0
+					self:TeleportPlayerToObbyEntry(player, obbyZone)
 					continue
 				end
 
@@ -234,8 +314,8 @@ function WorldService:_checkObbyFalls(): ()
 				end
 
 				if root.Position.Y < (bottomY + 10) then
-					-- Player fell into the void/water in an obby
-					humanoid.Health = 0
+					-- Player fell into the void/water in an obby -> Instantly teleport back to entry!
+					self:TeleportPlayerToObbyEntry(player, obbyZone)
 				end
 			end
 		end

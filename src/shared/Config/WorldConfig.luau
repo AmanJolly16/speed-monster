@@ -161,10 +161,11 @@ end
 ]]
 function WorldConfig.getHoopBaseRewardAndTheme(inst: Instance, primaryPart: BasePart?): (number, Color3)
 	local attr = inst:GetAttribute("Reward") or inst:GetAttribute("SpeedReward") or inst:GetAttribute("BaseReward")
-	if typeof(attr) == "number" then
-		local c = primaryPart and primaryPart.Color or Color3.fromRGB(255, 140, 0)
-		return attr, c
-	end
+
+	local THEME_PURPLE = Color3.fromRGB(195, 80, 255)
+	local THEME_GREEN = Color3.fromRGB(0, 255, 120)
+	local THEME_CYAN = Color3.fromRGB(0, 210, 255)
+	local THEME_ORANGE = Color3.fromRGB(255, 170, 20)
 
 	local nameLower = string.lower(inst.Name)
 	if primaryPart then
@@ -175,13 +176,13 @@ function WorldConfig.getHoopBaseRewardAndTheme(inst: Instance, primaryPart: Base
 	end
 
 	if string.find(nameLower, "purple") or string.find(nameLower, "violet") or string.find(nameLower, "magenta") then
-		return 600, Color3.fromRGB(185, 60, 255)
+		return typeof(attr) == "number" and attr or 600, THEME_PURPLE
 	elseif string.find(nameLower, "green") or string.find(nameLower, "lime") then
-		return 400, Color3.fromRGB(0, 255, 100)
+		return typeof(attr) == "number" and attr or 400, THEME_GREEN
 	elseif string.find(nameLower, "blue") or string.find(nameLower, "cyan") or string.find(nameLower, "teal") or string.find(nameLower, "aqua") then
-		return 200, Color3.fromRGB(0, 190, 255)
+		return typeof(attr) == "number" and attr or 200, THEME_CYAN
 	elseif string.find(nameLower, "orange") or string.find(nameLower, "yellow") or string.find(nameLower, "gold") or string.find(nameLower, "amber") then
-		return 150, Color3.fromRGB(255, 140, 0)
+		return typeof(attr) == "number" and attr or 150, THEME_ORANGE
 	end
 
 	-- Extract color from Part
@@ -205,22 +206,22 @@ function WorldConfig.getHoopBaseRewardAndTheme(inst: Instance, primaryPart: Base
 	if color then
 		local h, s, v = color:ToHSV()
 		-- Purple: hue ~ 0.68 to 0.88 (245° to 316°)
-		if (h >= 0.68 and h <= 0.88) or (color.R > 0.4 and color.B > 0.4 and color.G < 0.4) then
-			return 600, color
+		if (h >= 0.66 and h <= 0.90) or (color.R > 0.35 and color.B > 0.35 and color.G < 0.35) then
+			return typeof(attr) == "number" and attr or 600, THEME_PURPLE
 		-- Green: hue ~ 0.22 to 0.48 (80° to 172°)
 		elseif (h >= 0.22 and h < 0.48) or (color.G > color.R and color.G > color.B) then
-			return 400, color
+			return typeof(attr) == "number" and attr or 400, THEME_GREEN
 		-- Blue / Cyan: hue ~ 0.48 to 0.68 (172° to 245°)
 		elseif (h >= 0.48 and h < 0.68) or (color.B > color.R and color.B > 0.35) then
-			return 200, color
+			return typeof(attr) == "number" and attr or 200, THEME_CYAN
 		-- Orange / Yellow: hue < 0.18 or hue > 0.94
-		elseif (h <= 0.18 or h >= 0.94) or (color.R > 0.6 and color.G > 0.2 and color.B < 0.3) then
-			return 150, color
+		elseif (h <= 0.18 or h >= 0.94) or (color.R > 0.5 and color.G > 0.2 and color.B < 0.3) then
+			return typeof(attr) == "number" and attr or 150, THEME_ORANGE
 		end
-		return 150, color
+		return typeof(attr) == "number" and attr or 150, THEME_ORANGE
 	end
 
-	return 150, Color3.fromRGB(255, 140, 0)
+	return typeof(attr) == "number" and attr or 150, THEME_ORANGE
 end
 
 return WorldConfig

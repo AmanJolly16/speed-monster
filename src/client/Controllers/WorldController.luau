@@ -248,11 +248,19 @@ function WorldController:_setupCharacterWaterResets(character: Model): ()
 		return
 	end
 
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+
 	humanoid.StateChanged:Connect(function(_oldState, newState)
 		if newState == Enum.HumanoidStateType.Swimming then
 			local currentZone = self._zoneController and self._zoneController:GetCurrentZoneId() or ""
 			if PortalConfig.isObbyZone(currentZone) or string.find(string.lower(currentZone), "obby") then
-				humanoid.Health = 0
+				if root then
+					root.AssemblyLinearVelocity = Vector3.zero
+					root.AssemblyAngularVelocity = Vector3.zero
+				end
+				humanoid.PlatformStand = false
+				humanoid.Sit = false
+				humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
 			end
 		end
 	end)
@@ -261,7 +269,13 @@ function WorldController:_setupCharacterWaterResets(character: Model): ()
 		if humanoid.FloorMaterial == Enum.Material.Water then
 			local currentZone = self._zoneController and self._zoneController:GetCurrentZoneId() or ""
 			if PortalConfig.isObbyZone(currentZone) or string.find(string.lower(currentZone), "obby") then
-				humanoid.Health = 0
+				if root then
+					root.AssemblyLinearVelocity = Vector3.zero
+					root.AssemblyAngularVelocity = Vector3.zero
+				end
+				humanoid.PlatformStand = false
+				humanoid.Sit = false
+				humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
 			end
 		end
 	end)
@@ -277,8 +291,14 @@ function WorldController:_setupCharacterWaterResets(character: Model): ()
 
 					if isObbyContext then
 						if hit.Material == Enum.Material.Water or string.find(string.lower(hit.Name), "water") then
+							if root then
+								root.AssemblyLinearVelocity = Vector3.zero
+								root.AssemblyAngularVelocity = Vector3.zero
+							end
 							if humanoid and humanoid.Health > 0 then
-								humanoid.Health = 0
+								humanoid.PlatformStand = false
+								humanoid.Sit = false
+								humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
 							end
 						end
 					end
@@ -300,7 +320,11 @@ function WorldController:_checkLiveWaterHazard(): ()
 
 	if humanoid and humanoid.Health > 0 and root then
 		if humanoid:GetState() == Enum.HumanoidStateType.Swimming or humanoid.FloorMaterial == Enum.Material.Water then
-			humanoid.Health = 0
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			humanoid.PlatformStand = false
+			humanoid.Sit = false
+			humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
 		end
 	end
 end
