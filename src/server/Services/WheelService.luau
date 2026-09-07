@@ -20,11 +20,12 @@ type WheelPrize = MonetizationConfig.WheelPrize
 local WheelService = {}
 WheelService.__index = WheelService
 
-function WheelService.new(playerDataService: any, equipmentService: any, monetizationService: any?)
+function WheelService.new(playerDataService: any, equipmentService: any, monetizationService: any?, rebirthService: any?)
 	local self = setmetatable({}, WheelService)
 	self._playerDataService = playerDataService
 	self._equipmentService = equipmentService
 	self._monetizationService = monetizationService
+	self._rebirthService = rebirthService
 	self._pendingPrizes = {} :: { [Player]: WheelPrize }
 
 	self.PrizeWon = Signal.new() :: Signal.Signal<Player, WheelPrize>
@@ -116,12 +117,29 @@ function WheelService:ClaimPendingPrize(player: Player): ()
 	end
 	self._pendingPrizes[player] = nil
 
-	-- Apply the actual prize stats to the player's profile with GamePass multipliers
+	if prize.Type == "Rebirth" then
+		if self._rebirthService then
+			self._rebirthService:AwardFreeRebirth(player)
+		else
+			self._playerDataService:Mutate(player, function(p)
+				p.Rebirths += prize.Amount
+				p.Speed = 0
+				p.Level = 1
+			end)
+		end
+		print(`[WheelService] Awarded full Rebirth to {player.Name}! Speed reset to 0.`)
+		self.PrizeWon:Fire(player, prize)
+		return
+	end
+
+	-- Apply stats to profile with multipliers
 	self._playerDataService:Mutate(player, function(p)
 		if prize.Type == "Gems" then
 			local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
 			local awardedGems = math.floor(prize.Amount * gemMult)
 			p.Gems += awardedGems
+			p.TotalGemsEarned += awardedGems
+			print(`[WheelService] {player.Name} claimed {awardedGems} Gems! (Total Gems: {p.Gems})`)
 		elseif prize.Type == "Speed" then
 			local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player)
 				or { ShoeMultiplier = 1.0, TrailMultiplier = 1.0, AuraMultiplier = 1.0 }
@@ -134,6 +152,7 @@ function WheelService:ClaimPendingPrize(player: Player): ()
 				GamepassMultiplier = speedMult,
 			})
 			p.Speed += awardedSpeed
+			p.TotalSpeedEarned += awardedSpeed
 
 			local hasUnlimitedLevels = self._monetizationService and self._monetizationService:HasUnlimitedLevels(player) or false
 			local hasDoubleLevels = self._monetizationService and self._monetizationService:HasDoubleLevels(player) or false
@@ -142,6 +161,11 @@ function WheelService:ClaimPendingPrize(player: Player): ()
 			if calculatedLevel > p.Level then
 				p.Level = calculatedLevel
 			end
+			print(`[WheelService] {player.Name} claimed {awardedSpeed} Speed! (Total Speed: {p.Speed}, Level: {p.Level})`)
+		elseif prize.Type == "Aura" and prize.ItemId then
+			p.OwnedAuras[prize.ItemId] = true
+			p.EquippedAura = prize.ItemId
+			print(`[WheelService] {player.Name} unlocked & equipped OP Aura {prize.ItemId}!`)
 		elseif prize.Type == "Spins" then
 			p.Wheel.AvailablePaidSpins = (p.Wheel.AvailablePaidSpins or 0) + prize.Amount
 		elseif prize.Type == "Trail" and prize.ItemId then

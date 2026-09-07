@@ -43,7 +43,7 @@ local collectibleService = CollectibleServiceModule.new(playerDataService, equip
 local chestService = ChestServiceModule.new(playerDataService, equipmentService, monetizationService)
 local raceService = RaceServiceModule.new(playerDataService, monetizationService)
 local rewardService = RewardServiceModule.new(playerDataService, equipmentService, rebirthService, monetizationService)
-local wheelService = WheelServiceModule.new(playerDataService, equipmentService, monetizationService)
+local wheelService = WheelServiceModule.new(playerDataService, equipmentService, monetizationService, rebirthService)
 local dayNightService = DayNightServiceModule.new()
 local questService = QuestServiceModule.new(
 	playerDataService,

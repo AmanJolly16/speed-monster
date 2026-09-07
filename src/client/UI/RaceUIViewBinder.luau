@@ -103,16 +103,6 @@ function RaceUIViewBinder:_attemptBind(): ()
 		return
 	end
 
-	-- Ensure RaceUi ScreenGui is enabled
-	local raceUi = self._playerGui:FindFirstChild("RaceUi", true)
-	if raceUi then
-		if raceUi:IsA("ScreenGui") then
-			raceUi.Enabled = true
-		elseif raceUi:IsA("GuiObject") then
-			raceUi.Visible = true
-		end
-	end
-
 	-- 1. Locate RaceMapAndJoin
 	if not self._raceMapAndJoin or not self._raceMapAndJoin.Parent then
 		local mapAndJoin = self._playerGui:FindFirstChild("RaceMapAndJoin", true) :: Frame?
@@ -211,7 +201,6 @@ function RaceUIViewBinder:_onIdleStarted(duration: number, nextMapName: string):
 	self._activeSpectatorThread = task.spawn(function()
 		print(`[RaceUIViewBinder] Starting spectator countdown loop for {duration} seconds...`)
 		while true do
-			self:_attemptBind()
 			local elapsed = os.clock() - startTime
 			local remaining = math.max(0, math.ceil(duration - elapsed))
 
@@ -261,7 +250,6 @@ function RaceUIViewBinder:_onInviteStarted(duration: number, mapName: string): (
 
 	self._activeCountdownThread = task.spawn(function()
 		while true do
-			self:_attemptBind()
 			local elapsed = os.clock() - startTime
 			local remaining = math.max(0, math.ceil(duration - elapsed))
 
@@ -320,7 +308,6 @@ function RaceUIViewBinder:_onRaceStarted(duration: number, mapName: string): ()
 	local startTime = os.clock()
 	self._activeSpectatorThread = task.spawn(function()
 		while true do
-			self:_attemptBind()
 			local elapsed = os.clock() - startTime
 			local remaining = math.max(0, math.ceil(duration - elapsed))
 

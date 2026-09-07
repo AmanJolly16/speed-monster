@@ -7,12 +7,12 @@
 export type WheelPrize = {
 	Id: string,
 	DisplayName: string,
-	Type: "Gems" | "Speed" | "Trail" | "Spins",
+	Type: "Gems" | "Speed" | "Trail" | "Aura" | "Rebirth" | "Spins",
 	Amount: number,
 	ItemId: string?,
 	Weight: number, -- Weighted probability
-	SlotIndex: number, -- 1 to 8
-	Angle: number, -- Center angle in degrees (0, 45, 90, 135, 180, 225, 270, 315)
+	SlotIndex: number, -- 1 to 6
+	Angle: number, -- Center angle in degrees (0, 60, 120, 180, 240, 300)
 	PrimaryColor: Color3,
 	SecondaryColor: Color3,
 	Icon: string,
@@ -113,52 +113,64 @@ local DeveloperProducts = {
 
 local WheelPrizes: { WheelPrize } = {
 	{
+		Id = "op_aura",
+		DisplayName = "+OP AURA",
+		Type = "Aura",
+		Amount = 1,
+		ItemId = "RainbowAura", -- OP Aura
+		Weight = 1, -- Ultra Rare (~1%)
+		SlotIndex = 1,
+		Angle = 0, -- Top / 12 o'clock
+		PrimaryColor = Color3.fromRGB(180, 40, 255),
+		SecondaryColor = Color3.fromRGB(140, 20, 220),
+		Icon = "🔥",
+	},
+	{
 		Id = "speed_5000",
-		DisplayName = "+5K STEPS",
+		DisplayName = "+5K SPEED",
 		Type = "Speed",
 		Amount = 5000,
-		Weight = 25,
-		SlotIndex = 1,
-		Angle = 0,
+		Weight = 25, -- Common (25%)
+		SlotIndex = 2,
+		Angle = 60, -- 2 o'clock
 		PrimaryColor = Color3.fromRGB(52, 152, 219),
 		SecondaryColor = Color3.fromRGB(41, 128, 185),
 		Icon = "🏃",
 	},
 	{
-		Id = "op_aura",
-		DisplayName = "OP AURA",
-		Type = "Trail",
+		Id = "rebirth_1",
+		DisplayName = "+1 REBIRTH",
+		Type = "Rebirth",
 		Amount = 1,
-		ItemId = "RedFlame",
-		Weight = 5,
-		SlotIndex = 2,
-		Angle = 60,
+		Weight = 5, -- Rare (5%)
+		SlotIndex = 3,
+		Angle = 120, -- 4 o'clock
 		PrimaryColor = Color3.fromRGB(231, 76, 60),
 		SecondaryColor = Color3.fromRGB(192, 57, 43),
-		Icon = "🔥",
+		Icon = "🔄",
 	},
 	{
 		Id = "gems_1000",
 		DisplayName = "+1K GEMS",
 		Type = "Gems",
 		Amount = 1000,
-		Weight = 25,
-		SlotIndex = 3,
-		Angle = 120,
-		PrimaryColor = Color3.fromRGB(41, 128, 185),
+		Weight = 30, -- Common (30%)
+		SlotIndex = 4,
+		Angle = 180, -- 6 o'clock
+		PrimaryColor = Color3.fromRGB(41, 182, 246),
 		SecondaryColor = Color3.fromRGB(31, 97, 141),
 		Icon = "💎",
 	},
 	{
 		Id = "speed_500",
-		DisplayName = "+500 STEPS",
+		DisplayName = "+500 SPEED",
 		Type = "Speed",
 		Amount = 500,
-		Weight = 30,
-		SlotIndex = 4,
-		Angle = 180,
-		PrimaryColor = Color3.fromRGB(52, 152, 219),
-		SecondaryColor = Color3.fromRGB(41, 128, 185),
+		Weight = 35, -- Common (35%)
+		SlotIndex = 5,
+		Angle = 240, -- 8 o'clock
+		PrimaryColor = Color3.fromRGB(30, 90, 210),
+		SecondaryColor = Color3.fromRGB(20, 70, 170),
 		Icon = "🏃",
 	},
 	{
@@ -166,23 +178,11 @@ local WheelPrizes: { WheelPrize } = {
 		DisplayName = "+35K GEMS",
 		Type = "Gems",
 		Amount = 35000,
-		Weight = 2,
-		SlotIndex = 5,
-		Angle = 240,
+		Weight = 4, -- Decently Rare (4%)
+		SlotIndex = 6,
+		Angle = 300, -- 10 o'clock
 		PrimaryColor = Color3.fromRGB(241, 196, 15),
 		SecondaryColor = Color3.fromRGB(212, 172, 13),
-		Icon = "💎",
-	},
-	{
-		Id = "gems_5000",
-		DisplayName = "+5K GEMS",
-		Type = "Gems",
-		Amount = 5000,
-		Weight = 13,
-		SlotIndex = 6,
-		Angle = 300,
-		PrimaryColor = Color3.fromRGB(142, 68, 173),
-		SecondaryColor = Color3.fromRGB(113, 54, 138),
 		Icon = "💎",
 	},
 }
