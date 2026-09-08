@@ -11,6 +11,7 @@ local PlayerRemotes = {
 	SyncData = Remotes.getOrCreate("RemoteEvent", "SyncData") :: RemoteEvent,
 	UpdateSetting = Remotes.getOrCreate("RemoteEvent", "UpdateSetting") :: RemoteEvent,
 	RequestProfile = Remotes.getOrCreate("RemoteFunction", "RequestProfile") :: RemoteFunction,
+	RedeemCode = Remotes.getOrCreate("RemoteFunction", "RedeemCode") :: RemoteFunction,
 	DevResetData = Remotes.getOrCreate("RemoteFunction", "DevResetData") :: RemoteFunction,
 }
 

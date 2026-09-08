@@ -2,7 +2,8 @@
 --[[
     AudioController.luau
     Manages sound effects, level-up fanfares, rebirth celebration audio,
-    collectible pickup chimes, and velocity-driven dynamic wind rush audio.
+    collectible pickup chimes, dynamic wind rush audio, and background "GameSound".
+    Synchronized with SettingsController (Audio ON/OFF).
 ]]
 
 local Players = game:GetService("Players")
@@ -34,6 +35,7 @@ function AudioController.new(dataController: any, settingsController: any)
 	self._settingsController = settingsController
 	self._sounds = {} :: { [string]: Sound }
 	self._windSound = nil :: Sound?
+	self._gameSound = nil :: Sound?
 	self._character = nil :: Model?
 	self._rootPart = nil :: BasePart?
 	self._connections = {} :: { RBXScriptConnection }
@@ -83,6 +85,26 @@ function AudioController:Init(): ()
 		lastRebirthTime = os.clock()
 		SoundUtil.playSound("RebirthAudio", 0.90)
 	end)
+
+	-- Settings audio listener (Audio ON / OFF switch)
+	if self._settingsController then
+		self._settingsController.SettingChanged:Connect(function(settingName: string, value: any)
+			if settingName == "AudioEnabled" then
+				self:_applyAudioState(value == true)
+			end
+		end)
+	end
+
+	-- Watch SoundService for "GameSound" if added dynamically
+	table.insert(
+		self._connections,
+		SoundService.DescendantAdded:Connect(function(descendant)
+			if descendant:IsA("Sound") and descendant.Name == "GameSound" then
+				self._gameSound = descendant
+				self:_applyAudioState(self._settingsController and self._settingsController:GetAudioEnabled() ~= false)
+			end
+		end)
+	)
 end
 
 function AudioController:Start(): ()
@@ -109,6 +131,35 @@ function AudioController:Start(): ()
 			self:_updateWindAudio()
 		end)
 	)
+
+	-- Discover initial "GameSound" if already present in SoundService
+	local found = SoundService:FindFirstChild("GameSound", true) :: Sound?
+	if found and found:IsA("Sound") then
+		self._gameSound = found
+	end
+
+	local initialEnabled = if self._settingsController then self._settingsController:GetAudioEnabled() else true
+	self:_applyAudioState(initialEnabled)
+end
+
+function AudioController:_applyAudioState(enabled: boolean): ()
+	if not self._gameSound then
+		self._gameSound = SoundService:FindFirstChild("GameSound", true) :: Sound?
+	end
+
+	if self._gameSound then
+		self._gameSound.Looped = true
+		if enabled then
+			if not self._gameSound.IsPlaying then
+				pcall(function()
+					self._gameSound:Play()
+				end)
+			end
+			self._gameSound.Volume = 0.5
+		else
+			self._gameSound:Pause()
+		end
+	end
 end
 
 function AudioController:PlaySound(name: string, customVolume: number?): ()
@@ -141,6 +192,9 @@ function AudioController:Destroy(): ()
 	table.clear(self._connections)
 	if self._windSound then
 		self._windSound:Stop()
+	end
+	if self._gameSound then
+		self._gameSound:Stop()
 	end
 end
 

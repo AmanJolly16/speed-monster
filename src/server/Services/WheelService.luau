@@ -42,16 +42,122 @@ function WheelService:Init(): ()
 		self:ClaimPendingPrize(player)
 	end)
 
+	if self._playerDataService and self._playerDataService.ProfileLoaded then
+		self._playerDataService.ProfileLoaded:Connect(function(player: Player, _profile: any)
+			self:ProcessLoginSpins(player)
+		end)
+	end
+
+	Players.PlayerAdded:Connect(function(player: Player)
+		task.delay(0.5, function()
+			if player and player.Parent == Players then
+				self:ProcessLoginSpins(player)
+			end
+		end)
+	end)
+
 	Players.PlayerRemoving:Connect(function(player: Player)
 		-- Safety fallback: ensure disconnecting players receive any unclaimed prize
 		if self._pendingPrizes[player] then
 			self:ClaimPendingPrize(player)
 		end
 	end)
+
+	-- Live server ticker: accrues +1 spin every 12 hours while playing
+	task.spawn(function()
+		while true do
+			task.wait(1.0)
+			local now = os.time()
+			for _, player in ipairs(Players:GetPlayers()) do
+				local profile = self._playerDataService:Get(player)
+				if profile and profile.Wheel then
+					local nextTime = profile.Wheel.NextFreeSpinTimestamp or 0
+					if nextTime > 0 and now >= nextTime then
+						self._playerDataService:Mutate(player, function(p)
+							if not p.Wheel then
+								p.Wheel = {
+									NextFreeSpinTimestamp = now + MonetizationConfig.FREE_SPIN_COOLDOWN,
+									AvailableSpins = 1,
+									AvailablePaidSpins = 1,
+									LastFreeSpinTimestamp = now,
+								}
+								return
+							end
+							p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + 1
+							p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
+							p.Wheel.NextFreeSpinTimestamp = now + MonetizationConfig.FREE_SPIN_COOLDOWN
+							p.Wheel.LastFreeSpinTimestamp = now
+						end)
+						print(`[WheelService] 🎡 12h elapsed! +1 Free Spin awarded to {player.Name}! Total banked spins: {(profile.Wheel.AvailableSpins or 0)}`)
+					end
+				end
+			end
+		end
+	end)
 end
 
 function WheelService:Start(): ()
-	-- Runtime lifecycle
+	for _, player in ipairs(Players:GetPlayers()) do
+		self:ProcessLoginSpins(player)
+	end
+end
+
+--[[
+    Processes free spin availability upon player login:
+    - If a free spin became ready while the player was offline, awards +1 spin to their banked total.
+    - Sets the next 12-hour countdown to begin exactly from the current login time.
+]]
+function WheelService:ProcessLoginSpins(player: Player): ()
+	local profile = self._playerDataService:Get(player)
+	if not profile then
+		return
+	end
+
+	local now = os.time()
+	self._playerDataService:Mutate(player, function(p)
+		if not p.Wheel then
+			p.Wheel = {
+				NextFreeSpinTimestamp = now + MonetizationConfig.FREE_SPIN_COOLDOWN,
+				AvailableSpins = 1,
+				AvailablePaidSpins = 1,
+				LastFreeSpinTimestamp = now,
+			}
+			print(`[WheelService] Initialized new wheel profile for {player.Name} with 1 free spin!`)
+			return
+		end
+
+		-- Backward compatibility migration
+		if p.Wheel.AvailableSpins == nil then
+			p.Wheel.AvailableSpins = p.Wheel.AvailablePaidSpins or 0
+		end
+
+		local nextTime = p.Wheel.NextFreeSpinTimestamp or 0
+		if nextTime == 0 then
+			if (p.Wheel.LastFreeSpinTimestamp or 0) > 0 then
+				nextTime = p.Wheel.LastFreeSpinTimestamp + MonetizationConfig.FREE_SPIN_COOLDOWN
+			else
+				-- Brand new player first join
+				p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or 0) + 1
+				p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
+				p.Wheel.NextFreeSpinTimestamp = now + MonetizationConfig.FREE_SPIN_COOLDOWN
+				p.Wheel.LastFreeSpinTimestamp = now
+				print(`[WheelService] Granted first-time free spin to {player.Name}!`)
+				return
+			end
+		end
+
+		if now >= nextTime then
+			-- Free spin ready from offline / past timer -> claim it immediately and restart 12h countdown from login
+			p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or 0) + 1
+			p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
+			p.Wheel.NextFreeSpinTimestamp = now + MonetizationConfig.FREE_SPIN_COOLDOWN
+			p.Wheel.LastFreeSpinTimestamp = now
+			print(`[WheelService] {player.Name} logged in -> +1 Free Spin claimed! Total spins: {p.Wheel.AvailableSpins}. Next spin in 12h.`)
+		else
+			-- Cooldown still ticking: ensure NextFreeSpinTimestamp is explicitly saved and synced to profile
+			p.Wheel.NextFreeSpinTimestamp = nextTime
+		end
+	end)
 end
 
 function WheelService:SpinWheel(player: Player): { success: boolean, message: string, prize: WheelPrize?, slotIndex: number? }
@@ -67,36 +173,28 @@ function WheelService:SpinWheel(player: Player): { success: boolean, message: st
 
 	-- Self-healing schema validation
 	if not profile.Wheel then
-		self._playerDataService:Mutate(player, function(p)
-			p.Wheel = {
-				LastFreeSpinTimestamp = 0,
-				AvailablePaidSpins = 0,
-			}
-		end)
+		self:ProcessLoginSpins(player)
 		profile = self._playerDataService:Get(player)
 	end
 
-	local now = os.time()
-	local lastFree = profile.Wheel.LastFreeSpinTimestamp or 0
-	local isFreeAvailable = (now - lastFree) >= MonetizationConfig.FREE_SPIN_COOLDOWN
-	local hasPaidSpins = (profile.Wheel.AvailablePaidSpins or 0) > 0
-
-	if not isFreeAvailable and not hasPaidSpins then
-		local timeLeft = MonetizationConfig.FREE_SPIN_COOLDOWN - (now - lastFree)
-		local hoursLeft = math.ceil(timeLeft / 3600)
-		return { success = false, message = `Next free spin in {hoursLeft} hour(s)! Or buy extra spins.` }
+	local availableSpins = profile.Wheel and (profile.Wheel.AvailableSpins or profile.Wheel.AvailablePaidSpins or 0) or 0
+	if availableSpins <= 0 then
+		local now = os.time()
+		local nextTime = profile.Wheel and profile.Wheel.NextFreeSpinTimestamp or (now + MonetizationConfig.FREE_SPIN_COOLDOWN)
+		local timeLeft = math.max(0, nextTime - now)
+		local hours = math.floor(timeLeft / 3600)
+		local mins = math.floor((timeLeft % 3600) / 60)
+		local secs = math.floor(timeLeft % 60)
+		return { success = false, message = string.format("No spins available! +1 Spin in %02d:%02d:%02d", hours, mins, secs) }
 	end
 
 	-- Pick weighted prize
 	local wonPrize = self:_pickWeightedPrize()
 
-	-- 1. Consume spin / set cooldown immediately
+	-- 1. Consume 1 spin from banked total
 	self._playerDataService:Mutate(player, function(p)
-		if isFreeAvailable then
-			p.Wheel.LastFreeSpinTimestamp = now
-		elseif hasPaidSpins then
-			p.Wheel.AvailablePaidSpins = math.max(0, (p.Wheel.AvailablePaidSpins or 1) - 1)
-		end
+		p.Wheel.AvailableSpins = math.max(0, (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 1) - 1)
+		p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
 	end)
 
 	-- 2. Store prize in pending queue (will be applied when the spin animation finishes and pop-up shows)

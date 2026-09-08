@@ -9,6 +9,9 @@ export type PlayerSettings = {
 	FOVToggle: boolean,
 	MusicVolume: number,
 	SFXVolume: number,
+	AudioEnabled: boolean?, -- Audio ON/OFF switch (default true)
+	SpeedLimit: number?, -- Custom speed limit clamp (nil = auto track current speed)
+	JumpLimit: number?, -- Custom jump limit clamp (nil = auto track current speed)
 }
 
 export type QuestItem = {
@@ -65,8 +68,10 @@ export type PlayerProfile = {
 		SessionStart: number,
 	},
 	Wheel: {
-		LastFreeSpinTimestamp: number,
-		AvailablePaidSpins: number,
+		NextFreeSpinTimestamp: number?,
+		LastFreeSpinTimestamp: number?,
+		AvailableSpins: number?,
+		AvailablePaidSpins: number?,
 	},
 
 	-- Quests
@@ -74,6 +79,9 @@ export type PlayerProfile = {
 		Daily: QuestCategory,
 		Weekly: QuestCategory,
 	},
+
+	-- Promo Codes
+	RedeemedCodes: { [string]: number }?, -- [Code] = timestamp
 
 	-- Settings
 	Settings: PlayerSettings,

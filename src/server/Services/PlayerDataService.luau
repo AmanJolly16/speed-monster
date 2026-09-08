@@ -109,11 +109,37 @@ function PlayerDataService:Init(): ()
 		end
 
 		self:Mutate(player, function(profile)
+			if not profile.Settings then
+				profile.Settings = {
+					SpeedScalePercent = 100,
+					FOVToggle = true,
+					MusicVolume = 100,
+					SFXVolume = 100,
+					AudioEnabled = true,
+					SpeedLimit = nil,
+					JumpLimit = nil,
+				}
+			end
+
 			if settingName == "SpeedScalePercent" and typeof(value) == "number" then
 				local clamped = math.clamp(math.floor(value), 1, 100)
 				profile.Settings.SpeedScalePercent = clamped
 			elseif settingName == "FOVToggle" and typeof(value) == "boolean" then
 				profile.Settings.FOVToggle = value
+			elseif settingName == "AudioEnabled" and typeof(value) == "boolean" then
+				profile.Settings.AudioEnabled = value
+			elseif settingName == "SpeedLimit" then
+				if typeof(value) == "number" then
+					profile.Settings.SpeedLimit = math.max(0, math.floor(value))
+				else
+					profile.Settings.SpeedLimit = nil
+				end
+			elseif settingName == "JumpLimit" then
+				if typeof(value) == "number" then
+					profile.Settings.JumpLimit = math.max(0, math.floor(value))
+				else
+					profile.Settings.JumpLimit = nil
+				end
 			elseif (settingName == "MusicVolume" or settingName == "SFXVolume") and typeof(value) == "number" then
 				profile.Settings[settingName] = math.clamp(math.floor(value), 0, 100)
 			end
@@ -158,10 +184,12 @@ function PlayerDataService:Start(): ()
 				elseif cmd == "spin" or cmd == "freespin" or cmd == "resetspin" or cmd == "addspins" then
 					self:Mutate(player, function(p)
 						if not p.Wheel then
-							p.Wheel = { LastFreeSpinTimestamp = 0, AvailablePaidSpins = 0 }
+							p.Wheel = { LastFreeSpinTimestamp = 0, AvailablePaidSpins = 0, AvailableSpins = 0, NextFreeSpinTimestamp = 0 }
 						end
 						p.Wheel.LastFreeSpinTimestamp = 0
-						p.Wheel.AvailablePaidSpins = (p.Wheel.AvailablePaidSpins or 0) + 5
+						p.Wheel.NextFreeSpinTimestamp = 0
+						p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + 5
+						p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
 					end)
 					print(`[PlayerDataService Dev] Reset wheel cooldown & granted +5 spins to {player.Name}!`)
 				elseif cmd == "daily" or cmd == "resetdaily" then

@@ -9,6 +9,9 @@ local Types = require(script.Parent.Parent.Types.PlayerTypes)
 export type PlayerProfile = Types.PlayerProfile
 
 local GameConfig = {
+	-- Group Configuration
+	GROUP_ID = 351039089,
+
 	-- Speed & Movement Formula Constants
 	BASE_WALKSPEED = 6, -- Extra slow initial starting speed (slow deliberate walk at 0 speed)
 	MAX_WALKSPEED = 1000, -- Maximum physical walkspeed cap
@@ -80,8 +83,10 @@ local GameConfig = {
 			SessionStart = 0,
 		},
 		Wheel = {
+			NextFreeSpinTimestamp = 0,
 			LastFreeSpinTimestamp = 0,
-			AvailablePaidSpins = 0,
+			AvailableSpins = 1,
+			AvailablePaidSpins = 1,
 		},
 
 		Quests = {
@@ -95,11 +100,16 @@ local GameConfig = {
 			},
 		},
 
+		RedeemedCodes = {},
+
 		Settings = {
 			SpeedScalePercent = 100,
 			FOVToggle = true,
 			MusicVolume = 100,
 			SFXVolume = 100,
+			AudioEnabled = true,
+			SpeedLimit = nil,
+			JumpLimit = nil,
 		},
 	} :: Types.PlayerProfile,
 }

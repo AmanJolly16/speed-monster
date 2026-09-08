@@ -12,7 +12,9 @@
     - Red Aura: 5.0x (1,000 Gems)
     - Black Aura: 8.0x (5,000 Gems)
     - Purple Aura: 12.0x (15,000 Gems)
-    - Rainbow Aura: 25.0x (50,000 Gems)
+    - Yellow Aura: 20.0x (Day 7 Reward)
+    - Pink Aura: 25.0x (50,000 Gems)
+    - Rainbow Aura: 100.0x (Spin Wheel / Robux Only)
 ]]
 
 export type AuraRarity = "Common" | "Rare" | "Epic" | "Legendary" | "Mythic" | "Godly"
@@ -252,14 +254,47 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 		LightBrightness = 0.95,
 	},
 
-	["RainbowAura"] = {
-		Id = "RainbowAura",
-		DisplayName = "Rainbow Aura",
+	["PinkAura"] = {
+		Id = "PinkAura",
+		DisplayName = "Pink Aura",
 		GemCost = 50000,
 		RobuxProductId = 0,
 		Multiplier = 25.0, -- x25 Speed Multiplier
+		Rarity = "Legendary",
+		Description = "Vibrant neon pink aura granting x25 Speed Multiplier.",
+		HighlightFillColor = Color3.fromRGB(255, 105, 180),
+		HighlightOutlineColor = Color3.fromRGB(255, 192, 203),
+		HighlightFillTransparency = 0.90,
+		HighlightOutlineTransparency = 0.40,
+		CoreParticleColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 200, 230)),
+			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 105, 180)),
+			ColorSequenceKeypoint.new(0.75, Color3.fromRGB(220, 20, 140)),
+			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(100, 10, 60)),
+		}),
+		SparksParticleColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 255, 255)),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 150, 200)),
+			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(255, 20, 147)),
+		}),
+		GroundParticleColor = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 105, 180)),
+			ColorSequenceKeypoint.new(0.7, Color3.fromRGB(219, 112, 147)),
+			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(139, 10, 80)),
+		}),
+		LightColor = Color3.fromRGB(255, 105, 180),
+		LightRange = 14,
+		LightBrightness = 1.0,
+	},
+
+	["RainbowAura"] = {
+		Id = "RainbowAura",
+		DisplayName = "Rainbow Aura",
+		GemCost = 0, -- Locked from gem purchases; won via Fortune Wheel or Robux
+		RobuxProductId = 0,
+		Multiplier = 100.0, -- x100 Speed Multiplier
 		Rarity = "Godly",
-		Description = "Chromatic rainbow aura granting x25 Speed Multiplier.",
+		Description = "Exclusive Godly Rainbow Aura granting x100 Speed Multiplier! Won from the Fortune Wheel or purchased via Robux.",
 		HighlightFillColor = Color3.fromRGB(255, 100, 255),
 		HighlightOutlineColor = Color3.fromRGB(255, 255, 255),
 		HighlightFillTransparency = 0.90,
@@ -284,12 +319,12 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 			ColorSequenceKeypoint.new(1.0, Color3.fromRGB(150, 50, 255)),
 		}),
 		LightColor = Color3.fromRGB(255, 220, 255),
-		LightRange = 14,
-		LightBrightness = 1.0,
+		LightRange = 16,
+		LightBrightness = 1.2,
 	},
 }
 
--- Strict ordered list for UI display (Green -> Blue -> Red -> Black -> Purple -> Yellow -> Rainbow)
+-- Strict ordered list for UI display (Green -> Blue -> Red -> Black -> Purple -> Yellow -> Pink -> Rainbow)
 local OrderedAuraList: { AuraDefinition } = {
 	AuraCatalog["None"],
 	AuraCatalog["GreenAura"],
@@ -298,6 +333,7 @@ local OrderedAuraList: { AuraDefinition } = {
 	AuraCatalog["BlackAura"],
 	AuraCatalog["PurpleAura"],
 	AuraCatalog["YellowAura"],
+	AuraCatalog["PinkAura"],
 	AuraCatalog["RainbowAura"],
 }
 

@@ -399,18 +399,8 @@ function RampAndHoopController:_triggerRampLaunch(ramp: BasePart, rootPart: Base
 		end
 	end)
 
-	-- Play whoosh SFX
-	task.spawn(function()
-		local sound = Instance.new("Sound")
-		sound.SoundId = "rbxassetid://9114223170"
-		sound.Volume = 0.7
-		sound.PlaybackSpeed = 0.8
-		sound.Parent = SoundService
-		sound:Play()
-		sound.Ended:Once(function()
-			sound:Destroy()
-		end)
-	end)
+	-- Play RampSound from SoundService (exact name in SoundService)
+	SoundUtil.playSound("RampSound")
 
 	self.RampLaunched:Fire(isSuperBoost)
 	WorldRemotes.RampLaunched:FireServer(isSuperBoost)

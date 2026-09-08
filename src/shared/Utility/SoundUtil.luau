@@ -10,6 +10,12 @@ local SoundService = game:GetService("SoundService")
 
 local SoundUtil = {}
 
+local SOUND_NAME_FALLBACKS: { [string]: { string } } = {
+	FortuneWheelReward = { "FortuneWheelReward", "ClaimingHoop", "RewardCollection", "LevelUp" },
+	WheelTick = { "WheelTick", "ClickOnUi" },
+	WheelSpin = { "WheelSpin" },
+}
+
 local FALLBACK_SOUND_IDS: { [string]: string } = {
 	LevelUp = "rbxassetid://5153734608",
 	RebirthAudio = "rbxassetid://5153734608",
@@ -18,6 +24,9 @@ local FALLBACK_SOUND_IDS: { [string]: string } = {
 	CollectingOrbs = "rbxassetid://9069609200",
 	CollectingGems = "rbxassetid://9069609200",
 	RewardCollection = "rbxassetid://9069609200",
+	RampSound = "rbxassetid://9114223170",
+	FortuneWheelReward = "rbxassetid://9069609200",
+	WheelTick = "rbxassetid://6895079853",
 }
 
 --[[
@@ -26,8 +35,16 @@ local FALLBACK_SOUND_IDS: { [string]: string } = {
     play simultaneously without cutting each other off.
 ]]
 function SoundUtil.playSound(soundName: string, customVolume: number?, customPitch: number?): Sound?
-	-- Search SoundService recursively (handles both root sounds and grouped sound folders)
-	local template = SoundService:FindFirstChild(soundName, true) :: Sound?
+	-- 1. Search SoundService recursively for the sound or its candidate fallbacks
+	local candidates = SOUND_NAME_FALLBACKS[soundName] or { soundName }
+	local template: Sound? = nil
+	for _, name in ipairs(candidates) do
+		local found = SoundService:FindFirstChild(name, true)
+		if found and found:IsA("Sound") then
+			template = found
+			break
+		end
+	end
 
 	local sound: Sound
 	if template and template:IsA("Sound") then

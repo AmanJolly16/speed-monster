@@ -52,9 +52,12 @@ function WheelViewBinder.new(dataController: any, wheelController: any)
 	self._spinBtnConn = nil :: RBXScriptConnection?
 	self._exitButton = nil :: GuiButton?
 	self._exitBtnConn = nil :: RBXScriptConnection?
+	self._timerForNextWheel = nil :: TextLabel?
+	self._amountOfSpins = nil :: TextLabel?
 	self._spinsCountLabel = nil :: TextLabel?
 	self._cooldownLabel = nil :: TextLabel?
 	self._badge = nil :: GuiObject?
+	self._rewardsPopupFrame = nil :: GuiObject?
 
 	-- Full-screen isolation cache & active watchers
 	self._disabledGuis = {} :: { ScreenGui }
@@ -86,6 +89,9 @@ function WheelViewBinder:Init(): ()
 				or descendant.Name == "WheelPointer"
 				or descendant.Name == "SpinButton"
 				or descendant.Name == "ExitButton"
+				or descendant.Name == "TimerForNextWheel"
+				or descendant.Name == "AmountOfSpins"
+				or descendant.Name == "RewardsPopUpWheel"
 			then
 				task.defer(function()
 					self:_bindUI()
@@ -126,7 +132,9 @@ function WheelViewBinder:Start(): ()
 				return
 			end
 
-			local isVisible = self._isOpen or (self._wheelGui and self._wheelGui.Enabled) or (self._modalFrame and self._modalFrame.Visible)
+			local isVisible = self._isOpen
+				or (self._wheelGui and self._wheelGui.Enabled)
+				or (self._modalFrame and self._modalFrame.Visible)
 
 			-- Silent idle drift (No needle shake, No tick sound during idle)
 			if isVisible and not self._isSpinning then
@@ -160,7 +168,15 @@ function WheelViewBinder:_bindUI(): ()
 	local wheelGui = playerGui:FindFirstChild("Wheel") :: ScreenGui?
 	if not wheelGui then
 		for _, gui in playerGui:GetChildren() do
-			if gui:IsA("ScreenGui") and (gui.Name == "Wheel" or gui.Name == "WheelGui" or gui.Name == "FortuneWheel" or gui.Name == "SpinWheel") then
+			if
+				gui:IsA("ScreenGui")
+				and (
+					gui.Name == "Wheel"
+					or gui.Name == "WheelGui"
+					or gui.Name == "FortuneWheel"
+					or gui.Name == "SpinWheel"
+				)
+			then
 				wheelGui = gui
 				break
 			end
@@ -174,7 +190,9 @@ function WheelViewBinder:_bindUI(): ()
 
 		-- Master modal frame: Frame -> Frame (or top-level container)
 		local outerFrame = wheelGui:FindFirstChildOfClass("Frame") or wheelGui:FindFirstChild("Frame")
-		local innerFrame = outerFrame and (outerFrame:FindFirstChildOfClass("Frame") or outerFrame:FindFirstChild("Frame")) or outerFrame
+		local innerFrame = outerFrame
+				and (outerFrame:FindFirstChildOfClass("Frame") or outerFrame:FindFirstChild("Frame"))
+			or outerFrame
 
 		local targetModal = outerFrame or wheelGui:FindFirstChildWhichIsA("GuiObject", true)
 		if targetModal and targetModal:IsA("GuiObject") then
@@ -262,13 +280,67 @@ function WheelViewBinder:_bindUI(): ()
 			end)
 		end
 
+		-- Studio Exact Labels: TimerForNextWheel & AmountOfSpins (Wheel -> Frame -> Frame -> TimerForNextWheel / AmountOfSpins)
+		local timerLabel = wheelGui:FindFirstChild("TimerForNextWheel", true) :: TextLabel?
+		if not timerLabel then
+			for _, desc in wheelGui:GetDescendants() do
+				if desc:IsA("TextLabel") and desc.Name:lower() == "timerfornextwheel" then
+					timerLabel = desc
+					break
+				end
+			end
+		end
+		if not timerLabel and playerGui then
+			timerLabel = playerGui:FindFirstChild("TimerForNextWheel", true) :: TextLabel?
+		end
+		if timerLabel and timerLabel:IsA("TextLabel") then
+			self._timerForNextWheel = timerLabel
+		end
+
+		local amountLabel = wheelGui:FindFirstChild("AmountOfSpins", true) :: TextLabel?
+		if not amountLabel then
+			for _, desc in wheelGui:GetDescendants() do
+				if desc:IsA("TextLabel") and desc.Name:lower() == "amountofspins" then
+					amountLabel = desc
+					break
+				end
+			end
+		end
+		if not amountLabel and playerGui then
+			amountLabel = playerGui:FindFirstChild("AmountOfSpins", true) :: TextLabel?
+		end
+		if amountLabel and amountLabel:IsA("TextLabel") then
+			self._amountOfSpins = amountLabel
+		end
+
+		-- Studio Exact RewardsPopUpWheel Frame (Wheel -> Frame -> RewardsPopUpWheel)
+		local rewardsPopup = wheelGui:FindFirstChild("RewardsPopUpWheel", true)
+			or (outerFrame and outerFrame:FindFirstChild("RewardsPopUpWheel"))
+			or (playerGui and playerGui:FindFirstChild("RewardsPopUpWheel", true)) :: GuiObject?
+
+		if rewardsPopup and rewardsPopup:IsA("GuiObject") then
+			self._rewardsPopupFrame = rewardsPopup
+			if not self._isSpinning then
+				rewardsPopup.Visible = false
+				for _, child in rewardsPopup:GetChildren() do
+					if child:IsA("GuiObject") and child.Name ~= "UIAspectRatioConstraint" then
+						child.Visible = false
+					end
+				end
+			end
+		end
+
 		-- Optional Labels (Spins Count & Cooldown)
 		for _, desc in wheelGui:GetDescendants() do
-			if desc:IsA("TextLabel") then
+			if desc:IsA("TextLabel") and desc ~= self._timerForNextWheel and desc ~= self._amountOfSpins then
 				local lowerName = desc.Name:lower()
 				if string.find(lowerName, "spin") and string.find(lowerName, "count") then
 					self._spinsCountLabel = desc
-				elseif string.find(lowerName, "cooldown") or string.find(lowerName, "timer") or string.find(lowerName, "time") then
+				elseif
+					string.find(lowerName, "cooldown")
+					or string.find(lowerName, "timer")
+					or string.find(lowerName, "time")
+				then
 					self._cooldownLabel = desc
 				end
 			end
@@ -438,6 +510,14 @@ function WheelViewBinder:_closeModal(): ()
 	if self._wheelGui then
 		self._wheelGui.Enabled = false
 	end
+	if self._rewardsPopupFrame then
+		self._rewardsPopupFrame.Visible = false
+		for _, child in self._rewardsPopupFrame:GetChildren() do
+			if child:IsA("GuiObject") and child.Name ~= "UIAspectRatioConstraint" then
+				child.Visible = false
+			end
+		end
+	end
 
 	-- Restore all other ScreenGuis
 	local playerGui = self._playerGui or localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
@@ -455,7 +535,7 @@ end
     Performs dynamic spring-tilt needle kick animation & tick SFX during massive spin.
 ]]
 function WheelViewBinder:_animateNeedleTick(): ()
-	SoundUtil.playSound("ClickOnUi", 0.45)
+	local _ = SoundUtil.playSound("WheelTick", 0.45) or SoundUtil.playSound("ClickOnUi", 0.45)
 
 	if self._wheelPointer then
 		self._wheelPointer.Rotation = -14
@@ -470,10 +550,22 @@ function WheelViewBinder:_updateControls(): ()
 		return
 	end
 
-	local isFree = self._wheelController:IsFreeSpinReady()
+	-- Lazily rebind UI labels if not yet resolved or unparented
+	if
+		not self._timerForNextWheel
+		or not self._timerForNextWheel.Parent
+		or not self._amountOfSpins
+		or not self._amountOfSpins.Parent
+	then
+		self:_bindUI()
+	end
+
+	local totalAvailableSpins = self._wheelController:GetAvailableSpins()
 	local timeLeft = self._wheelController:GetTimeUntilFreeSpin()
-	local paidSpins = self._wheelController:GetAvailablePaidSpins()
-	local totalAvailableSpins = (if isFree then 1 else 0) + paidSpins
+
+	local hours = math.floor(timeLeft / 3600)
+	local mins = math.floor((timeLeft % 3600) / 60)
+	local secs = math.floor(timeLeft % 60)
 
 	-- Update the "!" badge on FortuneButton
 	if not self._badge or not self._badge.Parent then
@@ -481,7 +573,17 @@ function WheelViewBinder:_updateControls(): ()
 	end
 	NotificationBadgeUtil.update(self._badge, totalAvailableSpins > 0)
 
-	if self._spinsCountLabel then
+	-- Exact Studio Labels (pure data text assignment only - no styling modified)
+	if self._amountOfSpins then
+		self._amountOfSpins.Text = string.format("You Have: %d Spins", totalAvailableSpins)
+	end
+
+	if self._timerForNextWheel then
+		self._timerForNextWheel.Text = string.format("+1 Spin in %02d:%02d:%02d", hours, mins, secs)
+	end
+
+	-- Fallback generic labels (if present)
+	if self._spinsCountLabel and self._spinsCountLabel ~= self._amountOfSpins then
 		self._spinsCountLabel.Text = `You have: <font color="#f39c12"><b>{totalAvailableSpins} Spins</b></font>`
 	end
 
@@ -489,7 +591,7 @@ function WheelViewBinder:_updateControls(): ()
 		return
 	end
 
-	if self._cooldownLabel then
+	if self._cooldownLabel and self._cooldownLabel ~= self._timerForNextWheel then
 		if totalAvailableSpins > 0 then
 			self._cooldownLabel.Text = "Free Spin Ready!"
 			self._cooldownLabel.TextColor3 = Color3.fromRGB(85, 230, 25)
@@ -505,10 +607,9 @@ function WheelViewBinder:_onSpinClicked(): ()
 		return
 	end
 
-	local isFree = self._wheelController and self._wheelController:IsFreeSpinReady() or false
-	local paidSpins = self._wheelController and self._wheelController:GetAvailablePaidSpins() or 0
+	local totalAvailableSpins = self._wheelController and self._wheelController:GetAvailableSpins() or 0
 
-	if not isFree and paidSpins <= 0 then
+	if totalAvailableSpins <= 0 then
 		SoundUtil.playSound("ClickOnUi")
 		return
 	end
@@ -568,6 +669,8 @@ function WheelViewBinder:_executeWheelSpin(wonPrize: WheelPrize): ()
 		end
 	end)
 
+	local spinSound = SoundUtil.playSound("WheelSpin", 0.65)
+
 	local spinTween = TweenService:Create(
 		self._wheelImage,
 		TweenInfo.new(spinDuration, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out),
@@ -580,6 +683,13 @@ function WheelViewBinder:_executeWheelSpin(wonPrize: WheelPrize): ()
 			spinTickerConn:Disconnect()
 		end
 
+		if spinSound and spinSound.Parent then
+			pcall(function()
+				spinSound:Stop()
+				spinSound:Destroy()
+			end)
+		end
+
 		self._currentWheelRotation = totalTargetRotation
 		if self._wheelPointer then
 			self._wheelPointer.Rotation = 0
@@ -587,102 +697,182 @@ function WheelViewBinder:_executeWheelSpin(wonPrize: WheelPrize): ()
 
 		self:_celebrateWin(wonPrize)
 		self:_updateControls()
-
-		task.delay(1.5, function()
-			self._isSpinning = false
-		end)
 	end)
 end
 
 --[[
-    Displays winning celebration banner, plays audio fanfare, and claims the prize on the server.
+    Finds the matching reward image/frame inside RewardsPopUpWheel for the won prize.
+]]
+function WheelViewBinder:_findRewardImage(rewardsPopup: GuiObject, prize: WheelPrize): GuiObject?
+	local candidateNames: { string } = {}
+	if prize.SlotIndex == 1 or prize.Type == "Aura" then
+		table.insert(candidateNames, "OpAura")
+		table.insert(candidateNames, "RainbowAura")
+		table.insert(candidateNames, "Aura")
+	elseif prize.SlotIndex == 2 or (prize.Type == "Speed" and prize.Amount == 5000) then
+		table.insert(candidateNames, "5KSpeed")
+		table.insert(candidateNames, "5000Speed")
+		table.insert(candidateNames, "5k")
+	elseif prize.SlotIndex == 3 or prize.Type == "Rebirth" then
+		table.insert(candidateNames, "1Rebirth")
+		table.insert(candidateNames, "Rebirth")
+	elseif prize.SlotIndex == 4 or (prize.Type == "Gems" and prize.Amount == 1000) then
+		table.insert(candidateNames, "1KGems")
+		table.insert(candidateNames, "1000Gems")
+		table.insert(candidateNames, "1k")
+	elseif prize.SlotIndex == 5 or (prize.Type == "Speed" and prize.Amount == 500) then
+		table.insert(candidateNames, "500Speed")
+		table.insert(candidateNames, "500")
+	elseif prize.SlotIndex == 6 or (prize.Type == "Gems" and prize.Amount == 35000) then
+		table.insert(candidateNames, "35KGems")
+		table.insert(candidateNames, "35000Gems")
+		table.insert(candidateNames, "35k")
+	end
+
+	if prize.Id then
+		table.insert(candidateNames, prize.Id)
+	end
+	if prize.ItemId then
+		table.insert(candidateNames, prize.ItemId)
+	end
+
+	-- 1. Direct name lookup
+	for _, name in ipairs(candidateNames) do
+		local direct = rewardsPopup:FindFirstChild(name)
+		if direct and direct:IsA("GuiObject") and direct.Name ~= "UIAspectRatioConstraint" then
+			return direct
+		end
+	end
+
+	-- 2. Case-insensitive / normalized substring lookup among children
+	for _, child in rewardsPopup:GetChildren() do
+		if child:IsA("GuiObject") and child.Name ~= "UIAspectRatioConstraint" then
+			local cleanChild = string.lower(string.gsub(child.Name, "%s+", ""))
+			for _, name in ipairs(candidateNames) do
+				local cleanCandidate = string.lower(string.gsub(name, "%s+", ""))
+				if cleanChild == cleanCandidate then
+					return child
+				end
+			end
+		end
+	end
+
+	return nil
+end
+
+--[[
+    Displays winning celebration pop-up from RewardsPopUpWheel (or fallback banner), plays audio fanfare,
+    and claims the prize on the server. The reward popup stays on screen for 3 seconds.
 ]]
 function WheelViewBinder:_celebrateWin(prize: WheelPrize): ()
 	if self._wheelController then
 		self._wheelController:ClaimPrize(prize)
 	end
 
-	SoundUtil.playSound("ClaimingHoop", 1.0)
+	local _ = SoundUtil.playSound("FortuneWheelReward", 1.0) or SoundUtil.playSound("ClaimingHoop", 1.0)
 
 	local playerGui = self._playerGui or localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
-	if not playerGui then
-		return
-	end
+	local rewardsPopup = self._rewardsPopupFrame
+		or (self._wheelGui and self._wheelGui:FindFirstChild("RewardsPopUpWheel", true))
+		or (playerGui and playerGui:FindFirstChild("RewardsPopUpWheel", true)) :: GuiObject?
 
-	local feedbackGui = playerGui:FindFirstChild("SpeedMonsterFeedbackGui") :: ScreenGui?
-	if not feedbackGui then
-		return
-	end
+	if rewardsPopup and rewardsPopup:IsA("GuiObject") then
+		self._rewardsPopupFrame = rewardsPopup
 
-	local container = feedbackGui:FindFirstChild("StepFeedbackContainer") :: Frame?
-	if not container then
-		return
-	end
-
-	local banner = Instance.new("Frame")
-	banner.Name = "WinBanner"
-	banner.AnchorPoint = Vector2.new(0.5, 0.5)
-	banner.Position = UDim2.new(0.5, 0, 0.42, 0)
-	banner.Size = UDim2.new(0, 320, 0, 90)
-	banner.BackgroundColor3 = Color3.fromRGB(20, 20, 32)
-	banner.ZIndex = 260
-	banner.Parent = container
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 20)
-	corner.Parent = banner
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 4
-	stroke.Color = prize.PrimaryColor
-	stroke.Parent = banner
-
-	local titleLabel = Instance.new("TextLabel")
-	titleLabel.Size = UDim2.new(1, 0, 0, 30)
-	titleLabel.Position = UDim2.new(0, 0, 0, 10)
-	titleLabel.BackgroundTransparency = 1
-	titleLabel.Font = Enum.Font.FredokaOne
-	titleLabel.Text = "🎉 YOU WON!"
-	titleLabel.TextScaled = true
-	titleLabel.TextColor3 = Color3.fromRGB(255, 215, 0)
-	titleLabel.ZIndex = 261
-	titleLabel.Parent = banner
-
-	local prizeLabel = Instance.new("TextLabel")
-	prizeLabel.Size = UDim2.new(1, 0, 0, 36)
-	prizeLabel.Position = UDim2.new(0, 0, 0, 44)
-	prizeLabel.BackgroundTransparency = 1
-	prizeLabel.Font = Enum.Font.FredokaOne
-	prizeLabel.Text = `{prize.Icon} {prize.DisplayName}`
-	prizeLabel.TextScaled = true
-	prizeLabel.TextColor3 = prize.PrimaryColor
-	prizeLabel.ZIndex = 261
-	prizeLabel.Parent = banner
-
-	local uiScale = Instance.new("UIScale")
-	uiScale.Scale = 0.2
-	uiScale.Parent = banner
-
-	TweenService:Create(uiScale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Scale = 1.25,
-	}):Play()
-
-	task.delay(2.5, function()
-		if not banner or not banner.Parent then
-			return
+		-- Hide all reward frames inside RewardsPopUpWheel first
+		for _, child in rewardsPopup:GetChildren() do
+			if child:IsA("GuiObject") and child.Name ~= "UIAspectRatioConstraint" then
+				child.Visible = false
+			end
 		end
-		local fadeTween = TweenService:Create(banner, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-			BackgroundTransparency = 1,
-		})
-		TweenService:Create(stroke, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1 }):Play()
-		TweenService:Create(titleLabel, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1 }):Play()
-		TweenService:Create(prizeLabel, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1 }):Play()
 
-		fadeTween:Play()
-		fadeTween.Completed:Once(function()
-			banner:Destroy()
+		-- Make the appropriate reward frame visible
+		local rewardImage = self:_findRewardImage(rewardsPopup, prize)
+		if rewardImage then
+			rewardImage.Visible = true
+		end
+
+		rewardsPopup.Visible = true
+
+		-- Stays on screen for 3 seconds, then both the reward frame and RewardsPopUpWheel become invisible
+		task.delay(3.0, function()
+			if rewardsPopup then
+				rewardsPopup.Visible = false
+			end
+			if rewardImage then
+				rewardImage.Visible = false
+			end
+			self._isSpinning = false
+			self:_updateControls()
 		end)
-	end)
+		return
+	end
+
+	-- Fallback if RewardsPopUpWheel is not found in Studio GUI
+	local feedbackGui = playerGui and playerGui:FindFirstChild("SpeedMonsterFeedbackGui") :: ScreenGui?
+	local container = feedbackGui and feedbackGui:FindFirstChild("StepFeedbackContainer") :: Frame?
+	if container then
+		local banner = Instance.new("Frame")
+		banner.Name = "WinBanner"
+		banner.AnchorPoint = Vector2.new(0.5, 0.5)
+		banner.Position = UDim2.new(0.5, 0, 0.42, 0)
+		banner.Size = UDim2.new(0, 320, 0, 90)
+		banner.BackgroundColor3 = Color3.fromRGB(20, 20, 32)
+		banner.ZIndex = 260
+		banner.Parent = container
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 20)
+		corner.Parent = banner
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = 4
+		stroke.Color = prize.PrimaryColor
+		stroke.Parent = banner
+
+		local titleLabel = Instance.new("TextLabel")
+		titleLabel.Size = UDim2.new(1, 0, 0, 30)
+		titleLabel.Position = UDim2.new(0, 0, 0, 10)
+		titleLabel.BackgroundTransparency = 1
+		titleLabel.Font = Enum.Font.FredokaOne
+		titleLabel.Text = "🎉 YOU WON!"
+		titleLabel.TextScaled = true
+		titleLabel.TextColor3 = Color3.fromRGB(255, 215, 0)
+		titleLabel.ZIndex = 261
+		titleLabel.Parent = banner
+
+		local prizeLabel = Instance.new("TextLabel")
+		prizeLabel.Size = UDim2.new(1, 0, 0, 36)
+		prizeLabel.Position = UDim2.new(0, 0, 0, 44)
+		prizeLabel.BackgroundTransparency = 1
+		prizeLabel.Font = Enum.Font.FredokaOne
+		prizeLabel.Text = `{prize.Icon} {prize.DisplayName}`
+		prizeLabel.TextScaled = true
+		prizeLabel.TextColor3 = prize.PrimaryColor
+		prizeLabel.ZIndex = 261
+		prizeLabel.Parent = banner
+
+		local uiScale = Instance.new("UIScale")
+		uiScale.Scale = 0.2
+		uiScale.Parent = banner
+
+		TweenService:Create(uiScale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = 1.25,
+		}):Play()
+
+		task.delay(3.0, function()
+			if banner and banner.Parent then
+				banner:Destroy()
+			end
+			self._isSpinning = false
+			self:_updateControls()
+		end)
+	else
+		task.delay(3.0, function()
+			self._isSpinning = false
+			self:_updateControls()
+		end)
+	end
 end
 
 function WheelViewBinder:Destroy(): ()

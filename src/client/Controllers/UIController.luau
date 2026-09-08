@@ -32,6 +32,7 @@ local ShopViewBinderModule = require(UIFolder:WaitForChild("ShopViewBinder") :: 
 local LeaderboardViewBinderModule = require(UIFolder:WaitForChild("LeaderboardViewBinder") :: ModuleScript)
 local TeleportConfirmViewBinderModule = require(UIFolder:WaitForChild("TeleportConfirmViewBinder") :: ModuleScript)
 local ChestRewardViewBinderModule = require(UIFolder:WaitForChild("ChestRewardViewBinder") :: ModuleScript)
+local SettingsViewBinderModule = require(UIFolder:WaitForChild("SettingsViewBinder") :: ModuleScript)
 
 local UIController = {}
 UIController.__index = UIController
@@ -47,7 +48,8 @@ function UIController.new(
 	monetizationController: any?,
 	leaderboardController: any?,
 	zoneController: any?,
-	worldController: any?
+	worldController: any?,
+	settingsController: any?
 )
 	local self = setmetatable({}, UIController)
 	self._dataController = dataController
@@ -61,6 +63,7 @@ function UIController.new(
 	self._leaderboardController = leaderboardController
 	self._zoneController = zoneController
 	self._worldController = worldController
+	self._settingsController = settingsController
 
 	self._hudBinder = HUDViewBinderModule.new(dataController)
 	self._rebirthBinder = RebirthViewBinderModule.new(dataController, rebirthController)
@@ -77,6 +80,7 @@ function UIController.new(
 	self._leaderboardBinder = LeaderboardViewBinderModule.new(leaderboardController)
 	self._teleportConfirmBinder = TeleportConfirmViewBinderModule.new(zoneController)
 	self._chestRewardBinder = ChestRewardViewBinderModule.new(dataController)
+	self._settingsBinder = SettingsViewBinderModule.new(dataController, settingsController)
 
 	-- Inject ViewBinders into WorldController if available
 	if worldController then
@@ -111,6 +115,7 @@ function UIController:Init(): ()
 	self._leaderboardBinder:Init()
 	self._teleportConfirmBinder:Init()
 	self._chestRewardBinder:Init()
+	self._settingsBinder:Init()
 
 	-- Global button click sound handler (plays ClickOnUi for any GuiButton in PlayerGui)
 	self:_setupGlobalButtonClickSounds()
@@ -161,7 +166,8 @@ function UIController:Start(): ()
 	self._leaderboardBinder:Start()
 	self._teleportConfirmBinder:Start()
 	self._chestRewardBinder:Start()
-	print("[UIController] Initialized HUD, Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards, Robux Shop, Teleport Confirm, Chest Rewards, Step Feedback, Milestone Popups, Race, and Leaderboard view binders.")
+	self._settingsBinder:Start()
+	print("[UIController] Initialized HUD, Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards, Robux Shop, Teleport Confirm, Chest Rewards, Step Feedback, Milestone Popups, Settings, Race, and Leaderboard view binders.")
 end
 
 --[[
@@ -235,6 +241,14 @@ function UIController:_onCharacterRespawned(): ()
 			self._chestRewardBinder:_attemptBindPopup()
 		end
 	end
+	if self._settingsBinder then
+		if typeof(self._settingsBinder._bindUI) == "function" then
+			self._settingsBinder:_bindUI()
+		end
+		if typeof(self._settingsBinder._updateControls) == "function" then
+			self._settingsBinder:_updateControls()
+		end
+	end
 
 	self:_setupGlobalButtonClickSounds()
 end
@@ -302,6 +316,7 @@ function UIController:Destroy(): ()
 	self._leaderboardBinder:Destroy()
 	self._teleportConfirmBinder:Destroy()
 	self._chestRewardBinder:Destroy()
+	self._settingsBinder:Destroy()
 end
 
 return UIController

@@ -18,6 +18,7 @@ WheelController.__index = WheelController
 function WheelController.new(dataController: any)
 	local self = setmetatable({}, WheelController)
 	self._dataController = dataController
+	self._clientNextSpinAnchor = nil :: number?
 
 	self.PrizeWon = Signal.new() :: Signal.Signal<WheelPrize>
 
@@ -32,17 +33,19 @@ function WheelController:Start(): ()
 	-- Runtime lifecycle
 end
 
-function WheelController:IsFreeSpinReady(): boolean
+function WheelController:GetAvailableSpins(): number
 	if not self._dataController then
-		return false
+		return 0
 	end
 	local profile = self._dataController:GetProfile()
 	if not profile or not profile.Wheel then
-		return true
+		return 0
 	end
-	local now = os.time()
-	local lastFree = profile.Wheel.LastFreeSpinTimestamp or 0
-	return (now - lastFree) >= MonetizationConfig.FREE_SPIN_COOLDOWN
+	return profile.Wheel.AvailableSpins or profile.Wheel.AvailablePaidSpins or 0
+end
+
+function WheelController:IsFreeSpinReady(): boolean
+	return self:GetAvailableSpins() > 0
 end
 
 function WheelController:GetTimeUntilFreeSpin(): number
@@ -51,24 +54,34 @@ function WheelController:GetTimeUntilFreeSpin(): number
 	end
 	local profile = self._dataController:GetProfile()
 	if not profile or not profile.Wheel then
-		return 0
+		if not self._clientNextSpinAnchor then
+			self._clientNextSpinAnchor = os.time() + MonetizationConfig.FREE_SPIN_COOLDOWN
+		end
+		return math.max(0, self._clientNextSpinAnchor - os.time())
 	end
+
 	local now = os.time()
-	local lastFree = profile.Wheel.LastFreeSpinTimestamp or 0
-	local elapsed = now - lastFree
-	local remaining = MonetizationConfig.FREE_SPIN_COOLDOWN - elapsed
-	return math.max(0, remaining)
+	local nextTime = profile.Wheel.NextFreeSpinTimestamp or 0
+
+	if nextTime == 0 then
+		local lastFree = profile.Wheel.LastFreeSpinTimestamp or 0
+		if lastFree > 0 then
+			nextTime = lastFree + MonetizationConfig.FREE_SPIN_COOLDOWN
+		else
+			if not self._clientNextSpinAnchor then
+				self._clientNextSpinAnchor = now + MonetizationConfig.FREE_SPIN_COOLDOWN
+			end
+			nextTime = self._clientNextSpinAnchor
+		end
+	else
+		self._clientNextSpinAnchor = nil
+	end
+
+	return math.max(0, nextTime - now)
 end
 
 function WheelController:GetAvailablePaidSpins(): number
-	if not self._dataController then
-		return 0
-	end
-	local profile = self._dataController:GetProfile()
-	if not profile or not profile.Wheel then
-		return 0
-	end
-	return profile.Wheel.AvailablePaidSpins or 0
+	return self:GetAvailableSpins()
 end
 
 function WheelController:SpinWheel(): (boolean, string, WheelPrize?, number?)

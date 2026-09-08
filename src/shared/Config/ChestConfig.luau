@@ -10,6 +10,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local RewardData = require(ReplicatedStorage.Shared.Config.RewardData)
 
 export type ChestDefinition = {
@@ -61,7 +62,7 @@ local Chests: { [string]: ChestDefinition } = {
 }
 
 local ChestConfig = {
-	GROUP_ID = 351039089,
+	GROUP_ID = GameConfig.GROUP_ID,
 	CHESTS = Chests,
 }
 

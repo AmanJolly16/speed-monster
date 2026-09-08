@@ -113,17 +113,17 @@ local DeveloperProducts = {
 
 local WheelPrizes: { WheelPrize } = {
 	{
-		Id = "op_aura",
-		DisplayName = "+OP AURA",
+		Id = "rainbow_aura",
+		DisplayName = "+RAINBOW AURA",
 		Type = "Aura",
 		Amount = 1,
-		ItemId = "RainbowAura", -- OP Aura
+		ItemId = "RainbowAura", -- 100x Godly Rainbow Aura
 		Weight = 1, -- Ultra Rare (~1%)
 		SlotIndex = 1,
 		Angle = 0, -- Top / 12 o'clock
-		PrimaryColor = Color3.fromRGB(180, 40, 255),
-		SecondaryColor = Color3.fromRGB(140, 20, 220),
-		Icon = "🔥",
+		PrimaryColor = Color3.fromRGB(255, 100, 255),
+		SecondaryColor = Color3.fromRGB(180, 40, 255),
+		Icon = "🌈",
 	},
 	{
 		Id = "speed_5000",
@@ -202,7 +202,7 @@ local MonetizationConfig = {
 		ShoeId = "Shoe_3",
 		Description = "+20,000 Speed, +1,000 Gems, and permanently unlocks VIP Turbo Striders shoe!",
 	},
-	FREE_SPIN_COOLDOWN = 4 * 3600,
+	FREE_SPIN_COOLDOWN = 12 * 3600, -- 12 hours (43,200 seconds)
 }
 
 function MonetizationConfig.getGamepassById(id: number): (string?, GamepassDefinition?)

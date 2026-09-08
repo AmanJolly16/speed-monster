@@ -403,6 +403,13 @@ function EquipmentService:BuyAura(player: Player, auraId: string): { success: bo
 		return { success = false, message = "Aura does not exist." }
 	end
 
+	if auraId == "RainbowAura" then
+		return {
+			success = false,
+			message = `{auraDef.DisplayName} is an exclusive Godly Aura! Win it from the Fortune Wheel or buy with Robux.`,
+		}
+	end
+
 	if auraId == "YellowAura" or auraDef.GemCost <= 0 then
 		return {
 			success = false,
@@ -488,7 +495,7 @@ end
 function EquipmentService:GetMultipliers(player: Player): { ShoeMultiplier: number, TrailMultiplier: number, AuraMultiplier: number }
 	local profile = self._playerDataService:Get(player)
 	if not profile then
-		return { ShoeMultiplier = 1.0, TrailMultiplier = 0.0, AuraMultiplier = 1.0 }
+		return { ShoeMultiplier = 1.0, TrailMultiplier = 1.0, AuraMultiplier = 1.0 }
 	end
 
 	local shoeDef = ShoeData.getShoe(profile.EquippedShoe or "Default")
@@ -497,7 +504,7 @@ function EquipmentService:GetMultipliers(player: Player): { ShoeMultiplier: numb
 
 	return {
 		ShoeMultiplier = shoeDef and shoeDef.Multiplier or 1.0,
-		TrailMultiplier = trailDef and trailDef.Multiplier or 0.0,
+		TrailMultiplier = trailDef and trailDef.Multiplier or 1.0,
 		AuraMultiplier = auraDef and auraDef.Multiplier or 1.0,
 	}
 end

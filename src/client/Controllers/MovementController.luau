@@ -49,7 +49,7 @@ function MovementController:Init(): ()
 	end)
 
 	self._settingsController.SettingChanged:Connect(function(settingName)
-		if settingName == "SpeedScalePercent" then
+		if settingName == "SpeedScalePercent" or settingName == "SpeedLimit" or settingName == "JumpLimit" then
 			self:_updateWalkSpeed()
 		end
 	end)
@@ -144,15 +144,29 @@ function MovementController:_updateWalkSpeed(): ()
 	end
 
 	local speedStat = self._dataController:GetSpeed()
+	local speedLimit = self._settingsController:GetSpeedLimit() -- Physical WalkSpeed limit
+	local jumpLimit = self._settingsController:GetJumpLimit() -- Physical JumpPower limit
 	local damping = self._settingsController:GetSpeedScale()
 
-	local targetWalkSpeed = MathUtil.calculateWalkSpeed(speedStat, damping)
-	local targetJumpHeight = MathUtil.calculateJumpHeight(speedStat, damping)
-	local targetJumpPower = MathUtil.calculateJumpPower(speedStat, damping)
+	local maxWalkSpeed = MathUtil.calculateWalkSpeed(speedStat, damping)
+	local effectiveWalkSpeed = maxWalkSpeed
+	if speedLimit ~= nil then
+		effectiveWalkSpeed = math.min(maxWalkSpeed, math.max(GameConfig.BASE_WALKSPEED, speedLimit))
+	end
 
-	self._humanoid.WalkSpeed = targetWalkSpeed
-	self._humanoid.JumpHeight = targetJumpHeight
-	self._humanoid.JumpPower = targetJumpPower
+	local maxJumpPower = MathUtil.calculateJumpPower(speedStat, damping)
+	local effectiveJumpPower = maxJumpPower
+	if jumpLimit ~= nil then
+		effectiveJumpPower = math.min(maxJumpPower, math.max(GameConfig.BASE_JUMP_POWER, jumpLimit))
+	end
+
+	-- Synchronize JumpHeight in studs to match effective JumpPower
+	local jumpRatio = (effectiveJumpPower - GameConfig.BASE_JUMP_POWER) / math.max(1, GameConfig.MAX_JUMP_POWER - GameConfig.BASE_JUMP_POWER)
+	local effectiveJumpHeight = MathUtil.lerp(GameConfig.BASE_JUMP_HEIGHT, GameConfig.MAX_JUMP_HEIGHT, jumpRatio)
+
+	self._humanoid.WalkSpeed = effectiveWalkSpeed
+	self._humanoid.JumpPower = effectiveJumpPower
+	self._humanoid.JumpHeight = effectiveJumpHeight
 end
 
 function MovementController:Destroy(): ()

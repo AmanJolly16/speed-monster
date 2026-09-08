@@ -65,7 +65,8 @@ local uiController = UIControllerModule.new(
 	monetizationController,
 	leaderboardController,
 	zoneController,
-	worldController
+	worldController,
+	settingsController
 )
 local chatController = ChatControllerModule.new(dataController, monetizationController)
 local overheadController = OverheadControllerModule.new()

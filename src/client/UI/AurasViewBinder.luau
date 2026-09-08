@@ -128,23 +128,47 @@ function AurasViewBinder:_findAuraForContainer(container: Instance, fallbackInde
 	end
 
 	local containerNameLower = string.lower(container.Name)
-	if string.find(containerNameLower, "yellow") or string.find(containerNameLower, "opaura") or string.find(containerNameLower, "weekly") then
+	if string.find(containerNameLower, "yellow") or string.find(containerNameLower, "weekly") then
 		local yellowDef = AuraData.getAura("YellowAura")
 		if yellowDef then
 			return yellowDef
 		end
 	end
+	if string.find(containerNameLower, "rainbow") or string.find(containerNameLower, "opaura") then
+		local rainbowDef = AuraData.getAura("RainbowAura")
+		if rainbowDef then
+			return rainbowDef
+		end
+	end
+	if string.find(containerNameLower, "pink") then
+		local pinkDef = AuraData.getAura("PinkAura")
+		if pinkDef then
+			return pinkDef
+		end
+	end
 
-	-- 3. Check AuraName label inside for keywords (green, blue, red, black, purple, yellow, rainbow, op)
+	-- 3. Check AuraName label inside for keywords (green, blue, red, black, purple, yellow, pink, rainbow)
 	local auraNameLabel = container:FindFirstChild("AuraName", true)
 		or container:FindFirstChild("TrailName", true)
 		or container:FindFirstChild("NameLabel", true)
 	if auraNameLabel and auraNameLabel:IsA("TextLabel") and auraNameLabel.Text ~= "" and auraNameLabel.Text ~= "None" then
 		local text = string.lower(string.gsub(auraNameLabel.Text, "%s+", ""))
-		if string.find(text, "yellow") or string.find(text, "opaura") or string.find(text, "op") then
+		if string.find(text, "yellow") or string.find(text, "weekly") then
 			local yellowDef = AuraData.getAura("YellowAura")
 			if yellowDef then
 				return yellowDef
+			end
+		end
+		if string.find(text, "rainbow") or string.find(text, "opaura") or string.find(text, "godly") then
+			local rainbowDef = AuraData.getAura("RainbowAura")
+			if rainbowDef then
+				return rainbowDef
+			end
+		end
+		if string.find(text, "pink") then
+			local pinkDef = AuraData.getAura("PinkAura")
+			if pinkDef then
+				return pinkDef
 			end
 		end
 
@@ -326,7 +350,7 @@ function AurasViewBinder:_bindCard(container: GuiObject, auraDef: AuraData.AuraD
 	end
 
 	if gemPriceLabel then
-		if auraDef.Id ~= "YellowAura" and auraDef.GemCost > 0 then
+		if auraDef.GemCost > 0 then
 			gemPriceLabel.Text = FormatUtil.formatNumber(auraDef.GemCost)
 		end
 	end
@@ -348,15 +372,15 @@ function AurasViewBinder:_bindCard(container: GuiObject, auraDef: AuraData.AuraD
 		table.insert(self._cardConns, conn)
 	end
 
-	-- Connect Gem Buy (Unclickable for YellowAura / Weekly reward)
+	-- Connect Gem Buy (Unclickable for YellowAura / RainbowAura / 0 GemCost items)
 	if gemBuyBtn then
 		local conn = gemBuyBtn.Activated:Connect(function()
 			local profile = self._dataController:GetProfile()
 			if not profile then
 				return
 			end
-			if auraDef.Id == "YellowAura" or auraDef.GemCost <= 0 then
-				return -- Unclickable for weekly reward
+			if auraDef.Id == "YellowAura" or auraDef.Id == "RainbowAura" or auraDef.GemCost <= 0 then
+				return -- Unclickable for exclusive / non-gem items
 			end
 			if profile.Gems < auraDef.GemCost then
 				-- Play wiggle animation on button
@@ -428,7 +452,7 @@ function AurasViewBinder:_updateAllCards(): ()
 		local isEquipped = equippedAura == auraId
 
 		if not isOwned then
-			-- 1. Unowned: Show both Gems button and Robux button, Hide Equip
+			-- 1. Unowned: Keep both GemBuy button (preserving studio text) and Robux button visible, Hide Equip
 			if card.GemBuyBtn then
 				card.GemBuyBtn.Visible = true
 			end

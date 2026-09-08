@@ -407,7 +407,7 @@ function TreadmillService:_awardFixedTickGain(player: Player, config: TreadmillD
 
 	local success, err = pcall(function()
 		local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player)
-			or { ShoeMultiplier = 1.0, TrailMultiplier = 0.0, AuraMultiplier = 1.0 }
+			or { ShoeMultiplier = 1.0, TrailMultiplier = 1.0, AuraMultiplier = 1.0 }
 		local gamepassMult = self._monetizationService and self._monetizationService:GetSpeedMultiplier(player) or 1.0
 
 		-- Multiplier scaling: Rebirths + Shoes + Trails + Auras + Gamepasses

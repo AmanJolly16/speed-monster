@@ -712,19 +712,22 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 	-- 4. Check Wheel Spins
 	elseif productId == MonetizationConfig.DeveloperProducts.ExtraSpins_1.Id and productId > 0 then
 		self._playerDataService:Mutate(player, function(p)
-			p.Wheel.AvailablePaidSpins += 1
+			p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + 1
+			p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
 		end)
 		purchasePayload = { Type = "Spins", Amount = 1, DisplayName = "+1 Wheel Spin" }
 		granted = true
 	elseif productId == MonetizationConfig.DeveloperProducts.ExtraSpins_3.Id and productId > 0 then
 		self._playerDataService:Mutate(player, function(p)
-			p.Wheel.AvailablePaidSpins += 3
+			p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + 3
+			p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
 		end)
 		purchasePayload = { Type = "Spins", Amount = 3, DisplayName = "+3 Wheel Spins" }
 		granted = true
 	elseif productId == MonetizationConfig.DeveloperProducts.ExtraSpins_10.Id and productId > 0 then
 		self._playerDataService:Mutate(player, function(p)
-			p.Wheel.AvailablePaidSpins += 10
+			p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + 10
+			p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
 		end)
 		purchasePayload = { Type = "Spins", Amount = 10, DisplayName = "+10 Wheel Spins" }
 		granted = true
@@ -786,7 +789,8 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 			else
 				-- Generic fallback
 				self._playerDataService:Mutate(player, function(p)
-					p.Wheel.AvailablePaidSpins += 1
+					p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + 1
+					p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
 				end)
 				purchasePayload = { Type = "Spins", Amount = 1, DisplayName = "+1 Wheel Spin" }
 				granted = true
