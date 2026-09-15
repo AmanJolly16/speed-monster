@@ -125,7 +125,7 @@ function RaceService:Start(): ()
 
 			local idleStart = os.clock()
 			while (os.clock() - idleStart) < RaceConfig.RACE_INTERVAL_SECONDS do
-				task.wait(0.5)
+				task.wait(0.1)
 			end
 
 			-- 2. Run the Race Cycle

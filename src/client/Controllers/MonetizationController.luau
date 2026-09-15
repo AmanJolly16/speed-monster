@@ -253,12 +253,24 @@ function MonetizationController:PromptStarterPack(keyOrCardName: string?): ()
 	MarketplaceService:PromptGamePassPurchase(localPlayer, starterId)
 end
 
+function MonetizationController:PromptSpinPack(keyOrCardName: string): ()
+	local spinPack = MonetizationConfig.getSpinPack(keyOrCardName)
+	if spinPack and spinPack.Id and spinPack.Id > 0 then
+		MarketplaceService:PromptProductPurchase(localPlayer, spinPack.Id)
+	else
+		warn(`[MonetizationController] SpinPack ID for '{keyOrCardName}' is not configured or invalid.`)
+	end
+end
+
 function MonetizationController:PromptDevProduct(prodKeyOrCardName: string, categoryHint: string?): ()
 	if categoryHint == "Gems" then
 		self:PromptGemPack(prodKeyOrCardName)
 		return
 	elseif categoryHint == "Boosts" then
 		self:PromptBoostPack(prodKeyOrCardName)
+		return
+	elseif categoryHint == "Spins" then
+		self:PromptSpinPack(prodKeyOrCardName)
 		return
 	elseif categoryHint == "Packs" then
 		self:PromptStarterPack(prodKeyOrCardName)
@@ -268,6 +280,12 @@ function MonetizationController:PromptDevProduct(prodKeyOrCardName: string, cate
 	local lower = string.lower(prodKeyOrCardName)
 	if lower == "starterpack" or lower == "starter_pack" or lower == "starter" then
 		self:PromptStarterPack(prodKeyOrCardName)
+		return
+	end
+
+	local spinPack = MonetizationConfig.getSpinPack(prodKeyOrCardName)
+	if spinPack and spinPack.Id and spinPack.Id > 0 then
+		MarketplaceService:PromptProductPurchase(localPlayer, spinPack.Id)
 		return
 	end
 

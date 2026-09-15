@@ -145,6 +145,17 @@ function ShopViewBinder:Init(): ()
 			self._connections,
 			self._monetizationController.ProductPurchased:Connect(function(productId: number, payload: any)
 				self:_updateUI()
+				-- Spin purchases do not show any popup/banner - spins are silently added to profile
+				if payload and typeof(payload) == "table" and payload.Type == "Spins" then
+					return
+				end
+				if MonetizationConfig.getSpinPackById(productId) then
+					return
+				end
+				if productId == 3712127927 or productId == 3712127967 or productId == 3712128020 or productId == 3712128130 then
+					return
+				end
+
 				if payload and typeof(payload) == "table" then
 					if payload.Type == "Gems" then
 						self:_celebratePurchase("💎 GEMS PURCHASED!", `+{FormatUtil.formatNumber(payload.Amount or 0)} Gems`)
@@ -152,8 +163,6 @@ function ShopViewBinder:Init(): ()
 						self:_celebratePurchase("⚡ 2x BOOST ACTIVATED!", payload.DisplayName or "2x Speed Boost")
 					elseif payload.Type == "StarterPack" then
 						self:_celebratePurchase("⭐ STARTER PACK UNLOCKED!", "+20K Speed, +1K Gems & Turbo Striders!")
-					elseif payload.Type == "Spins" then
-						self:_celebratePurchase("🎡 SPINS PURCHASED!", payload.DisplayName or "+Wheel Spins")
 					else
 						self:_celebratePurchase("🎉 PURCHASE SUCCESSFUL!", payload.DisplayName or "Thank you for your purchase!")
 					end

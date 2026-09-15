@@ -442,6 +442,23 @@ function MonetizationService:_setupPlayerChatCommands(player: Player): ()
 				p.Gems += amount
 			end)
 			print(`[MonetizationService] 🛠️ [DEV COMMAND] Granted {amount} Gems to '{player.Name}'!`)
+		elseif baseWord == "givespins" or baseWord == "spins" or baseWord == "addspins" or baseWord == "spin" then
+			local args = string.split(trimmed, " ")
+			local amount = tonumber(args[2]) or 10
+			self._playerDataService:Mutate(player, function(p)
+				if not p.Wheel then
+					p.Wheel = {
+						NextFreeSpinTimestamp = os.time() + MonetizationConfig.FREE_SPIN_COOLDOWN,
+						AvailableSpins = amount,
+						AvailablePaidSpins = amount,
+						LastFreeSpinTimestamp = os.time(),
+					}
+				else
+					p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + amount
+					p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
+				end
+			end)
+			print(`[MonetizationService] 🛠️ [DEV COMMAND] Granted +{amount} Wheel Spins to '{player.Name}'!`)
 		end
 	end)
 end
@@ -710,27 +727,52 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 		granted = true
 		print(`[MonetizationService] Granted Starter Pack rewards (+{speedGain} Speed, +{gemGain} Gems, VIP Turbo Striders shoe) to '{player.Name}'!`)
 	-- 4. Check Wheel Spins
-	elseif productId == MonetizationConfig.DeveloperProducts.ExtraSpins_1.Id and productId > 0 then
+	elseif MonetizationConfig.getSpinPackById(productId) ~= nil then
+		local spinPackDef = MonetizationConfig.getSpinPackById(productId) :: MonetizationConfig.SpinPackDefinition
 		self._playerDataService:Mutate(player, function(p)
-			p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + 1
-			p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
+			if not p.Wheel then
+				p.Wheel = {
+					NextFreeSpinTimestamp = os.time() + MonetizationConfig.FREE_SPIN_COOLDOWN,
+					AvailableSpins = spinPackDef.Spins,
+					AvailablePaidSpins = spinPackDef.Spins,
+					LastFreeSpinTimestamp = os.time(),
+				}
+			else
+				p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + spinPackDef.Spins
+				p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
+			end
 		end)
-		purchasePayload = { Type = "Spins", Amount = 1, DisplayName = "+1 Wheel Spin" }
+		purchasePayload = { Type = "Spins", Amount = spinPackDef.Spins, DisplayName = spinPackDef.Name }
 		granted = true
-	elseif productId == MonetizationConfig.DeveloperProducts.ExtraSpins_3.Id and productId > 0 then
+		print(`[MonetizationService] Granted +{spinPackDef.Spins} Wheel Spins to '{player.Name}' for purchasing '{spinPackDef.Name}' ({productId})!`)
+	elseif productId == 3712127927 or productId == 3712127967 or productId == 3712128020 or productId == 3712128130 then
+		local spinsAmount = 1
+		if productId == 3712127927 then
+			spinsAmount = 1
+		elseif productId == 3712127967 then
+			spinsAmount = 10
+		elseif productId == 3712128020 then
+			spinsAmount = 25
+		elseif productId == 3712128130 then
+			spinsAmount = 100
+		end
+
 		self._playerDataService:Mutate(player, function(p)
-			p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + 3
-			p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
+			if not p.Wheel then
+				p.Wheel = {
+					NextFreeSpinTimestamp = os.time() + MonetizationConfig.FREE_SPIN_COOLDOWN,
+					AvailableSpins = spinsAmount,
+					AvailablePaidSpins = spinsAmount,
+					LastFreeSpinTimestamp = os.time(),
+				}
+			else
+				p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + spinsAmount
+				p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
+			end
 		end)
-		purchasePayload = { Type = "Spins", Amount = 3, DisplayName = "+3 Wheel Spins" }
+		purchasePayload = { Type = "Spins", Amount = spinsAmount, DisplayName = `+{spinsAmount} Wheel Spins` }
 		granted = true
-	elseif productId == MonetizationConfig.DeveloperProducts.ExtraSpins_10.Id and productId > 0 then
-		self._playerDataService:Mutate(player, function(p)
-			p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + 10
-			p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
-		end)
-		purchasePayload = { Type = "Spins", Amount = 10, DisplayName = "+10 Wheel Spins" }
-		granted = true
+		print(`[MonetizationService] Granted +{spinsAmount} Wheel Spins to '{player.Name}' for purchasing DevProduct {productId}!`)
 	else
 		-- 5. Check Trails Robux DevProduct
 		local matchedTrail: TrailData.TrailDefinition? = nil

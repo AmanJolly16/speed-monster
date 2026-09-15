@@ -46,6 +46,13 @@ export type BoostPackDefinition = {
 	DisplayName: string,
 }
 
+export type SpinPackDefinition = {
+	Id: number,
+	Spins: number,
+	Name: string,
+	CardName: string,
+}
+
 local Gamepasses: { [string]: GamepassDefinition } = {
 	-- Standard canonical keys
 	DoubleGems = { Id = 1964083852, Name = "2x Gems", CardName = "x2Gems", Multiplier = 2.0, Description = "Doubles all gems earned from rewards, wheels, races, and map orbs!" },
@@ -102,10 +109,22 @@ local BoostPacks: { [string]: BoostPackDefinition } = {
 	BoostPack3 = { Id = 3711430860, CardName = "BoostPack3", Type = "Speed", Multiplier = 2.0, Duration = 3600, DisplayName = "2x Speed (60 Mins)" },
 }
 
+local SpinPacks: { [string]: SpinPackDefinition } = {
+	BuySpinButton1 = { Id = 3712127927, Spins = 1, Name = "+1 Wheel Spin", CardName = "BuySpinButton1" },
+	BuySpinButton10 = { Id = 3712127967, Spins = 10, Name = "+10 Wheel Spins", CardName = "BuySpinButton10" },
+	BuySpinButton25 = { Id = 3712128020, Spins = 25, Name = "+25 Wheel Spins", CardName = "BuySpinButton25" },
+	BuySpinButton100 = { Id = 3712128130, Spins = 100, Name = "+100 Wheel Spins", CardName = "BuySpinButton100" },
+}
+
 local DeveloperProducts = {
-	ExtraSpins_1 = { Id = 0, Spins = 1, Name = "+1 Wheel Spin" },
-	ExtraSpins_3 = { Id = 0, Spins = 3, Name = "+3 Wheel Spins" },
-	ExtraSpins_10 = { Id = 0, Spins = 10, Name = "+10 Wheel Spins" },
+	ExtraSpins_1 = { Id = 3712127927, Spins = 1, Name = "+1 Wheel Spin" },
+	ExtraSpins_10 = { Id = 3712127967, Spins = 10, Name = "+10 Wheel Spins" },
+	ExtraSpins_25 = { Id = 3712128020, Spins = 25, Name = "+25 Wheel Spins" },
+	ExtraSpins_100 = { Id = 3712128130, Spins = 100, Name = "+100 Wheel Spins" },
+	BuySpinButton1 = { Id = 3712127927, Spins = 1, Name = "+1 Wheel Spin" },
+	BuySpinButton10 = { Id = 3712127967, Spins = 10, Name = "+10 Wheel Spins" },
+	BuySpinButton25 = { Id = 3712128020, Spins = 25, Name = "+25 Wheel Spins" },
+	BuySpinButton100 = { Id = 3712128130, Spins = 100, Name = "+100 Wheel Spins" },
 	GemPack_Small = { Id = 0, Gems = 1000, Name = "1,000 Gems" },
 	GemPack_Medium = { Id = 0, Gems = 4000, Name = "4,000 Gems" },
 	GemPack_Large = { Id = 0, Gems = 30000, Name = "30,000 Gems" },
@@ -191,6 +210,7 @@ local MonetizationConfig = {
 	Gamepasses = Gamepasses,
 	GemPacks = GemPacks,
 	BoostPacks = BoostPacks,
+	SpinPacks = SpinPacks,
 	DeveloperProducts = DeveloperProducts,
 	WheelPrizes = WheelPrizes,
 	StarterPack = {
@@ -270,6 +290,42 @@ function MonetizationConfig.getBoostPack(keyOrCardName: string): BoostPackDefini
 		end
 	end
 
+	return nil
+end
+
+function MonetizationConfig.getSpinPack(keyOrCardName: string): SpinPackDefinition?
+	if SpinPacks[keyOrCardName] then
+		return SpinPacks[keyOrCardName]
+	end
+	local lower = string.lower(keyOrCardName)
+	for k, v in pairs(SpinPacks) do
+		if string.lower(k) == lower or (v.CardName and string.lower(v.CardName) == lower) then
+			return v
+		end
+	end
+
+	-- Smart number extraction (e.g. "Spin1", "1", "10", "Spin 25", "BuySpinButton100")
+	local numStr = string.match(keyOrCardName, "%d+")
+	if numStr then
+		local num = tonumber(numStr)
+		if num then
+			for _, v in pairs(SpinPacks) do
+				if v.Spins == num then
+					return v
+				end
+			end
+		end
+	end
+
+	return nil
+end
+
+function MonetizationConfig.getSpinPackById(id: number): SpinPackDefinition?
+	for _, v in pairs(SpinPacks) do
+		if v.Id == id then
+			return v
+		end
+	end
 	return nil
 end
 

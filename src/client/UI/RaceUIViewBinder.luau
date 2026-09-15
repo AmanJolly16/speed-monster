@@ -123,6 +123,7 @@ function RaceUIViewBinder:_attemptBind(): ()
 			self._raceTimerAndProgress = timerAndProgress
 			self._raceInProgress = timerAndProgress:FindFirstChild("RaceInProgress", true) :: TextLabel?
 			self._raceTimer = timerAndProgress:FindFirstChild("RaceTimer", true) :: TextLabel?
+			timerAndProgress.Visible = true
 			print("[RaceUIViewBinder] Bound RaceTimerAndRaceInProgress:", timerAndProgress:GetFullName(), "TimerLabel:", self._raceTimer)
 		end
 	end
@@ -155,8 +156,16 @@ function RaceUIViewBinder:_wireInviteButtons(): ()
 				if self._raceMapAndJoin then
 					self._raceMapAndJoin.Visible = false
 				end
-				-- Immediately display "Race in progress..." on screen
-				self:_showRaceInProgress()
+				if self._raceTimerAndProgress then
+					self._raceTimerAndProgress.Visible = true
+				end
+				if self._raceTimer then
+					self._raceTimer.Visible = true
+					self._raceTimer.Text = "Race starting soon..."
+				end
+				if self._raceInProgress then
+					self._raceInProgress.Visible = false
+				end
 			end)
 		)
 	end
@@ -199,7 +208,6 @@ function RaceUIViewBinder:_onIdleStarted(duration: number, nextMapName: string):
 	local startTime = os.clock()
 
 	self._activeSpectatorThread = task.spawn(function()
-		print(`[RaceUIViewBinder] Starting spectator countdown loop for {duration} seconds...`)
 		while true do
 			local elapsed = os.clock() - startTime
 			local remaining = math.max(0, math.ceil(duration - elapsed))
@@ -212,16 +220,18 @@ function RaceUIViewBinder:_onIdleStarted(duration: number, nextMapName: string):
 			end
 			if self._raceTimer then
 				self._raceTimer.Visible = true
-				self._raceTimer.Text = `Race starting in {remaining}...`
+				if remaining > 0 then
+					self._raceTimer.Text = `Race starting in {remaining}...`
+				else
+					self._raceTimer.Text = "Race starting soon..."
+				end
 			end
 
 			if remaining <= 0 then
-				print("[RaceUIViewBinder] Spectator countdown reached 0 -> Switching to 'Race in progress...'")
-				self:_showRaceInProgress()
 				break
 			end
 
-			task.wait(0.25)
+			task.wait(0.2)
 		end
 	end)
 end
@@ -233,8 +243,16 @@ function RaceUIViewBinder:_onInviteStarted(duration: number, mapName: string): (
 	self:_cancelCountdownThread()
 	self:_cleanupCenterCountdown()
 
-	-- As soon as the starting timer ends, switch status box to "Race in progress..."
-	self:_showRaceInProgress()
+	-- Keep RaceTimerAndRaceInProgress ALWAYS visible even when invite modal is displayed
+	if self._raceTimerAndProgress then
+		self._raceTimerAndProgress.Visible = true
+	end
+	if self._raceInProgress then
+		self._raceInProgress.Visible = false
+	end
+	if self._raceTimer then
+		self._raceTimer.Visible = true
+	end
 
 	if self._raceMapAndJoin then
 		if self._yesRaceButton then
@@ -253,6 +271,23 @@ function RaceUIViewBinder:_onInviteStarted(duration: number, mapName: string): (
 			local elapsed = os.clock() - startTime
 			local remaining = math.max(0, math.ceil(duration - elapsed))
 
+			-- Update the top RaceTimer bar simultaneously
+			if self._raceTimerAndProgress then
+				self._raceTimerAndProgress.Visible = true
+			end
+			if self._raceInProgress then
+				self._raceInProgress.Visible = false
+			end
+			if self._raceTimer then
+				self._raceTimer.Visible = true
+				if remaining > 0 then
+					self._raceTimer.Text = `Race starting in {remaining}...`
+				else
+					self._raceTimer.Text = "Race starting soon..."
+				end
+			end
+
+			-- Update modal prompt
 			if self._racePrompt then
 				if self._raceController:IsJoined() then
 					self._racePrompt.Text = `Joined! Waiting for race on {mapName}...  ({remaining})`
@@ -265,7 +300,7 @@ function RaceUIViewBinder:_onInviteStarted(duration: number, mapName: string): (
 				break
 			end
 
-			task.wait(0.25)
+			task.wait(0.2)
 		end
 
 		if self._raceMapAndJoin then
@@ -283,12 +318,29 @@ function RaceUIViewBinder:_onCountdownStarted(duration: number, mapName: string)
 		self._raceMapAndJoin.Visible = false
 	end
 
-	-- Always maintain "Race in progress..." in the status bar
-	self:_showRaceInProgress()
+	if self._raceTimerAndProgress then
+		self._raceTimerAndProgress.Visible = true
+	end
 
 	if self._raceController:IsJoined() then
 		-- RACER: Show procedural Center-Screen Countdown (5 -> 4 -> 3 -> 2 -> 1 -> GO!)
 		self:_spawnCenterCountdown(duration)
+		if self._raceTimer then
+			self._raceTimer.Visible = true
+			self._raceTimer.Text = "Starting in a moment..."
+		end
+		if self._raceInProgress then
+			self._raceInProgress.Visible = false
+		end
+	else
+		-- SPECTATOR: Show "Race starting soon..." in status box
+		if self._raceTimer then
+			self._raceTimer.Visible = true
+			self._raceTimer.Text = "Starting in a moment..."
+		end
+		if self._raceInProgress then
+			self._raceInProgress.Visible = false
+		end
 	end
 end
 

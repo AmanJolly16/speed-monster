@@ -16,6 +16,7 @@
     - Automatic server reward payouts (Full Rebirth with speed reset, Auras, Speed, Gems) and victory celebrations.
 ]]
 
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -30,6 +31,13 @@ local NotificationBadgeUtil = require(script.Parent.NotificationBadgeUtil)
 local localPlayer = Players.LocalPlayer
 
 type WheelPrize = MonetizationConfig.WheelPrize
+
+local SPIN_PURCHASE_BUTTONS = {
+	{ Name = "BuySpinButton1", ProductId = 3712127927, Spins = 1 },
+	{ Name = "BuySpinButton10", ProductId = 3712127967, Spins = 10 },
+	{ Name = "BuySpinButton25", ProductId = 3712128020, Spins = 25 },
+	{ Name = "BuySpinButton100", ProductId = 3712128130, Spins = 100 },
+}
 
 local WheelViewBinder = {}
 WheelViewBinder.__index = WheelViewBinder
@@ -52,6 +60,8 @@ function WheelViewBinder.new(dataController: any, wheelController: any)
 	self._spinBtnConn = nil :: RBXScriptConnection?
 	self._exitButton = nil :: GuiButton?
 	self._exitBtnConn = nil :: RBXScriptConnection?
+	self._buySpinButtons = {} :: { [string]: GuiButton }
+	self._buySpinConns = {} :: { [string]: RBXScriptConnection }
 	self._timerForNextWheel = nil :: TextLabel?
 	self._amountOfSpins = nil :: TextLabel?
 	self._spinsCountLabel = nil :: TextLabel?
@@ -89,6 +99,10 @@ function WheelViewBinder:Init(): ()
 				or descendant.Name == "WheelPointer"
 				or descendant.Name == "SpinButton"
 				or descendant.Name == "ExitButton"
+				or descendant.Name == "BuySpinButton1"
+				or descendant.Name == "BuySpinButton10"
+				or descendant.Name == "BuySpinButton25"
+				or descendant.Name == "BuySpinButton100"
 				or descendant.Name == "TimerForNextWheel"
 				or descendant.Name == "AmountOfSpins"
 				or descendant.Name == "RewardsPopUpWheel"
@@ -278,6 +292,26 @@ function WheelViewBinder:_bindUI(): ()
 			self._exitBtnConn = exitBtn.Activated:Connect(function()
 				self:_closeModal()
 			end)
+		end
+
+		-- Buy Extra Spins Buttons (BuySpinButton1, BuySpinButton10, BuySpinButton25, BuySpinButton100)
+		for _, btnConfig in ipairs(SPIN_PURCHASE_BUTTONS) do
+			local buyBtn = wheelGui:FindFirstChild(btnConfig.Name, true) :: GuiButton?
+			if not buyBtn and innerFrame then
+				buyBtn = innerFrame:FindFirstChild(btnConfig.Name, true) :: GuiButton?
+			end
+
+			if buyBtn and buyBtn:IsA("GuiButton") and self._buySpinButtons[btnConfig.Name] ~= buyBtn then
+				self._buySpinButtons[btnConfig.Name] = buyBtn
+				if self._buySpinConns[btnConfig.Name] then
+					self._buySpinConns[btnConfig.Name]:Disconnect()
+				end
+				self._buySpinConns[btnConfig.Name] = buyBtn.Activated:Connect(function()
+					SoundUtil.playSound("ClickOnUi")
+					print(`[WheelViewBinder] Prompting purchase of {btnConfig.Spins} spins (Product ID {btnConfig.ProductId})...`)
+					MarketplaceService:PromptProductPurchase(localPlayer, btnConfig.ProductId)
+				end)
+			end
 		end
 
 		-- Studio Exact Labels: TimerForNextWheel & AmountOfSpins (Wheel -> Frame -> Frame -> TimerForNextWheel / AmountOfSpins)
@@ -889,6 +923,10 @@ function WheelViewBinder:Destroy(): ()
 	if self._openButtonConn then
 		self._openButtonConn:Disconnect()
 	end
+	for _, conn in pairs(self._buySpinConns) do
+		conn:Disconnect()
+	end
+	table.clear(self._buySpinConns)
 end
 
 return WheelViewBinder
