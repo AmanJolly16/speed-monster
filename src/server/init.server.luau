@@ -26,6 +26,7 @@ local QuestServiceModule = require(ServicesFolder:WaitForChild("QuestService") :
 local DayNightServiceModule = require(ServicesFolder:WaitForChild("DayNightService") :: ModuleScript)
 local LeaderboardServiceModule = require(ServicesFolder:WaitForChild("LeaderboardService") :: ModuleScript)
 local CodeServiceModule = require(ServicesFolder:WaitForChild("CodeService") :: ModuleScript)
+local BadgeServiceModule = require(ServicesFolder:WaitForChild("BadgeService") :: ModuleScript)
 
 local ShoePadHandlerModule = require(HandlersFolder:WaitForChild("ShoePadHandler") :: ModuleScript)
 
@@ -56,6 +57,7 @@ local questService = QuestServiceModule.new(
 	chestService
 )
 local leaderboardService = LeaderboardServiceModule.new(playerDataService)
+local badgeService = BadgeServiceModule.new(playerDataService, rebirthService)
 
 local shoePadHandler = ShoePadHandlerModule.new(equipmentService)
 
@@ -76,6 +78,7 @@ local modules = {
 	dayNightService,
 	questService,
 	leaderboardService,
+	badgeService,
 	shoePadHandler,
 }
 

@@ -49,7 +49,6 @@ function ShoePadController.new(dataController: any, monetizationController: any?
 	self._monetizationController = monetizationController
 	self._stations = {} :: { [number]: ShoeStation } -- [Index 1..10]
 	self._connections = {} :: { RBXScriptConnection }
-	self._activeToastGui = nil :: GuiObject?
 	self._currentOccupiedIndex = nil :: number? -- Station index the player is currently standing inside
 	self._armed = true -- Arm flag: must step off before triggering next toggle
 
@@ -329,13 +328,6 @@ function ShoePadController:_triggerShoeAction(shoeDef: ShoeData.ShoeDefinition):
 		if not isOwned then
 			print(`[ShoePadController] 💎 Pad touched: {shoeDef.DisplayName} is Starter Pack VIP Robux shoe.`)
 			SoundUtil.playSound("ClickOnUi", 0.4)
-			self:_showColorfulToast({
-				Tag = "💎 STARTER PACK EXCLUSIVE",
-				Title = `{shoeDef.DisplayName} ({shoeDef.Multiplier}x Multiplier) - Unlocks in Starter Pack!`,
-				Icon = "💎",
-				GradientColor0 = Color3.fromRGB(240, 160, 0),
-				GradientColor1 = Color3.fromRGB(255, 210, 40),
-			})
 
 			-- Prompt Starter Pack Confirmation
 			if self._monetizationController then
@@ -350,13 +342,6 @@ function ShoePadController:_triggerShoeAction(shoeDef: ShoeData.ShoeDefinition):
 	elseif profile.Speed < shoeDef.RequiredSpeed then
 		print(`[ShoePadController] 🔒 Pad touched: {shoeDef.DisplayName} locked (requires {shoeDef.RequiredSpeed} Speed).`)
 		SoundUtil.playSound("ClickOnUi", 0.4)
-		self:_showColorfulToast({
-			Tag = "🔒 SHOE LOCKED",
-			Title = `Requires {FormatUtil.formatNumber(shoeDef.RequiredSpeed)} Speed for {shoeDef.DisplayName}! (You have {FormatUtil.formatNumber(profile.Speed)})`,
-			Icon = "🔒",
-			GradientColor0 = Color3.fromRGB(225, 45, 65),
-			GradientColor1 = Color3.fromRGB(255, 90, 110),
-		})
 		return
 	end
 
@@ -377,177 +362,10 @@ function ShoePadController:_triggerShoeAction(shoeDef: ShoeData.ShoeDefinition):
 			else
 				print(`[ShoePadController] 🛑 Successfully unequipped {shoeDef.DisplayName}.`)
 				SoundUtil.playSound("ClickOnUi", 0.2)
-				self:_showColorfulToast({
-					Tag = "👟 SHOE UNEQUIPPED",
-					Title = `Unequipped {shoeDef.DisplayName} (Reverted to Default).`,
-					Icon = "👟",
-					GradientColor0 = Color3.fromRGB(0, 130, 225),
-					GradientColor1 = Color3.fromRGB(40, 185, 255),
-				})
 			end
 
 			self:_refreshAllPadColors()
 			self.ShoeToggled:Fire(response.action or "equip", shoeDef.Id)
-		end
-	end)
-end
-
-type ColorfulToastConfig = {
-	Tag: string,
-	Title: string,
-	Icon: string,
-	GradientColor0: Color3,
-	GradientColor1: Color3,
-}
-
---[[
-    Displays a vibrant, colorful, game-styled gradient pill toast notification.
-]]
-function ShoePadController:_showColorfulToast(toast: ColorfulToastConfig): ()
-	local playerGui = localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
-	if not playerGui then
-		return
-	end
-
-	local feedbackGui = playerGui:FindFirstChild("SpeedMonsterFeedbackGui") :: ScreenGui?
-	if not feedbackGui then
-		local newGui = Instance.new("ScreenGui")
-		newGui.Name = "SpeedMonsterFeedbackGui"
-		newGui.ResetOnSpawn = false
-		newGui.DisplayOrder = 999
-		newGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-		newGui.IgnoreGuiInset = true
-		newGui.Enabled = true
-		newGui.Parent = playerGui
-		feedbackGui = newGui
-	end
-
-	feedbackGui.Enabled = true
-
-	-- Cleanup previous active toast
-	if self._activeToastGui and self._activeToastGui.Parent then
-		self._activeToastGui:Destroy()
-		self._activeToastGui = nil
-	end
-
-	local card = Instance.new("Frame")
-	card.Name = "ShoeToastCard"
-	card.AnchorPoint = Vector2.new(0.5, 0.5)
-	card.Position = UDim2.new(0.5, 0, 0.79, 0)
-	card.Size = UDim2.new(0, 440, 0, 52)
-	card.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	card.BackgroundTransparency = 0.0
-	card.ZIndex = 250
-	card.Parent = feedbackGui
-	self._activeToastGui = card
-
-	local gradient = Instance.new("UIGradient")
-	gradient.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, toast.GradientColor0),
-		ColorSequenceKeypoint.new(1, toast.GradientColor1),
-	})
-	gradient.Rotation = 45
-	gradient.Parent = card
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 14)
-	corner.Parent = card
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 2.5
-	stroke.Color = Color3.fromRGB(255, 255, 255)
-	stroke.Transparency = 0.25
-	stroke.Parent = card
-
-	-- Left Translucent Icon Badge
-	local iconBadge = Instance.new("Frame")
-	iconBadge.Name = "IconBadge"
-	iconBadge.Size = UDim2.new(0, 36, 0, 36)
-	iconBadge.Position = UDim2.new(0, 8, 0.5, -18)
-	iconBadge.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	iconBadge.BackgroundTransparency = 0.78
-	iconBadge.ZIndex = 251
-	iconBadge.Parent = card
-
-	local iconCorner = Instance.new("UICorner")
-	iconCorner.CornerRadius = UDim.new(1, 0)
-	iconCorner.Parent = iconBadge
-
-	local iconLabel = Instance.new("TextLabel")
-	iconLabel.Size = UDim2.new(1, 0, 1, 0)
-	iconLabel.BackgroundTransparency = 1
-	iconLabel.Font = Enum.Font.FredokaOne
-	iconLabel.TextScaled = true
-	iconLabel.Text = toast.Icon
-	iconLabel.ZIndex = 252
-	iconLabel.Parent = iconBadge
-
-	-- Text Container
-	local textContainer = Instance.new("Frame")
-	textContainer.Name = "TextContainer"
-	textContainer.Position = UDim2.new(0, 52, 0, 5)
-	textContainer.Size = UDim2.new(1, -60, 1, -10)
-	textContainer.BackgroundTransparency = 1
-	textContainer.ZIndex = 251
-	textContainer.Parent = card
-
-	-- Top Tag
-	local tagLabel = Instance.new("TextLabel")
-	tagLabel.Name = "TagLabel"
-	tagLabel.Size = UDim2.new(1, 0, 0, 15)
-	tagLabel.Position = UDim2.new(0, 0, 0, 0)
-	tagLabel.BackgroundTransparency = 1
-	tagLabel.Font = Enum.Font.FredokaOne
-	tagLabel.TextSize = 11
-	tagLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-	tagLabel.TextTransparency = 0.05
-	tagLabel.TextXAlignment = Enum.TextXAlignment.Left
-	tagLabel.Text = string.upper(toast.Tag)
-	tagLabel.ZIndex = 252
-	tagLabel.Parent = textContainer
-
-	-- Main Message
-	local titleLabel = Instance.new("TextLabel")
-	titleLabel.Name = "TitleLabel"
-	titleLabel.Size = UDim2.new(1, 0, 0, 22)
-	titleLabel.Position = UDim2.new(0, 0, 0, 16)
-	titleLabel.BackgroundTransparency = 1
-	titleLabel.Font = Enum.Font.FredokaOne
-	titleLabel.TextSize = 15
-	titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-	titleLabel.Text = toast.Title
-	titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
-	titleLabel.ZIndex = 252
-	titleLabel.Parent = textContainer
-
-	local textStroke = Instance.new("UIStroke")
-	textStroke.Thickness = 1.8
-	textStroke.Color = Color3.fromRGB(15, 20, 30)
-	textStroke.Transparency = 0.65
-	textStroke.Parent = titleLabel
-
-	local uiScale = Instance.new("UIScale")
-	uiScale.Scale = 0.3
-	uiScale.Parent = card
-
-	local popTween = TweenService:Create(uiScale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Scale = 1.0,
-	})
-	popTween:Play()
-
-	task.delay(3.0, function()
-		if card and card.Parent then
-			local fadeTween = TweenService:Create(uiScale, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-				Scale = 0.05,
-			})
-			fadeTween:Play()
-			fadeTween.Completed:Once(function()
-				card:Destroy()
-				if self._activeToastGui == card then
-					self._activeToastGui = nil
-				end
-			end)
 		end
 	end)
 end

@@ -32,7 +32,7 @@ export type PlaytimeTier = {
 -- Set to `true` for 5-minute daily reset and 1m-increment timed rewards (1m, 2m, 3m... 8m)
 -- Set to `false` for standard 24-hour daily reset and standard timed rewards (1m, 3m, 5m, 10m, 15m, 25m, 40m, 60m)
 -- =========================================================
-local USE_TEST_TIMERS = true
+local USE_TEST_TIMERS = false
 
 -- 7-Day First-Time Daily Rewards
 local DailyRewards: { DailyReward } = {
