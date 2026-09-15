@@ -35,6 +35,7 @@ local ChestRewardViewBinderModule = require(UIFolder:WaitForChild("ChestRewardVi
 local SettingsViewBinderModule = require(UIFolder:WaitForChild("SettingsViewBinder") :: ModuleScript)
 local PurchaseConfirmationViewBinderModule = require(UIFolder:WaitForChild("PurchaseConfirmationViewBinder") :: ModuleScript)
 local PremiumBenefitsViewBinderModule = require(UIFolder:WaitForChild("PremiumBenefitsViewBinder") :: ModuleScript)
+local HelpViewBinderModule = require(UIFolder:WaitForChild("HelpViewBinder") :: ModuleScript)
 
 local UIController = {}
 UIController.__index = UIController
@@ -85,6 +86,7 @@ function UIController.new(
 	self._settingsBinder = SettingsViewBinderModule.new(dataController, settingsController)
 	self._purchaseConfirmationBinder = PurchaseConfirmationViewBinderModule.new(dataController, monetizationController)
 	self._premiumBenefitsBinder = PremiumBenefitsViewBinderModule.new(dataController, monetizationController)
+	self._helpBinder = HelpViewBinderModule.new()
 
 	-- Inject PurchaseConfirmationBinder into MonetizationController
 	if monetizationController and typeof(monetizationController.SetPurchaseConfirmationBinder) == "function" then
@@ -127,6 +129,7 @@ function UIController:Init(): ()
 	self._settingsBinder:Init()
 	self._purchaseConfirmationBinder:Init()
 	self._premiumBenefitsBinder:Init()
+	self._helpBinder:Init()
 
 	-- Global button click sound handler (plays ClickOnUi for any GuiButton in PlayerGui)
 	self:_setupGlobalButtonClickSounds()
@@ -179,7 +182,8 @@ function UIController:Start(): ()
 	self._chestRewardBinder:Start()
 	self._settingsBinder:Start()
 	self._premiumBenefitsBinder:Start()
-	print("[UIController] Initialized HUD, Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards, Robux Shop, Teleport Confirm, Chest Rewards, Step Feedback, Milestone Popups, Settings, Race, Leaderboard, and Premium Benefits view binders.")
+	self._helpBinder:Start()
+	print("[UIController] Initialized HUD, Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards, Robux Shop, Teleport Confirm, Chest Rewards, Step Feedback, Milestone Popups, Settings, Race, Leaderboard, Premium Benefits, and Help view binders.")
 end
 
 --[[
@@ -269,6 +273,14 @@ function UIController:_onCharacterRespawned(): ()
 			self._premiumBenefitsBinder:_updateUI()
 		end
 	end
+	if self._helpBinder then
+		if typeof(self._helpBinder._bindUI) == "function" then
+			self._helpBinder:_bindUI()
+		end
+		if typeof(self._helpBinder._renderPage) == "function" then
+			self._helpBinder:_renderPage()
+		end
+	end
 
 	self:_setupGlobalButtonClickSounds()
 end
@@ -338,6 +350,7 @@ function UIController:Destroy(): ()
 	self._chestRewardBinder:Destroy()
 	self._settingsBinder:Destroy()
 	self._premiumBenefitsBinder:Destroy()
+	self._helpBinder:Destroy()
 end
 
 return UIController

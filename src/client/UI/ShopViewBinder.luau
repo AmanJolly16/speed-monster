@@ -51,6 +51,10 @@ function ShopViewBinder.new(dataController: any, monetizationController: any)
 	self._extraInventoryButton = nil :: GuiButton?
 	self._extraInventoryConn = nil :: RBXScriptConnection?
 
+	-- Speed Purchase HUD Buttons (in BottomPanel -> Bottom -> SpeedPurchaseButton1..3)
+	self._speedPurchaseButtons = {} :: { [number]: GuiButton }
+	self._speedPurchaseConns = {} :: { [number]: RBXScriptConnection }
+
 	self._screenGui = nil :: ScreenGui?
 	self._modalFrame = nil :: GuiObject?
 	self._exitButton = nil :: GuiButton?
@@ -553,6 +557,28 @@ function ShopViewBinder:_attemptBind(): ()
 			end
 		end
 	end
+
+	-- 8. Discover and bind SpeedPurchaseButton1, SpeedPurchaseButton2, SpeedPurchaseButton3 in BottomPanel -> Bottom
+	for i = 1, 3 do
+		local btnName = `SpeedPurchaseButton{i}`
+		local btnObj = playerGui:FindFirstChild(btnName, true) :: GuiObject?
+		if btnObj and btnObj:IsA("GuiObject") then
+			local clickTarget: GuiObject = findClickableButton(btnObj) or btnObj
+			local btn = (clickTarget:IsA("GuiButton") and clickTarget or (btnObj:IsA("GuiButton") and btnObj or nil)) :: GuiButton?
+			if btn and self._speedPurchaseButtons[i] ~= btn then
+				self._speedPurchaseButtons[i] = btn
+				if self._speedPurchaseConns[i] then
+					self._speedPurchaseConns[i]:Disconnect()
+				end
+				self._speedPurchaseConns[i] = btn.Activated:Connect(function()
+					SoundUtil.playSound("ClickOnUi")
+					if self._monetizationController then
+						self._monetizationController:OpenPurchaseConfirmation(btnName, "Speed")
+					end
+				end)
+			end
+		end
+	end
 end
 
 --[[
@@ -815,109 +841,6 @@ function ShopViewBinder:_updateStarterPackButton(): ()
 	if self._starterPackBadge and self._starterPackBadge.Parent and self._starterPackBadge ~= self._starterPackButton then
 		NotificationBadgeUtil.update(self._starterPackBadge, isEligible)
 	end
-end
-
---[[
-    Plays purchase celebration popup banner feedback.
-]]
-function ShopViewBinder:_celebratePurchase(titleText: string, subText: string): ()
-	SoundUtil.playSound("ClaimingHoop", 1.0)
-
-	local playerGui = self._playerGui or localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
-	if not playerGui then
-		return
-	end
-
-	local feedbackGui = playerGui:FindFirstChild("SpeedMonsterFeedbackGui") :: ScreenGui?
-	if not feedbackGui then
-		local newGui = Instance.new("ScreenGui")
-		newGui.Name = "SpeedMonsterFeedbackGui"
-		newGui.ResetOnSpawn = false
-		newGui.DisplayOrder = 999
-		newGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-		newGui.IgnoreGuiInset = true
-		newGui.Enabled = true
-		newGui.Parent = playerGui
-		feedbackGui = newGui
-	end
-
-	feedbackGui.Enabled = true
-
-	local container = feedbackGui:FindFirstChild("StepFeedbackContainer") :: Frame?
-	if not container then
-		local newContainer = Instance.new("Frame")
-		newContainer.Name = "StepFeedbackContainer"
-		newContainer.Size = UDim2.new(1, 0, 1, 0)
-		newContainer.BackgroundTransparency = 1
-		newContainer.ZIndex = 250
-		newContainer.Parent = feedbackGui
-		container = newContainer
-	end
-
-	local banner = Instance.new("Frame")
-	banner.Name = "PurchaseWinBanner"
-	banner.AnchorPoint = Vector2.new(0.5, 0.5)
-	banner.Position = UDim2.new(0.5, 0, 0.42, 0)
-	banner.Size = UDim2.new(0, 360, 0, 95)
-	banner.BackgroundColor3 = Color3.fromRGB(20, 20, 32)
-	banner.ZIndex = 260
-	banner.Parent = container
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 20)
-	corner.Parent = banner
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 4
-	stroke.Color = Color3.fromRGB(241, 196, 15)
-	stroke.Parent = banner
-
-	local titleLabel = Instance.new("TextLabel")
-	titleLabel.Size = UDim2.new(1, 0, 0, 32)
-	titleLabel.Position = UDim2.new(0, 0, 0, 10)
-	titleLabel.BackgroundTransparency = 1
-	titleLabel.Font = Enum.Font.FredokaOne
-	titleLabel.Text = titleText
-	titleLabel.TextScaled = true
-	titleLabel.TextColor3 = Color3.fromRGB(255, 215, 0)
-	titleLabel.ZIndex = 261
-	titleLabel.Parent = banner
-
-	local subLabel = Instance.new("TextLabel")
-	subLabel.Size = UDim2.new(1, 0, 0, 36)
-	subLabel.Position = UDim2.new(0, 0, 0, 46)
-	subLabel.BackgroundTransparency = 1
-	subLabel.Font = Enum.Font.FredokaOne
-	subLabel.Text = subText
-	subLabel.TextScaled = true
-	subLabel.TextColor3 = Color3.fromRGB(46, 204, 113)
-	subLabel.ZIndex = 261
-	subLabel.Parent = banner
-
-	local uiScale = Instance.new("UIScale")
-	uiScale.Scale = 0.2
-	uiScale.Parent = banner
-
-	TweenService:Create(uiScale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Scale = 1.2,
-	}):Play()
-
-	task.delay(2.5, function()
-		if not banner or not banner.Parent then
-			return
-		end
-		local fadeTween = TweenService:Create(banner, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-			BackgroundTransparency = 1,
-		})
-		TweenService:Create(stroke, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1 }):Play()
-		TweenService:Create(titleLabel, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1 }):Play()
-		TweenService:Create(subLabel, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1 }):Play()
-
-		fadeTween:Play()
-		fadeTween.Completed:Once(function()
-			banner:Destroy()
-		end)
-	end)
 end
 
 function ShopViewBinder:Destroy(): ()

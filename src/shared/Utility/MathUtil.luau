@@ -96,23 +96,73 @@ end
     Level 1 -> 0 speed (needs 100 speed to reach Level 2)
     Level 2 -> 100 speed (needs 115 speed to reach Level 3)
     Level 3 -> 215 speed (needs 132 speed to reach Level 4)
-    Progression: 1.15x requirement per level.
-    Formula: TotalSpeed(level) = Base * ((Growth^(level - 1) - 1) / (Growth - 1))
+    Hybrid / Piecewise curve:
+      - Levels 1 to 75: 1.15x requirement per level (BASE_LEVEL_XP = 100)
+      - Levels 76+: 1.13x requirement per level
 ]]
 function MathUtil.calculateSpeedRequiredForLevel(level: number): number
 	if level <= 1 then
 		return 0
 	end
-	local growth = GameConfig.LEVEL_MULTIPLIER or 1.15
+
 	local base = GameConfig.BASE_LEVEL_XP or 100
-	local total = base * ((growth ^ (level - 1) - 1) / (growth - 1))
+	local g1 = GameConfig.LEVEL_MULTIPLIER_EARLY or 1.15
+	local g2 = GameConfig.LEVEL_MULTIPLIER_LATE or 1.13
+	local threshold = GameConfig.LEVEL_TIER_THRESHOLD or 75
+
+	if level <= threshold then
+		local total = base * ((g1 ^ (level - 1) - 1) / (g1 - 1))
+		return math.ceil(total)
+	end
+
+	local sThreshold = base * ((g1 ^ (threshold - 1) - 1) / (g1 - 1))
+	local stepThreshold = base * (g1 ^ (threshold - 1))
+	local delta = level - threshold
+	local total = sThreshold + (stepThreshold * ((g2 ^ delta - 1) / (g2 - 1)))
 	return math.ceil(total)
+end
+
+--[[
+    Calculates base step intervals earned from accumulated speed.
+    Internal helper ensuring exact mathematical synchronization with calculateSpeedRequiredForLevel.
+]]
+local function getBaseStepsFromSpeed(speedStat: number): number
+	local base = GameConfig.BASE_LEVEL_XP or 100
+	if speedStat < base then
+		return 0
+	end
+
+	local g1 = GameConfig.LEVEL_MULTIPLIER_EARLY or 1.15
+	local g2 = GameConfig.LEVEL_MULTIPLIER_LATE or 1.13
+	local threshold = GameConfig.LEVEL_TIER_THRESHOLD or 75
+	local sThreshold = MathUtil.calculateSpeedRequiredForLevel(threshold)
+
+	local steps: number
+	if speedStat < sThreshold then
+		local ratio = ((g1 - 1) * speedStat / base) + 1
+		steps = math.floor(math.log(ratio) / math.log(g1))
+	else
+		local excess = speedStat - sThreshold
+		local stepThreshold = base * (g1 ^ (threshold - 1))
+		local ratio = ((g2 - 1) * excess / stepThreshold) + 1
+		steps = (threshold - 1) + math.floor(math.log(ratio) / math.log(g2))
+	end
+
+	-- Boundary correction: ensure MathUtil.calculateSpeedRequiredForLevel(steps + 1) <= speedStat < MathUtil.calculateSpeedRequiredForLevel(steps + 2)
+	while steps > 0 and MathUtil.calculateSpeedRequiredForLevel(steps + 1) > speedStat do
+		steps -= 1
+	end
+	while MathUtil.calculateSpeedRequiredForLevel(steps + 2) <= speedStat do
+		steps += 1
+	end
+
+	return steps
 end
 
 --[[
     Calculates current level given a total accumulated speed stat, capped at maxLevel
     (or uncapped if player owns UnlimitedLevels game pass).
-    Supports DoubleLevels game pass (+2 levels awarded per step interval: Level 1 -> 3 -> 5 -> 7 ... -> 25).
+    Supports DoubleLevels game pass (+2 levels awarded per step interval: Level 1 -> 3 -> 5 -> 7 ...).
 ]]
 function MathUtil.calculateLevelFromSpeed(
 	speedStat: number,
@@ -120,16 +170,9 @@ function MathUtil.calculateLevelFromSpeed(
 	hasUnlimitedLevels: boolean?,
 	hasDoubleLevels: boolean?
 ): number
-	local base = GameConfig.BASE_LEVEL_XP or 100
-	if speedStat < base then
-		return 1
-	end
-
-	local growth = GameConfig.LEVEL_MULTIPLIER or 1.15
-	local ratio = ((growth - 1) * speedStat / base) + 1
-
-	local baseSteps = math.floor((math.log(ratio) / math.log(growth)) + 1e-4)
+	local baseSteps = getBaseStepsFromSpeed(speedStat)
 	local estimatedLevel: number
+
 	if hasDoubleLevels == true then
 		-- Each single step interval awards +2 levels (Level 1 -> 3 -> 5 -> 7 ...)
 		estimatedLevel = 1 + (baseSteps * 2)

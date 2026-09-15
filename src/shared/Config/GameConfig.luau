@@ -30,9 +30,12 @@ local GameConfig = {
 	MAX_FOV = 105,
 	FOV_TWEEN_TIME = 0.35,
 
-	-- Leveling Formula Constants (1.15x requirement per level, rebirth every 25 levels)
+	-- Leveling Formula Constants (Hybrid: 1.15x for Levels 1–75, 1.13x for Levels 76+)
 	BASE_LEVEL_XP = 100,
-	LEVEL_MULTIPLIER = 1.15,
+	LEVEL_MULTIPLIER_EARLY = 1.15,
+	LEVEL_MULTIPLIER_LATE = 1.13,
+	LEVEL_TIER_THRESHOLD = 75,
+	LEVEL_MULTIPLIER = 1.15, -- Legacy fallback reference
 	BASE_LEVEL_CAP = 25,
 	LEVEL_CAP_PER_REBIRTH = 25,
 

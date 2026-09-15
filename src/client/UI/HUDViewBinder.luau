@@ -42,6 +42,17 @@ local function isExcludedModalDescendant(instance: Instance): boolean
 		"inventory",
 		"codes",
 		"trade",
+		"help",
+		"helppanel",
+		"headinghelp",
+		"mainhelpbox",
+		"bottomstatement",
+		"premium",
+		"premiumbenefits",
+		"benefit",
+		"tutorial",
+		"guide",
+		"howtoplay",
 	}
 	local curr: Instance? = instance
 	while curr and curr ~= game do

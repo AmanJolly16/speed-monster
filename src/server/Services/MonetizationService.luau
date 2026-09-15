@@ -915,16 +915,16 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 	local granted = false
 	local purchasePayload: any = nil
 
-	-- 0. Check Gifting Developer Products & Pending Gifts
+	-- 0. Check Gifting Developer Products & Pending Gifts (ONLY if player initiated a gift to another player)
 	local pendingGift = self._pendingGifts[receiptInfo.PlayerId]
-	local giftDef = MonetizationConfig.getGiftProductById(productId)
 
-	if (pendingGift and pendingGift.GiftProductId == productId) or giftDef ~= nil then
-		local targetUserId = pendingGift and pendingGift.TargetUserId or 0
-		local targetPlayer = if targetUserId > 0 then Players:GetPlayerByUserId(targetUserId) else nil
-		local itemKey = if pendingGift and pendingGift.ItemId ~= "" then pendingGift.ItemId else (if giftDef then giftDef.ItemId else "")
-		local itemType = if pendingGift and pendingGift.ItemType ~= "" then pendingGift.ItemType else (if giftDef then giftDef.ItemType else "Gamepass")
-		local displayName = if giftDef then giftDef.DisplayName else itemKey
+	if pendingGift and pendingGift.GiftProductId == productId and (pendingGift.TargetUserId or 0) > 0 then
+		local targetUserId = pendingGift.TargetUserId
+		local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+		local itemKey = if pendingGift.ItemId ~= "" then pendingGift.ItemId else ""
+		local itemType = if pendingGift.ItemType ~= "" then pendingGift.ItemType else "Gamepass"
+		local giftDef = MonetizationConfig.getGiftProductById(productId)
+		local displayName = if giftDef then giftDef.DisplayName else (if itemKey ~= "" then itemKey else "Gift")
 
 		if targetPlayer then
 			if itemType == "Gamepass" or itemType == "Trail" or itemType == "Aura" or itemType == "Treadmill" or itemType == "StarterPack" then
@@ -964,6 +964,34 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 						p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
 					end
 				end)
+			elseif itemType == "Speed" then
+				local speedPack = MonetizationConfig.getSpeedPack(itemKey)
+				local baseSpeed = speedPack and speedPack.BaseSpeed or (if productId == 3713048647 then 10000 elseif productId == 3713048698 then 50000 else 100000)
+				local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(targetPlayer)
+					or { ShoeMultiplier = 1.0, TrailMultiplier = 1.0, AuraMultiplier = 1.0 }
+				local speedPassMult = self:GetSpeedMultiplier(targetPlayer)
+				local targetProfile = self._playerDataService:Get(targetPlayer)
+				local speedGain = MultiplierUtil.calculateSpeedGain(baseSpeed, {
+					Rebirths = targetProfile and targetProfile.Rebirths or 0,
+					ShoeMultiplier = equipMults.ShoeMultiplier,
+					TrailMultiplier = equipMults.TrailMultiplier,
+					AuraMultiplier = equipMults.AuraMultiplier,
+					GamepassMultiplier = speedPassMult,
+				})
+
+				self._playerDataService:Mutate(targetPlayer, function(p)
+					p.Speed += speedGain
+					p.TotalSpeedEarned += speedGain
+
+					local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
+					local hasUnlimited = (p.OwnedGamepasses and (p.OwnedGamepasses["UnlimitedLevels"] or p.OwnedGamepasses["1963957856"])) or false
+					local hasDouble = (p.OwnedGamepasses and (p.OwnedGamepasses["DoubleLevels"] or p.OwnedGamepasses["1967460331"])) or false
+					local calculatedLevel = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel, hasUnlimited, hasDouble)
+					if calculatedLevel > p.Level then
+						p.Level = calculatedLevel
+					end
+				end)
+				print(`[MonetizationService] 🎁 Granted {speedGain} Speed (base {baseSpeed} * multipliers) to '{targetPlayer.Name}' from gift by '{player.Name}'!`)
 			end
 
 			MonetizationRemotes.GiftReceived:FireClient(targetPlayer, {
@@ -979,24 +1007,34 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 		end
 
 		self._pendingGifts[receiptInfo.PlayerId] = nil
+		MonetizationRemotes.ProductPurchased:FireClient(player, productId, {
+			Type = "Gift",
+			DisplayName = displayName,
+			RecipientName = targetPlayer and targetPlayer.DisplayName or "Player",
+		})
+		self.ProductPurchased:Fire(player, productId)
 		return Enum.ProductPurchaseDecision.PurchaseGranted
 	end
 
 	-- 1. Check GemPacks (GemPack1 .. GemPack6)
-	local gemPackDef: MonetizationConfig.GemPackDefinition? = nil
-	for _, pack in pairs(MonetizationConfig.GemPacks) do
-		if pack.Id > 0 and pack.Id == productId then
-			gemPackDef = pack
-			break
+	local gemPackDef: MonetizationConfig.GemPackDefinition? = MonetizationConfig.getGemPackById(productId)
+	if not gemPackDef then
+		for _, pack in pairs(MonetizationConfig.GemPacks) do
+			if pack.Id > 0 and pack.Id == productId then
+				gemPackDef = pack
+				break
+			end
 		end
 	end
 
 	-- 2. Check BoostPacks (BoostPack1 .. BoostPack3)
-	local boostPackDef: MonetizationConfig.BoostPackDefinition? = nil
-	for _, pack in pairs(MonetizationConfig.BoostPacks) do
-		if pack.Id > 0 and pack.Id == productId then
-			boostPackDef = pack
-			break
+	local boostPackDef: MonetizationConfig.BoostPackDefinition? = MonetizationConfig.getBoostPackById(productId)
+	if not boostPackDef then
+		for _, pack in pairs(MonetizationConfig.BoostPacks) do
+			if pack.Id > 0 and pack.Id == productId then
+				boostPackDef = pack
+				break
+			end
 		end
 	end
 
@@ -1129,6 +1167,38 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 		purchasePayload = { Type = "Spins", Amount = spinsAmount, DisplayName = `+{spinsAmount} Wheel Spins` }
 		granted = true
 		print(`[MonetizationService] Granted +{spinsAmount} Wheel Spins to '{player.Name}' for purchasing DevProduct {productId}!`)
+	-- 5. Check SpeedPacks (SpeedPurchaseButton1 .. SpeedPurchaseButton3 / 10k, 50k, 100k)
+	elseif MonetizationConfig.getSpeedPackById(productId) ~= nil or productId == 3713048647 or productId == 3713048698 or productId == 3713048735 then
+		local speedPackDef = MonetizationConfig.getSpeedPackById(productId)
+		local baseSpeed = speedPackDef and speedPackDef.BaseSpeed or (if productId == 3713048647 then 10000 elseif productId == 3713048698 then 50000 else 100000)
+		local dName = speedPackDef and speedPackDef.DisplayName or (if productId == 3713048647 then "+10k Speed" elseif productId == 3713048698 then "+50k Speed" else "+100k Speed")
+
+		local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player)
+			or { ShoeMultiplier = 1.0, TrailMultiplier = 1.0, AuraMultiplier = 1.0 }
+		local speedPassMult = self:GetSpeedMultiplier(player)
+		local speedGain = MultiplierUtil.calculateSpeedGain(baseSpeed, {
+			Rebirths = profile.Rebirths,
+			ShoeMultiplier = equipMults.ShoeMultiplier,
+			TrailMultiplier = equipMults.TrailMultiplier,
+			AuraMultiplier = equipMults.AuraMultiplier,
+			GamepassMultiplier = speedPassMult,
+		})
+
+		self._playerDataService:Mutate(player, function(p)
+			p.Speed += speedGain
+			p.TotalSpeedEarned += speedGain
+
+			local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
+			local hasUnlimited = (p.OwnedGamepasses and (p.OwnedGamepasses["UnlimitedLevels"] or p.OwnedGamepasses["1963957856"])) or false
+			local hasDouble = (p.OwnedGamepasses and (p.OwnedGamepasses["DoubleLevels"] or p.OwnedGamepasses["1967460331"])) or false
+			local calculatedLevel = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel, hasUnlimited, hasDouble)
+			if calculatedLevel > p.Level then
+				p.Level = calculatedLevel
+			end
+		end)
+		purchasePayload = { Type = "Speed", Amount = speedGain, DisplayName = dName }
+		granted = true
+		print(`[MonetizationService] Granted {speedGain} Speed (base {baseSpeed} * multipliers) to '{player.Name}' for purchasing '{dName}' ({productId})!`)
 	else
 		-- 5. Check Trails Robux DevProduct
 		local matchedTrail: TrailData.TrailDefinition? = nil

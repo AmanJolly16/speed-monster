@@ -53,17 +53,24 @@ export type SpinPackDefinition = {
 	CardName: string,
 }
 
+export type SpeedPackDefinition = {
+	Id: number,
+	CardName: string,
+	BaseSpeed: number,
+	DisplayName: string,
+}
+
 export type GiftProductDefinition = {
 	Id: number,
 	Name: string,
 	CardName: string?,
-	ItemType: "Gamepass" | "Trail" | "Aura" | "Treadmill" | "StarterPack" | "Gems" | "Boost" | "Spins",
+	ItemType: "Gamepass" | "Trail" | "Aura" | "Treadmill" | "StarterPack" | "Gems" | "Boost" | "Spins" | "Speed",
 	ItemId: string,
 	DisplayName: string,
 }
 
 export type PurchaseTargetInfo = {
-	ItemType: "Gamepass" | "Trail" | "Aura" | "Treadmill" | "StarterPack" | "Gems" | "Boost" | "Spins",
+	ItemType: "Gamepass" | "Trail" | "Aura" | "Treadmill" | "StarterPack" | "Gems" | "Boost" | "Spins" | "Speed",
 	ItemId: string,
 	DisplayName: string,
 	SelfPurchaseType: "Gamepass" | "Product",
@@ -166,6 +173,15 @@ local SpinPacks: { [string]: SpinPackDefinition } = {
 	BuySpinButton10 = { Id = 3712127967, Spins = 10, Name = "+10 Wheel Spins", CardName = "BuySpinButton10" },
 	BuySpinButton25 = { Id = 3712128020, Spins = 25, Name = "+25 Wheel Spins", CardName = "BuySpinButton25" },
 	BuySpinButton100 = { Id = 3712128130, Spins = 100, Name = "+100 Wheel Spins", CardName = "BuySpinButton100" },
+}
+
+local SpeedPacks: { [string]: SpeedPackDefinition } = {
+	SpeedPurchaseButton1 = { Id = 3713048647, CardName = "SpeedPurchaseButton1", BaseSpeed = 10000, DisplayName = "+10k Speed" },
+	SpeedPurchaseButton2 = { Id = 3713048698, CardName = "SpeedPurchaseButton2", BaseSpeed = 50000, DisplayName = "+50k Speed" },
+	SpeedPurchaseButton3 = { Id = 3713048735, CardName = "SpeedPurchaseButton3", BaseSpeed = 100000, DisplayName = "+100k Speed" },
+	SpeedPack1 = { Id = 3713048647, CardName = "SpeedPurchaseButton1", BaseSpeed = 10000, DisplayName = "+10k Speed" },
+	SpeedPack2 = { Id = 3713048698, CardName = "SpeedPurchaseButton2", BaseSpeed = 50000, DisplayName = "+50k Speed" },
+	SpeedPack3 = { Id = 3713048735, CardName = "SpeedPurchaseButton3", BaseSpeed = 100000, DisplayName = "+100k Speed" },
 }
 
 local DeveloperProducts = {
@@ -317,6 +333,13 @@ local GiftProducts: { [string]: GiftProductDefinition } = {
 	YellowT = { Id = 3713007005, Name = "Yellow Trail", ItemType = "Trail", ItemId = "YellowTrail", DisplayName = "Yellow Trail" },
 	RainbowTrail = { Id = 3713007023, Name = "Rainbow Trail", ItemType = "Trail", ItemId = "RainbowTrail", DisplayName = "Rainbow Trail" },
 	RainbowT = { Id = 3713007023, Name = "Rainbow Trail", ItemType = "Trail", ItemId = "RainbowTrail", DisplayName = "Rainbow Trail" },
+	-- Speed Purchases
+	SpeedPurchaseButton1 = { Id = 3713048647, Name = "+10k Speed", ItemType = "Speed", ItemId = "SpeedPurchaseButton1", DisplayName = "+10k Speed" },
+	SpeedPurchaseButton2 = { Id = 3713048698, Name = "+50k Speed", ItemType = "Speed", ItemId = "SpeedPurchaseButton2", DisplayName = "+50k Speed" },
+	SpeedPurchaseButton3 = { Id = 3713048735, Name = "+100k Speed", ItemType = "Speed", ItemId = "SpeedPurchaseButton3", DisplayName = "+100k Speed" },
+	SpeedPack1 = { Id = 3713048647, Name = "+10k Speed", ItemType = "Speed", ItemId = "SpeedPurchaseButton1", DisplayName = "+10k Speed" },
+	SpeedPack2 = { Id = 3713048698, Name = "+50k Speed", ItemType = "Speed", ItemId = "SpeedPurchaseButton2", DisplayName = "+50k Speed" },
+	SpeedPack3 = { Id = 3713048735, Name = "+100k Speed", ItemType = "Speed", ItemId = "SpeedPurchaseButton3", DisplayName = "+100k Speed" },
 }
 
 local MonetizationConfig = {
@@ -324,6 +347,7 @@ local MonetizationConfig = {
 	GemPacks = GemPacks,
 	BoostPacks = BoostPacks,
 	SpinPacks = SpinPacks,
+	SpeedPacks = SpeedPacks,
 	DeveloperProducts = DeveloperProducts,
 	GiftProducts = GiftProducts,
 	WheelPrizes = WheelPrizes,
@@ -372,15 +396,26 @@ function MonetizationConfig.getGemPack(keyOrCardName: string): GemPackDefinition
 		end
 	end
 
-	-- Smart number extraction (e.g. "Pack1", "Pack 1", "Gem1", "Diamond 1", "Tier1")
-	local numStr = string.match(keyOrCardName, "%d+")
-	if numStr then
-		local num = tonumber(numStr)
-		if num and num >= 1 and num <= 6 then
-			return GemPacks[`GemPack{num}`]
+	-- Smart number extraction (ONLY if key explicitly contains 'gempack' or ('gem'/'diamond' and 'pack'/'tier'))
+	if (string.find(lower, "gem") or string.find(lower, "diamond")) and (string.find(lower, "pack") or string.find(lower, "tier")) then
+		local numStr = string.match(keyOrCardName, "%d+")
+		if numStr then
+			local num = tonumber(numStr)
+			if num and num >= 1 and num <= 6 then
+				return GemPacks[`GemPack{num}`]
+			end
 		end
 	end
 
+	return nil
+end
+
+function MonetizationConfig.getGemPackById(id: number): GemPackDefinition?
+	for _, v in pairs(GemPacks) do
+		if v.Id == id then
+			return v
+		end
+	end
 	return nil
 end
 
@@ -395,15 +430,26 @@ function MonetizationConfig.getBoostPack(keyOrCardName: string): BoostPackDefini
 		end
 	end
 
-	-- Smart number extraction (e.g. "Pack1", "Pack 1", "Boost1", "SpeedBoost 1")
-	local numStr = string.match(keyOrCardName, "%d+")
-	if numStr then
-		local num = tonumber(numStr)
-		if num and num >= 1 and num <= 3 then
-			return BoostPacks[`BoostPack{num}`]
+	-- Smart number extraction (ONLY if key explicitly contains 'boostpack' or ('boost'/'potion' and 'pack'/'tier'))
+	if (string.find(lower, "boost") or string.find(lower, "potion")) and (string.find(lower, "pack") or string.find(lower, "tier")) then
+		local numStr = string.match(keyOrCardName, "%d+")
+		if numStr then
+			local num = tonumber(numStr)
+			if num and num >= 1 and num <= 3 then
+				return BoostPacks[`BoostPack{num}`]
+			end
 		end
 	end
 
+	return nil
+end
+
+function MonetizationConfig.getBoostPackById(id: number): BoostPackDefinition?
+	for _, v in pairs(BoostPacks) do
+		if v.Id == id then
+			return v
+		end
+	end
 	return nil
 end
 
@@ -418,14 +464,16 @@ function MonetizationConfig.getSpinPack(keyOrCardName: string): SpinPackDefiniti
 		end
 	end
 
-	-- Smart number extraction (e.g. "Spin1", "1", "10", "Spin 25", "BuySpinButton100")
-	local numStr = string.match(keyOrCardName, "%d+")
-	if numStr then
-		local num = tonumber(numStr)
-		if num then
-			for _, v in pairs(SpinPacks) do
-				if v.Spins == num then
-					return v
+	-- Smart number extraction (ONLY if key explicitly contains 'buyspin' or ('spin' and 'button'/'pack'))
+	if string.find(lower, "spin") and (string.find(lower, "button") or string.find(lower, "pack") or string.find(lower, "buy")) then
+		local numStr = string.match(keyOrCardName, "%d+")
+		if numStr then
+			local num = tonumber(numStr)
+			if num then
+				for _, v in pairs(SpinPacks) do
+					if v.Spins == num then
+						return v
+					end
 				end
 			end
 		end
@@ -436,6 +484,46 @@ end
 
 function MonetizationConfig.getSpinPackById(id: number): SpinPackDefinition?
 	for _, v in pairs(SpinPacks) do
+		if v.Id == id then
+			return v
+		end
+	end
+	return nil
+end
+
+function MonetizationConfig.getSpeedPack(keyOrCardName: string): SpeedPackDefinition?
+	if SpeedPacks[keyOrCardName] then
+		return SpeedPacks[keyOrCardName]
+	end
+	local lower = string.lower(keyOrCardName)
+	for k, v in pairs(SpeedPacks) do
+		if string.lower(k) == lower or (v.CardName and string.lower(v.CardName) == lower) then
+			return v
+		end
+	end
+
+	-- Smart number extraction (ONLY if key explicitly contains 'speedpurchase' or ('speed' and 'purchase'/'pack'))
+	if (string.find(lower, "speedpurchase") or string.find(lower, "speedpack") or (string.find(lower, "speed") and string.find(lower, "button"))) then
+		local numStr = string.match(keyOrCardName, "%d+")
+		if numStr then
+			local num = tonumber(numStr)
+			if num and num >= 1 and num <= 3 then
+				return SpeedPacks[`SpeedPurchaseButton{num}`]
+			elseif num == 10 or num == 10000 then
+				return SpeedPacks["SpeedPurchaseButton1"]
+			elseif num == 50 or num == 50000 then
+				return SpeedPacks["SpeedPurchaseButton2"]
+			elseif num == 100 or num == 100000 then
+				return SpeedPacks["SpeedPurchaseButton3"]
+			end
+		end
+	end
+
+	return nil
+end
+
+function MonetizationConfig.getSpeedPackById(id: number): SpeedPackDefinition?
+	for _, v in pairs(SpeedPacks) do
 		if v.Id == id then
 			return v
 		end
@@ -582,7 +670,23 @@ function MonetizationConfig.resolvePurchaseInfo(keyOrId: string | number, catego
 		}
 	end
 
-	-- 8. Fallback to GiftDef if available
+	-- 8. Check SpeedPacks
+	local speedPack = MonetizationConfig.getSpeedPack(keyStr)
+	if not speedPack and num then
+		speedPack = MonetizationConfig.getSpeedPackById(num)
+	end
+	if speedPack then
+		return {
+			ItemType = "Speed",
+			ItemId = speedPack.CardName,
+			DisplayName = speedPack.DisplayName,
+			SelfPurchaseType = "Product",
+			SelfAssetId = speedPack.Id,
+			GiftProductId = speedPack.Id,
+		}
+	end
+
+	-- 9. Fallback to GiftDef if available
 	if giftDef then
 		return {
 			ItemType = giftDef.ItemType,
