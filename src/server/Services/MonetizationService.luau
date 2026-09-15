@@ -15,6 +15,7 @@
     - Developer test commands (/getgamepass, ;getgamepass) for instant in-studio verification
 ]]
 
+local DataStoreService = game:GetService("DataStoreService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -29,6 +30,14 @@ local TrailData = require(ReplicatedStorage.Shared.Config.TrailData)
 local AuraData = require(ReplicatedStorage.Shared.Config.AuraData)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
 
+type PendingGift = {
+	TargetUserId: number,
+	GiftProductId: number,
+	ItemId: string,
+	ItemType: string,
+	Timestamp: number,
+}
+
 local MonetizationService = {}
 MonetizationService.__index = MonetizationService
 
@@ -37,6 +46,7 @@ function MonetizationService.new(playerDataService: any, equipmentService: any?)
 	self._playerDataService = playerDataService
 	self._equipmentService = equipmentService
 	self._gamepassCache = {} :: { [Player]: { [string]: boolean } }
+	self._pendingGifts = {} :: { [number]: PendingGift }
 	self._connections = {} :: { RBXScriptConnection }
 
 	self.ProductPurchased = Signal.new() :: Signal.Signal<Player, number>
@@ -54,86 +64,42 @@ function MonetizationService:Init(): ()
 	-- 2. Handle GamePass purchase completion
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, gamePassId: number, wasPurchased: boolean)
 		if wasPurchased then
-			local passKey, passDef = MonetizationConfig.getGamepassById(gamePassId)
-			local passName = passDef and passDef.Name or tostring(gamePassId)
-			print(`[MonetizationService] GamePass '{passName}' ({gamePassId}) successfully purchased by '{player.Name}'!`)
-
-			if not self._gamepassCache[player] then
-				self._gamepassCache[player] = {}
-			end
-
-			if passKey then
-				self._gamepassCache[player][passKey] = true
-			end
-
-			self._playerDataService:Mutate(player, function(p)
-				if not p.OwnedGamepasses then
-					p.OwnedGamepasses = {}
-				end
-				if passKey then
-					p.OwnedGamepasses[passKey] = true
-				end
-				p.OwnedGamepasses[tostring(gamePassId)] = true
-
-				-- If this is a VIP Treadmill GamePass, auto-unlock in profile immediately!
-				local TreadmillConfig = require(ReplicatedStorage.Shared.Config.TreadmillConfig)
-				local treadmillDef = TreadmillConfig.getByDevProductId(gamePassId)
-				if treadmillDef then
-					p.UnlockedTreadmills[treadmillDef.Id] = true
-					p.UnlockedTreadmills[tostring(gamePassId)] = true
-					p.UnlockedTreadmills[treadmillDef.DisplayName] = true
-				end
-
-				-- If this is Starter Pack GamePass, grant +20k Speed (scaled), +1k Gems (scaled), and unlock + equip Shoe_3
-				if passKey == "StarterPack" or gamePassId == 1968013303 then
-					local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player)
-						or { ShoeMultiplier = 1.0, TrailMultiplier = 1.0, AuraMultiplier = 1.0 }
-					local speedPassMult = self:GetSpeedMultiplier(player)
-					local speedGain = MultiplierUtil.calculateSpeedGain(20000, {
-						Rebirths = p.Rebirths,
-						ShoeMultiplier = equipMults.ShoeMultiplier,
-						TrailMultiplier = equipMults.TrailMultiplier,
-						AuraMultiplier = equipMults.AuraMultiplier,
-						GamepassMultiplier = speedPassMult,
-					})
-					local gemMult = self:GetGemsMultiplier(player)
-					local gemGain = math.floor(1000 * gemMult)
-
-					p.Speed += speedGain
-					p.Gems += gemGain
-
-					local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
-					local hasUnlimited = (p.OwnedGamepasses and (p.OwnedGamepasses["UnlimitedLevels"] or p.OwnedGamepasses["1963957856"])) or false
-					local hasDouble = (p.OwnedGamepasses and (p.OwnedGamepasses["DoubleLevels"] or p.OwnedGamepasses["1967460331"])) or false
-					p.Level = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel, hasUnlimited, hasDouble)
-
-					if not p.OwnedShoes then
-						p.OwnedShoes = {}
-					end
-					p.OwnedShoes["Shoe_3"] = true
-					p.EquippedShoe = "Shoe_3"
-				end
-			end)
-
-			if passKey == "StarterPack" or gamePassId == 1968013303 then
-				if self._equipmentService then
-					self._equipmentService.ShoeEquipped:Fire(player, "Shoe_3")
-				end
-				EquipmentRemotes.EquipmentChanged:FireClient(player, {
-					Type = "Shoe",
-					Id = "Shoe_3",
-					DisplayName = "VIP Turbo Striders",
-					Multiplier = 4.0,
-				})
-			end
-
-			MonetizationRemotes.GamePassPurchased:FireClient(player, passKey or tostring(gamePassId), gamePassId)
-			self.GamePassPurchased:Fire(player, passKey or tostring(gamePassId), gamePassId)
-			self:_updateVipStatus(player)
+			self:GrantGamepass(player, gamePassId)
 		end
 	end)
 
-	-- 3. Dev Remote Function for instant testing
+	-- 3. Set Pending Gift before purchase prompt
+	MonetizationRemotes.SetPendingGift.OnServerInvoke = function(
+		player: Player,
+		targetUserId: unknown,
+		giftProductId: unknown,
+		itemId: unknown,
+		itemType: unknown
+	)
+		if typeof(targetUserId) ~= "number" or typeof(giftProductId) ~= "number" then
+			return { success = false, message = "Invalid gift arguments." }
+		end
+		local targetPlayer = Players:GetPlayerByUserId(targetUserId)
+		if not targetPlayer then
+			return { success = false, message = "Recipient is no longer in the server." }
+		end
+		if targetPlayer == player and not RunService:IsStudio() then
+			return { success = false, message = "Cannot gift to yourself." }
+		end
+
+		self._pendingGifts[player.UserId] = {
+			TargetUserId = targetUserId,
+			GiftProductId = giftProductId,
+			ItemId = if typeof(itemId) == "string" then itemId else "",
+			ItemType = if typeof(itemType) == "string" then itemType else "",
+			Timestamp = os.time(),
+		}
+
+		print(`[MonetizationService] Registered pending gift: '{player.Name}' -> '{targetPlayer.Name}' (Product {giftProductId}, Item: {itemId})`)
+		return { success = true }
+	end
+
+	-- 4. Dev Remote Function for instant testing
 	MonetizationRemotes.DevToggleGamePass.OnServerInvoke = function(player: Player, passKeyOrId: unknown, state: unknown)
 		if not RunService:IsStudio() then
 			return { success = false, message = "Dev commands only available in Studio." }
@@ -144,7 +110,7 @@ function MonetizationService:Init(): ()
 		return self:_grantGamepassDebug(player, tostring(passKeyOrId), state == true or state == nil)
 	end
 
-	-- 4. Listen for authoritative Profile Data Reset (nuke)
+	-- 5. Listen for authoritative Profile Data Reset (nuke)
 	if self._playerDataService and self._playerDataService.DataReset then
 		table.insert(
 			self._connections,
@@ -182,6 +148,194 @@ function MonetizationService:Start(): ()
 end
 
 --[[
+    Authoritatively grants a gamepass to a player (from purchase, gifting, or script).
+    Handles profile persistence, stat rewards, trail/aura unlocking & equipping,
+    character visual sync, and event dispatching.
+    
+    If senderPlayer is provided (gifting), logs the gift transaction.
+]]
+function MonetizationService:GrantGamepass(
+	player: Player,
+	passKeyOrId: string | number,
+	senderPlayer: Player?,
+	isLoginSync: boolean?
+): boolean
+	local passKey: string? = nil
+	local passDef: MonetizationConfig.GamepassDefinition? = nil
+	local gamePassId: number = 0
+
+	if typeof(passKeyOrId) == "number" then
+		gamePassId = passKeyOrId
+		passKey, passDef = MonetizationConfig.getGamepassById(gamePassId)
+	elseif typeof(passKeyOrId) == "string" then
+		local num = tonumber(passKeyOrId)
+		if num then
+			gamePassId = num
+			passKey, passDef = MonetizationConfig.getGamepassById(num)
+		else
+			passDef = MonetizationConfig.getGamepassByKey(passKeyOrId)
+			passKey = passKeyOrId
+			if passDef then
+				gamePassId = passDef.Id or 0
+			end
+		end
+	end
+
+	if not passKey and gamePassId == 0 then
+		warn(`[MonetizationService:GrantGamepass] Unknown gamepass: '{passKeyOrId}'`)
+		return false
+	end
+
+	local passName = passDef and passDef.Name or passKey or tostring(gamePassId)
+
+	if not self._gamepassCache[player] then
+		self._gamepassCache[player] = {}
+	end
+
+	if passKey then
+		self._gamepassCache[player][passKey] = true
+	end
+	if gamePassId > 0 then
+		self._gamepassCache[player][tostring(gamePassId)] = true
+	end
+
+	self._playerDataService:Mutate(player, function(p)
+		if not p.OwnedGamepasses then
+			p.OwnedGamepasses = {}
+		end
+		if passKey then
+			p.OwnedGamepasses[passKey] = true
+		end
+		if gamePassId > 0 then
+			p.OwnedGamepasses[tostring(gamePassId)] = true
+		end
+
+		-- VIP Treadmill GamePass
+		if gamePassId > 0 then
+			local TreadmillConfig = require(ReplicatedStorage.Shared.Config.TreadmillConfig)
+			local treadmillDef = TreadmillConfig.getByDevProductId(gamePassId)
+			if treadmillDef then
+				p.UnlockedTreadmills[treadmillDef.Id] = true
+				p.UnlockedTreadmills[tostring(gamePassId)] = true
+				p.UnlockedTreadmills[treadmillDef.DisplayName] = true
+			end
+		end
+
+		-- Starter Pack GamePass
+		if passKey == "StarterPack" or gamePassId == 1968013303 then
+			if not isLoginSync then
+				local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player)
+					or { ShoeMultiplier = 1.0, TrailMultiplier = 1.0, AuraMultiplier = 1.0 }
+				local speedPassMult = self:GetSpeedMultiplier(player)
+				local speedGain = MultiplierUtil.calculateSpeedGain(20000, {
+					Rebirths = p.Rebirths,
+					ShoeMultiplier = equipMults.ShoeMultiplier,
+					TrailMultiplier = equipMults.TrailMultiplier,
+					AuraMultiplier = equipMults.AuraMultiplier,
+					GamepassMultiplier = speedPassMult,
+				})
+				local gemMult = self:GetGemsMultiplier(player)
+				local gemGain = math.floor(1000 * gemMult)
+
+				p.Speed += speedGain
+				p.Gems += gemGain
+
+				local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
+				local hasUnlimited = (p.OwnedGamepasses and (p.OwnedGamepasses["UnlimitedLevels"] or p.OwnedGamepasses["1963957856"])) or false
+				local hasDouble = (p.OwnedGamepasses and (p.OwnedGamepasses["DoubleLevels"] or p.OwnedGamepasses["1967460331"])) or false
+				p.Level = MathUtil.calculateLevelFromSpeed(p.Speed, maxLevel, hasUnlimited, hasDouble)
+			end
+
+			if not p.OwnedShoes then
+				p.OwnedShoes = {}
+			end
+			p.OwnedShoes["Shoe_3"] = true
+			if not isLoginSync then
+				p.EquippedShoe = "Shoe_3"
+			end
+		end
+
+		-- Trail Gamepass: Save to OwnedTrails and equip
+		local trailDef = if gamePassId > 0 then TrailData.getTrailByGamepassId(gamePassId) else (if passKey then TrailData.getTrail(passKey) else nil)
+		if trailDef then
+			if not p.OwnedTrails then
+				p.OwnedTrails = {}
+			end
+			p.OwnedTrails[trailDef.Id] = true
+			if not isLoginSync then
+				p.EquippedTrail = trailDef.Id
+			end
+		end
+
+		-- Aura Gamepass: Save to OwnedAuras and equip
+		local auraDef = if gamePassId > 0 then AuraData.getAuraByGamepassId(gamePassId) else (if passKey then AuraData.getAura(passKey) else nil)
+		if auraDef then
+			if not p.OwnedAuras then
+				p.OwnedAuras = {}
+			end
+			p.OwnedAuras[auraDef.Id] = true
+			if not isLoginSync then
+				p.EquippedAura = auraDef.Id
+			end
+		end
+	end)
+
+	if not isLoginSync then
+		if passKey == "StarterPack" or gamePassId == 1968013303 then
+			if self._equipmentService then
+				self._equipmentService.ShoeEquipped:Fire(player, "Shoe_3")
+			end
+			EquipmentRemotes.EquipmentChanged:FireClient(player, {
+				Type = "Shoe",
+				Id = "Shoe_3",
+				DisplayName = "VIP Turbo Striders",
+				Multiplier = 4.0,
+			})
+		end
+
+		local trailDef = if gamePassId > 0 then TrailData.getTrailByGamepassId(gamePassId) else (if passKey then TrailData.getTrail(passKey) else nil)
+		if trailDef then
+			if player.Character and self._equipmentService then
+				self._equipmentService:_applyCharacterVisuals(player, player.Character)
+			end
+			EquipmentRemotes.EquipmentChanged:FireClient(player, {
+				Type = "Trail",
+				Id = trailDef.Id,
+				DisplayName = trailDef.DisplayName,
+				Multiplier = trailDef.Multiplier,
+			})
+			print(`[MonetizationService] Unlocked & equipped Trail '{trailDef.DisplayName}' for '{player.Name}'!`)
+		end
+
+		local auraDef = if gamePassId > 0 then AuraData.getAuraByGamepassId(gamePassId) else (if passKey then AuraData.getAura(passKey) else nil)
+		if auraDef then
+			if player.Character and self._equipmentService then
+				self._equipmentService:_applyCharacterVisuals(player, player.Character)
+			end
+			EquipmentRemotes.EquipmentChanged:FireClient(player, {
+				Type = "Aura",
+				Id = auraDef.Id,
+				DisplayName = auraDef.DisplayName,
+				Multiplier = auraDef.Multiplier,
+			})
+			print(`[MonetizationService] Unlocked & equipped Aura '{auraDef.DisplayName}' for '{player.Name}'!`)
+		end
+
+		MonetizationRemotes.GamePassPurchased:FireClient(player, passKey or tostring(gamePassId), gamePassId)
+		self.GamePassPurchased:Fire(player, passKey or tostring(gamePassId), gamePassId)
+		self:_updateVipStatus(player)
+	end
+
+	if senderPlayer then
+		print(`[MonetizationService] 🎁 Gift: Player '{senderPlayer.Name}' gifted GamePass '{passName}' ({gamePassId}) to '{player.Name}'!`)
+	else
+		print(`[MonetizationService] GamePass '{passName}' ({gamePassId}) granted to '{player.Name}'.`)
+	end
+
+	return true
+end
+
+--[[
     Queries if a player owns a specific GamePass key.
 ]]
 function MonetizationService:UserOwnsGamepass(player: Player, passKey: string): boolean
@@ -216,6 +370,10 @@ function MonetizationService:GetSpeedMultiplier(player: Player): number
 		if profile.ActiveBoosts["Speed"] > os.time() then
 			mult *= 2.0
 		end
+	end
+
+	if player.MembershipType == Enum.MembershipType.Premium then
+		mult *= 1.2
 	end
 
 	return mult
@@ -370,6 +528,30 @@ function MonetizationService:_loadGamepasses(player: Player): ()
 						p.OwnedShoes["Shoe_3"] = true
 					end)
 				end
+
+				-- If this is a Trail GamePass, auto-unlock in profile
+				local trailDef = TrailData.getTrailByGamepassId(passDef.Id)
+				if trailDef then
+					self._playerDataService:Mutate(player, function(p)
+						if not p.OwnedTrails then
+							p.OwnedTrails = {}
+						end
+						p.OwnedTrails[trailDef.Id] = true
+					end)
+					print(`[MonetizationService] Auto-unlocked Trail '{trailDef.DisplayName}' for '{player.Name}' on join!`)
+				end
+
+				-- If this is an Aura GamePass, auto-unlock in profile
+				local auraDef = AuraData.getAuraByGamepassId(passDef.Id)
+				if auraDef then
+					self._playerDataService:Mutate(player, function(p)
+						if not p.OwnedAuras then
+							p.OwnedAuras = {}
+						end
+						p.OwnedAuras[auraDef.Id] = true
+					end)
+					print(`[MonetizationService] Auto-unlocked Aura '{auraDef.DisplayName}' for '{player.Name}' on join!`)
+				end
 			else
 				-- If previously marked owned in saved data (e.g. granted by dev command or saved), preserve
 				if profile and profile.OwnedGamepasses and profile.OwnedGamepasses[passKey] == true then
@@ -394,7 +576,55 @@ function MonetizationService:_loadGamepasses(player: Player): ()
 	end
 
 	self:_updateVipStatus(player)
+	self:_checkOfflineGifts(player)
 	print(`[MonetizationService] Loaded and cached GamePasses for '{player.Name}'.`)
+end
+
+function MonetizationService:_saveOfflineGift(targetUserId: number, itemId: string, itemType: string, displayName: string, senderName: string): ()
+	task.spawn(function()
+		local success, store = pcall(function()
+			return DataStoreService:GetDataStore("OfflineGifts_v1")
+		end)
+		if success and store then
+			pcall(function()
+				store:UpdateAsync(tostring(targetUserId), function(current)
+					local list = current or {}
+					table.insert(list, {
+						ItemId = itemId,
+						ItemType = itemType,
+						DisplayName = displayName,
+						SenderName = senderName,
+						Timestamp = os.time(),
+					})
+					return list
+				end)
+			end)
+		end
+	end)
+end
+
+function MonetizationService:_checkOfflineGifts(player: Player): ()
+	task.spawn(function()
+		local success, store = pcall(function()
+			return DataStoreService:GetDataStore("OfflineGifts_v1")
+		end)
+		if success and store then
+			local getSuccess, gifts = pcall(function()
+				return store:GetAsync(tostring(player.UserId))
+			end)
+			if getSuccess and gifts and typeof(gifts) == "table" and #gifts > 0 then
+				for _, gift in ipairs(gifts) do
+					if gift.ItemType == "Gamepass" or gift.ItemType == "Trail" or gift.ItemType == "Aura" or gift.ItemType == "Treadmill" or gift.ItemType == "StarterPack" then
+						self:GrantGamepass(player, gift.ItemId)
+					end
+				end
+				pcall(function()
+					store:RemoveAsync(tostring(player.UserId))
+				end)
+				print(`[MonetizationService] 🎁 Delivered {#gifts} offline gifts to '{player.Name}'!`)
+			end
+		end
+	end)
 end
 
 --[[
@@ -560,6 +790,34 @@ function MonetizationService:_grantGamepassDebug(player: Player, passIdentifier:
 			p.OwnedShoes["Shoe_3"] = true
 			p.EquippedShoe = "Shoe_3"
 		end
+
+		if not p.OwnedTrails then
+			p.OwnedTrails = {}
+		end
+		if not p.OwnedAuras then
+			p.OwnedAuras = {}
+		end
+
+		for _, key in ipairs(keysToUpdate) do
+			local passDef = MonetizationConfig.Gamepasses[key]
+			if passDef then
+				local trailDef = TrailData.getTrailByGamepassId(passDef.Id)
+				if trailDef then
+					p.OwnedTrails[trailDef.Id] = grantState
+					if grantState then
+						p.EquippedTrail = trailDef.Id
+					end
+				end
+
+				local auraDef = AuraData.getAuraByGamepassId(passDef.Id)
+				if auraDef then
+					p.OwnedAuras[auraDef.Id] = grantState
+					if grantState then
+						p.EquippedAura = auraDef.Id
+					end
+				end
+			end
+		end
 	end)
 
 	if grantState and table.find(keysToUpdate, "StarterPack") then
@@ -572,6 +830,37 @@ function MonetizationService:_grantGamepassDebug(player: Player, passIdentifier:
 			DisplayName = "VIP Turbo Striders",
 			Multiplier = 4.0,
 		})
+	end
+
+	for _, key in ipairs(keysToUpdate) do
+		local passDef = MonetizationConfig.Gamepasses[key]
+		if passDef and grantState then
+			local trailDef = TrailData.getTrailByGamepassId(passDef.Id)
+			if trailDef then
+				if player.Character and self._equipmentService then
+					self._equipmentService:_applyCharacterVisuals(player, player.Character)
+				end
+				EquipmentRemotes.EquipmentChanged:FireClient(player, {
+					Type = "Trail",
+					Id = trailDef.Id,
+					DisplayName = trailDef.DisplayName,
+					Multiplier = trailDef.Multiplier,
+				})
+			end
+
+			local auraDef = AuraData.getAuraByGamepassId(passDef.Id)
+			if auraDef then
+				if player.Character and self._equipmentService then
+					self._equipmentService:_applyCharacterVisuals(player, player.Character)
+				end
+				EquipmentRemotes.EquipmentChanged:FireClient(player, {
+					Type = "Aura",
+					Id = auraDef.Id,
+					DisplayName = auraDef.DisplayName,
+					Multiplier = auraDef.Multiplier,
+				})
+			end
+		end
 	end
 
 	self:_updateVipStatus(player)
@@ -625,6 +914,73 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 	local productId = receiptInfo.ProductId
 	local granted = false
 	local purchasePayload: any = nil
+
+	-- 0. Check Gifting Developer Products & Pending Gifts
+	local pendingGift = self._pendingGifts[receiptInfo.PlayerId]
+	local giftDef = MonetizationConfig.getGiftProductById(productId)
+
+	if (pendingGift and pendingGift.GiftProductId == productId) or giftDef ~= nil then
+		local targetUserId = pendingGift and pendingGift.TargetUserId or 0
+		local targetPlayer = if targetUserId > 0 then Players:GetPlayerByUserId(targetUserId) else nil
+		local itemKey = if pendingGift and pendingGift.ItemId ~= "" then pendingGift.ItemId else (if giftDef then giftDef.ItemId else "")
+		local itemType = if pendingGift and pendingGift.ItemType ~= "" then pendingGift.ItemType else (if giftDef then giftDef.ItemType else "Gamepass")
+		local displayName = if giftDef then giftDef.DisplayName else itemKey
+
+		if targetPlayer then
+			if itemType == "Gamepass" or itemType == "Trail" or itemType == "Aura" or itemType == "Treadmill" or itemType == "StarterPack" then
+				self:GrantGamepass(targetPlayer, itemKey, player)
+			elseif itemType == "Gems" then
+				local gemPack = MonetizationConfig.getGemPack(itemKey)
+				local baseGems = gemPack and gemPack.BaseGems or 1000
+				local gemMult = self:GetGemsMultiplier(targetPlayer)
+				local amount = math.floor(baseGems * gemMult)
+				self._playerDataService:Mutate(targetPlayer, function(p)
+					p.Gems += amount
+				end)
+			elseif itemType == "Boost" then
+				local boostPack = MonetizationConfig.getBoostPack(itemKey)
+				local duration = boostPack and boostPack.Duration or 900
+				local boostType = boostPack and boostPack.Type or "Speed"
+				self._playerDataService:Mutate(targetPlayer, function(p)
+					if not p.ActiveBoosts then
+						p.ActiveBoosts = {}
+					end
+					local currentEnd = p.ActiveBoosts[boostType] or 0
+					p.ActiveBoosts[boostType] = math.max(os.time(), currentEnd) + duration
+				end)
+			elseif itemType == "Spins" then
+				local spinPack = MonetizationConfig.getSpinPack(itemKey)
+				local spins = spinPack and spinPack.Spins or 1
+				self._playerDataService:Mutate(targetPlayer, function(p)
+					if not p.Wheel then
+						p.Wheel = {
+							NextFreeSpinTimestamp = os.time() + MonetizationConfig.FREE_SPIN_COOLDOWN,
+							AvailableSpins = spins,
+							AvailablePaidSpins = spins,
+							LastFreeSpinTimestamp = os.time(),
+						}
+					else
+						p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + spins
+						p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
+					end
+				end)
+			end
+
+			MonetizationRemotes.GiftReceived:FireClient(targetPlayer, {
+				SenderName = player.DisplayName,
+				SenderUsername = player.Name,
+				DisplayName = displayName,
+				ItemId = itemKey,
+				ItemType = itemType,
+			})
+			print(`[MonetizationService] 🎁 Gift '{displayName}' delivered from '{player.Name}' to '{targetPlayer.Name}'!`)
+		elseif targetUserId > 0 then
+			self:_saveOfflineGift(targetUserId, itemKey, itemType, displayName, player.Name)
+		end
+
+		self._pendingGifts[receiptInfo.PlayerId] = nil
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
 
 	-- 1. Check GemPacks (GemPack1 .. GemPack6)
 	local gemPackDef: MonetizationConfig.GemPackDefinition? = nil

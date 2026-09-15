@@ -123,57 +123,19 @@ function ShopViewBinder:Init(): ()
 		end)
 	)
 
-	-- Listen for real-time gamepass purchases
+	-- Listen for real-time gamepass purchases (silent update, no toast/popup)
 	if self._monetizationController then
 		table.insert(
 			self._connections,
-			self._monetizationController.GamePassPurchased:Connect(function(passKey: string, passId: number)
+			self._monetizationController.GamePassPurchased:Connect(function(_passKey: string, _passId: number)
 				self:_updateUI()
-				if passKey ~= "RESET_ALL" and passKey ~= "SYNC" and passKey ~= "RESET" then
-					if passKey == "StarterPack" or passId == 1968013303 then
-						self:_celebratePurchase("⭐ STARTER PACK UNLOCKED!", "+20K Speed, +1K Gems & Turbo Striders!")
-					else
-						local def = MonetizationConfig.getGamepassByKey(passKey)
-						local name = def and def.Name or passKey
-						self:_celebratePurchase("👑 GAMEPASS UNLOCKED!", name)
-					end
-				end
 			end)
 		)
 
 		table.insert(
 			self._connections,
-			self._monetizationController.ProductPurchased:Connect(function(productId: number, payload: any)
+			self._monetizationController.ProductPurchased:Connect(function(_productId: number, _payload: any)
 				self:_updateUI()
-				-- Spin purchases do not show any popup/banner - spins are silently added to profile
-				if payload and typeof(payload) == "table" and payload.Type == "Spins" then
-					return
-				end
-				if MonetizationConfig.getSpinPackById(productId) then
-					return
-				end
-				if productId == 3712127927 or productId == 3712127967 or productId == 3712128020 or productId == 3712128130 then
-					return
-				end
-
-				if payload and typeof(payload) == "table" then
-					if payload.Type == "Gems" then
-						self:_celebratePurchase("💎 GEMS PURCHASED!", `+{FormatUtil.formatNumber(payload.Amount or 0)} Gems`)
-					elseif payload.Type == "Boost" then
-						self:_celebratePurchase("⚡ 2x BOOST ACTIVATED!", payload.DisplayName or "2x Speed Boost")
-					elseif payload.Type == "StarterPack" then
-						self:_celebratePurchase("⭐ STARTER PACK UNLOCKED!", "+20K Speed, +1K Gems & Turbo Striders!")
-					else
-						self:_celebratePurchase("🎉 PURCHASE SUCCESSFUL!", payload.DisplayName or "Thank you for your purchase!")
-					end
-				else
-					local gemPack = MonetizationConfig.getGemPack(tostring(productId))
-					if gemPack then
-						self:_celebratePurchase("💎 GEMS PURCHASED!", `+{FormatUtil.formatNumber(gemPack.BaseGems)} Gems`)
-					else
-						self:_celebratePurchase("🎉 PURCHASE SUCCESSFUL!", "Thank you for your purchase!")
-					end
-				end
 			end)
 		)
 	end

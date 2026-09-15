@@ -7,13 +7,13 @@
 
     Catalog Progression (Matches Trails exact order & colors):
     - None (Default): 1.0x (Free)
-    - Green Aura: 2.0x (100 Gems)
-    - Blue Aura: 3.0x (500 Gems)
-    - Red Aura: 5.0x (1,000 Gems)
-    - Black Aura: 8.0x (5,000 Gems)
-    - Purple Aura: 12.0x (15,000 Gems)
-    - Yellow Aura: 20.0x (Day 7 Reward)
-    - Pink Aura: 25.0x (50,000 Gems)
+    - Green Aura: 2.0x (75k Gems)
+    - Blue Aura: 3.0x (150k Gems)
+    - Red Aura: 5.0x (300k Gems)
+    - Black Aura: 8.0x (750k Gems)
+    - Purple Aura: 12.0x (1.25m Gems)
+    - Yellow Aura: 20.0x (2.5m Gems / Day 7 Reward)
+    - Pink Aura: 25.0x (5m Gems)
     - Rainbow Aura: 100.0x (Spin Wheel / Robux Only)
 ]]
 
@@ -22,8 +22,10 @@ export type AuraRarity = "Common" | "Rare" | "Epic" | "Legendary" | "Mythic" | "
 export type AuraDefinition = {
 	Id: string,
 	DisplayName: string,
+	Alias: string?,
 	GemCost: number,
-	RobuxProductId: number?, -- Optional DevProduct ID for Robux purchases
+	GamepassId: number?, -- Gamepass ID for purchasing with Robux
+	RobuxProductId: number?, -- Backward compatibility
 	Multiplier: number, -- Multiplicative speed gain bonus (e.g. 2.0 = 2x)
 	Rarity: AuraRarity,
 	Description: string,
@@ -46,7 +48,9 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 	["None"] = {
 		Id = "None",
 		DisplayName = "None",
+		Alias = "None",
 		GemCost = 0,
+		GamepassId = nil,
 		RobuxProductId = nil,
 		Multiplier = 1.0,
 		Rarity = "Common",
@@ -59,8 +63,10 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 	["GreenAura"] = {
 		Id = "GreenAura",
 		DisplayName = "Green Aura",
-		GemCost = 100,
-		RobuxProductId = 0,
+		Alias = "GreenA",
+		GemCost = 75000, -- 75k Gems
+		GamepassId = 1981154331,
+		RobuxProductId = 1981154331,
 		Multiplier = 2.0, -- x2 Speed Multiplier
 		Rarity = "Common",
 		Description = "Emerald green aura granting x2 Speed Multiplier.",
@@ -92,8 +98,10 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 	["BlueAura"] = {
 		Id = "BlueAura",
 		DisplayName = "Blue Aura",
-		GemCost = 500,
-		RobuxProductId = 0,
+		Alias = "BlueA",
+		GemCost = 150000, -- 150k Gems
+		GamepassId = 1983014319,
+		RobuxProductId = 1983014319,
 		Multiplier = 3.0, -- x3 Speed Multiplier
 		Rarity = "Rare",
 		Description = "Radiant ocean blue aura granting x3 Speed Multiplier.",
@@ -125,8 +133,10 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 	["RedAura"] = {
 		Id = "RedAura",
 		DisplayName = "Red Aura",
-		GemCost = 1000,
-		RobuxProductId = 0,
+		Alias = "RedA",
+		GemCost = 300000, -- 300k Gems
+		GamepassId = 1982222326,
+		RobuxProductId = 1982222326,
 		Multiplier = 5.0, -- x5 Speed Multiplier
 		Rarity = "Rare",
 		Description = "Blazing crimson red aura granting x5 Speed Multiplier.",
@@ -158,8 +168,10 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 	["BlackAura"] = {
 		Id = "BlackAura",
 		DisplayName = "Black Aura",
-		GemCost = 5000,
-		RobuxProductId = 0,
+		Alias = "BlackA",
+		GemCost = 750000, -- 750k Gems
+		GamepassId = 1984442325,
+		RobuxProductId = 1984442325,
 		Multiplier = 8.0, -- x8 Speed Multiplier
 		Rarity = "Epic",
 		Description = "Dense shadow jet-black aura granting x8 Speed Multiplier.",
@@ -191,8 +203,10 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 	["PurpleAura"] = {
 		Id = "PurpleAura",
 		DisplayName = "Purple Aura",
-		GemCost = 15000,
-		RobuxProductId = 0,
+		Alias = "PurpleA",
+		GemCost = 1250000, -- 1.25m Gems
+		GamepassId = 1982354328,
+		RobuxProductId = 1982354328,
 		Multiplier = 12.0, -- x12 Speed Multiplier
 		Rarity = "Legendary",
 		Description = "Cosmic void purple aura granting x12 Speed Multiplier.",
@@ -224,11 +238,13 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 	["YellowAura"] = {
 		Id = "YellowAura",
 		DisplayName = "Yellow Aura",
-		GemCost = 0,
-		RobuxProductId = 0,
+		Alias = "YellowA",
+		GemCost = 2500000, -- 2.5m Gems
+		GamepassId = 1982678333,
+		RobuxProductId = 1982678333,
 		Multiplier = 20.0, -- x20 Speed Multiplier
 		Rarity = "Godly",
-		Description = "OP Radiant golden yellow aura granting x20 Speed Multiplier. Claimable via Day 7 Daily Login!",
+		Description = "OP Radiant golden yellow aura granting x20 Speed Multiplier. Claimable via Day 7 Daily Login, 2.5m Gems, or Gamepass!",
 		HighlightFillColor = Color3.fromRGB(255, 230, 0),
 		HighlightOutlineColor = Color3.fromRGB(255, 255, 150),
 		HighlightFillTransparency = 0.90,
@@ -257,8 +273,10 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 	["PinkAura"] = {
 		Id = "PinkAura",
 		DisplayName = "Pink Aura",
-		GemCost = 50000,
-		RobuxProductId = 0,
+		Alias = "PinkA",
+		GemCost = 5000000, -- 5m Gems
+		GamepassId = 1981826329,
+		RobuxProductId = 1981826329,
 		Multiplier = 25.0, -- x25 Speed Multiplier
 		Rarity = "Legendary",
 		Description = "Vibrant neon pink aura granting x25 Speed Multiplier.",
@@ -290,11 +308,13 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 	["RainbowAura"] = {
 		Id = "RainbowAura",
 		DisplayName = "Rainbow Aura",
-		GemCost = 0, -- Locked from gem purchases; won via Fortune Wheel or Robux
-		RobuxProductId = 0,
+		Alias = "RainbowA",
+		GemCost = 0, -- Locked from gem purchases; won via Fortune Wheel or Gamepass
+		GamepassId = 1981748325,
+		RobuxProductId = 1981748325,
 		Multiplier = 100.0, -- x100 Speed Multiplier
 		Rarity = "Godly",
-		Description = "Exclusive Godly Rainbow Aura granting x100 Speed Multiplier! Won from the Fortune Wheel or purchased via Robux.",
+		Description = "Exclusive Godly Rainbow Aura granting x100 Speed Multiplier! Won from the Fortune Wheel or purchased via Gamepass.",
 		HighlightFillColor = Color3.fromRGB(255, 100, 255),
 		HighlightOutlineColor = Color3.fromRGB(255, 255, 255),
 		HighlightFillTransparency = 0.90,
@@ -324,6 +344,16 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 	},
 }
 
+-- Add CardName aliases directly to Catalog for instantaneous lookup
+AuraCatalog["GreenA"] = AuraCatalog["GreenAura"]
+AuraCatalog["BlueA"] = AuraCatalog["BlueAura"]
+AuraCatalog["RedA"] = AuraCatalog["RedAura"]
+AuraCatalog["BlackA"] = AuraCatalog["BlackAura"]
+AuraCatalog["PurpleA"] = AuraCatalog["PurpleAura"]
+AuraCatalog["YellowA"] = AuraCatalog["YellowAura"]
+AuraCatalog["PinkA"] = AuraCatalog["PinkAura"]
+AuraCatalog["RainbowA"] = AuraCatalog["RainbowAura"]
+
 -- Strict ordered list for UI display (Green -> Blue -> Red -> Black -> Purple -> Yellow -> Pink -> Rainbow)
 local OrderedAuraList: { AuraDefinition } = {
 	AuraCatalog["None"],
@@ -343,7 +373,25 @@ local AuraData = {
 }
 
 function AuraData.getAura(id: string): AuraDefinition?
-	return AuraCatalog[id]
+	if AuraCatalog[id] then
+		return AuraCatalog[id]
+	end
+	local lower = string.lower(id)
+	for k, def in pairs(AuraCatalog) do
+		if string.lower(k) == lower or (def.Alias and string.lower(def.Alias) == lower) then
+			return def
+		end
+	end
+	return nil
+end
+
+function AuraData.getAuraByGamepassId(gamepassId: number): AuraDefinition?
+	for _, def in pairs(AuraCatalog) do
+		if def.GamepassId == gamepassId or def.RobuxProductId == gamepassId then
+			return def
+		end
+	end
+	return nil
 end
 
 function AuraData.getAllAuras(): { AuraDefinition }

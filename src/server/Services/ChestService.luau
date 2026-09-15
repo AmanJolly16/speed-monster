@@ -262,6 +262,9 @@ function ChestService:ClaimChest(player: Player, chestId: string, rewardAreaPart
 
 	-- 3. Award Multiplier-Scaled Gems
 	local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
+	if player.MembershipType == Enum.MembershipType.Premium then
+		gemMult *= 2.0
+	end
 	local rewardGems = math.floor(chestDef.GemReward * gemMult)
 
 	self._playerDataService:Mutate(player, function(p)

@@ -33,6 +33,8 @@ local LeaderboardViewBinderModule = require(UIFolder:WaitForChild("LeaderboardVi
 local TeleportConfirmViewBinderModule = require(UIFolder:WaitForChild("TeleportConfirmViewBinder") :: ModuleScript)
 local ChestRewardViewBinderModule = require(UIFolder:WaitForChild("ChestRewardViewBinder") :: ModuleScript)
 local SettingsViewBinderModule = require(UIFolder:WaitForChild("SettingsViewBinder") :: ModuleScript)
+local PurchaseConfirmationViewBinderModule = require(UIFolder:WaitForChild("PurchaseConfirmationViewBinder") :: ModuleScript)
+local PremiumBenefitsViewBinderModule = require(UIFolder:WaitForChild("PremiumBenefitsViewBinder") :: ModuleScript)
 
 local UIController = {}
 UIController.__index = UIController
@@ -67,13 +69,13 @@ function UIController.new(
 
 	self._hudBinder = HUDViewBinderModule.new(dataController)
 	self._rebirthBinder = RebirthViewBinderModule.new(dataController, rebirthController)
-	self._trailsBinder = TrailsViewBinderModule.new(dataController, equipmentController)
-	self._aurasBinder = AurasViewBinderModule.new(dataController, equipmentController)
+	self._trailsBinder = TrailsViewBinderModule.new(dataController, equipmentController, monetizationController)
+	self._aurasBinder = AurasViewBinderModule.new(dataController, equipmentController, monetizationController)
 	self._questsBinder = QuestsViewBinderModule.new(dataController, questController)
 	self._stepFeedbackBinder = StepFeedbackViewBinderModule.new(dataController)
 	self._raceUiBinder = RaceUIViewBinderModule.new(raceController)
 	self._racePodiumBinder = RacePodiumViewBinderModule.new(raceController)
-	self._wheelBinder = WheelViewBinderModule.new(dataController, wheelController)
+	self._wheelBinder = WheelViewBinderModule.new(dataController, wheelController, monetizationController)
 	self._rewardsBinder = RewardsViewBinderModule.new(dataController, rewardController)
 	self._milestonePopupBinder = MilestonePopupViewBinderModule.new(dataController, rebirthController, equipmentController)
 	self._shopBinder = ShopViewBinderModule.new(dataController, monetizationController)
@@ -81,6 +83,13 @@ function UIController.new(
 	self._teleportConfirmBinder = TeleportConfirmViewBinderModule.new(zoneController)
 	self._chestRewardBinder = ChestRewardViewBinderModule.new(dataController)
 	self._settingsBinder = SettingsViewBinderModule.new(dataController, settingsController)
+	self._purchaseConfirmationBinder = PurchaseConfirmationViewBinderModule.new(dataController, monetizationController)
+	self._premiumBenefitsBinder = PremiumBenefitsViewBinderModule.new(dataController, monetizationController)
+
+	-- Inject PurchaseConfirmationBinder into MonetizationController
+	if monetizationController and typeof(monetizationController.SetPurchaseConfirmationBinder) == "function" then
+		monetizationController:SetPurchaseConfirmationBinder(self._purchaseConfirmationBinder)
+	end
 
 	-- Inject ViewBinders into WorldController if available
 	if worldController then
@@ -116,6 +125,8 @@ function UIController:Init(): ()
 	self._teleportConfirmBinder:Init()
 	self._chestRewardBinder:Init()
 	self._settingsBinder:Init()
+	self._purchaseConfirmationBinder:Init()
+	self._premiumBenefitsBinder:Init()
 
 	-- Global button click sound handler (plays ClickOnUi for any GuiButton in PlayerGui)
 	self:_setupGlobalButtonClickSounds()
@@ -167,7 +178,8 @@ function UIController:Start(): ()
 	self._teleportConfirmBinder:Start()
 	self._chestRewardBinder:Start()
 	self._settingsBinder:Start()
-	print("[UIController] Initialized HUD, Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards, Robux Shop, Teleport Confirm, Chest Rewards, Step Feedback, Milestone Popups, Settings, Race, and Leaderboard view binders.")
+	self._premiumBenefitsBinder:Start()
+	print("[UIController] Initialized HUD, Rebirth, Trails, Auras, Quests, Fortune Wheel, Rewards, Robux Shop, Teleport Confirm, Chest Rewards, Step Feedback, Milestone Popups, Settings, Race, Leaderboard, and Premium Benefits view binders.")
 end
 
 --[[
@@ -249,6 +261,14 @@ function UIController:_onCharacterRespawned(): ()
 			self._settingsBinder:_updateControls()
 		end
 	end
+	if self._premiumBenefitsBinder then
+		if typeof(self._premiumBenefitsBinder._bindUI) == "function" then
+			self._premiumBenefitsBinder:_bindUI()
+		end
+		if typeof(self._premiumBenefitsBinder._updateUI) == "function" then
+			self._premiumBenefitsBinder:_updateUI()
+		end
+	end
 
 	self:_setupGlobalButtonClickSounds()
 end
@@ -317,6 +337,7 @@ function UIController:Destroy(): ()
 	self._teleportConfirmBinder:Destroy()
 	self._chestRewardBinder:Destroy()
 	self._settingsBinder:Destroy()
+	self._premiumBenefitsBinder:Destroy()
 end
 
 return UIController

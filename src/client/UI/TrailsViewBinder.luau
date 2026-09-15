@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
+local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
 local TrailData = require(ReplicatedStorage.Shared.Config.TrailData)
 local ModalUtil = require(script.Parent.ModalUtil)
 
@@ -40,10 +41,11 @@ type CardElements = {
 local TrailsViewBinder = {}
 TrailsViewBinder.__index = TrailsViewBinder
 
-function TrailsViewBinder.new(dataController: any, equipmentController: any)
+function TrailsViewBinder.new(dataController: any, equipmentController: any, monetizationController: any?)
 	local self = setmetatable({}, TrailsViewBinder)
 	self._dataController = dataController
 	self._equipmentController = equipmentController
+	self._monetizationController = monetizationController
 	self._playerGui = nil :: PlayerGui?
 	self._connections = {} :: { RBXScriptConnection }
 
@@ -120,17 +122,20 @@ function TrailsViewBinder:_findTrailForContainer(container: Instance, fallbackIn
 		end
 	end
 
-	-- 2. Check container Name exact match or keywords
+	-- 2. Check container Name exact match or alias lookup (e.g. GreenT, BlueT, RedT, BlackT, PurpleT, YellowT, RainbowT)
 	local byName = TrailData.getTrail(container.Name)
 	if byName and byName.Id ~= "None" then
 		return byName
 	end
 
 	local containerNameLower = string.lower(container.Name)
-	if string.find(containerNameLower, "yellow") or string.find(containerNameLower, "optrail") or string.find(containerNameLower, "weekly") then
-		local yellowDef = TrailData.getTrail("YellowTrail")
-		if yellowDef then
-			return yellowDef
+	for id, def in pairs(TrailData.Catalog) do
+		if id ~= "None" then
+			local cleanId = string.lower(id)
+			local cleanAlias = def.Alias and string.lower(def.Alias) or ""
+			if containerNameLower == cleanId or containerNameLower == cleanAlias or string.find(containerNameLower, cleanId) or (cleanAlias ~= "" and string.find(containerNameLower, cleanAlias)) then
+				return def
+			end
 		end
 	end
 
@@ -151,7 +156,8 @@ function TrailsViewBinder:_findTrailForContainer(container: Instance, fallbackIn
 			if id ~= "None" then
 				local cleanId = string.lower(string.gsub(id, "%s+", ""))
 				local cleanDisplay = string.lower(string.gsub(def.DisplayName, "%s+", ""))
-				if string.find(text, cleanId) or string.find(text, cleanDisplay) or string.find(cleanDisplay, text) then
+				local cleanAlias = def.Alias and string.lower(def.Alias) or ""
+				if string.find(text, cleanId) or string.find(text, cleanDisplay) or string.find(cleanDisplay, text) or (cleanAlias ~= "" and string.find(text, cleanAlias)) then
 					return def
 				end
 			end
@@ -178,7 +184,9 @@ function TrailsViewBinder:_attemptBind(): ()
 	end
 
 	-- 1. Find Open Button in LeftPanel -> LeftBar
-	local openBtn = self._playerGui:FindFirstChild("TrailsPanelOpenButton", true) :: GuiButton?
+	local openBtn = self._playerGui:FindFirstChild("TrailsPanelOpenButton", true)
+		or self._playerGui:FindFirstChild("TrailsButton", true)
+		or self._playerGui:FindFirstChild("TrailButton", true) :: GuiButton?
 	if openBtn and openBtn ~= self._openButton then
 		self._openButton = openBtn
 		if self._openConn then
@@ -229,7 +237,12 @@ function TrailsViewBinder:_attemptBind(): ()
 			if scrollingFrame then
 				local containerList: { GuiObject } = {}
 				for _, child in scrollingFrame:GetChildren() do
-					if child:IsA("GuiObject") and string.find(child.Name, "TrailContainer") then
+					if child:IsA("GuiObject")
+						and not child:IsA("UIListLayout")
+						and not child:IsA("UIPadding")
+						and not child:IsA("UIGridLayout")
+						and not child:IsA("UIAspectRatioConstraint")
+					then
 						table.insert(containerList, child)
 					end
 				end
@@ -371,15 +384,17 @@ function TrailsViewBinder:_bindCard(container: GuiObject, trailDef: TrailData.Tr
 		table.insert(self._cardConns, conn)
 	end
 
-	-- Connect Robux Buy
+	-- Connect Robux Buy (Gamepass / Gifting)
 	if robuxBuyBtn then
+		local gamepassId = trailDef.GamepassId or trailDef.RobuxProductId
 		local conn = robuxBuyBtn.Activated:Connect(function()
-			if trailDef.RobuxProductId and trailDef.RobuxProductId > 0 then
+			SoundUtil.playSound("ClickOnUi")
+			if self._monetizationController then
+				self._monetizationController:OpenPurchaseConfirmation(trailDef.Id, "Trail")
+			elseif gamepassId and gamepassId > 0 then
 				pcall(function()
-					MarketplaceService:PromptProductPurchase(localPlayer, trailDef.RobuxProductId :: number)
+					MarketplaceService:PromptGamePassPurchase(localPlayer, gamepassId)
 				end)
-			else
-				print(`[TrailsViewBinder] Robux purchase for {trailDef.DisplayName} (Asset ID will be configured).`)
 			end
 		end)
 		table.insert(self._cardConns, conn)

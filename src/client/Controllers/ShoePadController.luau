@@ -43,9 +43,10 @@ local COLOR_RED = Color3.fromRGB(255, 50, 50) -- Red (Locked / Insufficient Spee
 local ShoePadController = {}
 ShoePadController.__index = ShoePadController
 
-function ShoePadController.new(dataController: any)
+function ShoePadController.new(dataController: any, monetizationController: any?)
 	local self = setmetatable({}, ShoePadController)
 	self._dataController = dataController
+	self._monetizationController = monetizationController
 	self._stations = {} :: { [number]: ShoeStation } -- [Index 1..10]
 	self._connections = {} :: { RBXScriptConnection }
 	self._activeToastGui = nil :: GuiObject?
@@ -336,9 +337,14 @@ function ShoePadController:_triggerShoeAction(shoeDef: ShoeData.ShoeDefinition):
 				GradientColor1 = Color3.fromRGB(255, 210, 40),
 			})
 
-			-- Prompt Starter Pack
-			local MarketplaceService = game:GetService("MarketplaceService")
-			MarketplaceService:PromptGamePassPurchase(localPlayer, 1968013303)
+			-- Prompt Starter Pack Confirmation
+			if self._monetizationController then
+				self._monetizationController:PromptStarterPack("StarterPack")
+			else
+				pcall(function()
+					MarketplaceService:PromptGamePassPurchase(localPlayer, 1968013303)
+				end)
+			end
 			return
 		end
 	elseif profile.Speed < shoeDef.RequiredSpeed then

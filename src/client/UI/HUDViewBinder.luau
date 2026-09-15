@@ -675,7 +675,7 @@ function HUDViewBinder:_ensureBoostHUD(): ()
 		self._boostTimerLabel = existingCard:FindFirstChild("TimerLabel", true) :: TextLabel?
 		self._boostTitleLabel = existingCard:FindFirstChild("TitleLabel", true) :: TextLabel?
 		if self._boostTitleLabel then
-			self._boostTitleLabel.Text = "2x BOOST"
+			self._boostTitleLabel.Text = "x2 BOOST"
 		end
 		self._boostScale = existingCard:FindFirstChildWhichIsA("UIScale")
 		return
@@ -723,14 +723,14 @@ function HUDViewBinder:_ensureBoostHUD(): ()
 	textFrame.ZIndex = 51
 	textFrame.Parent = card
 
-	-- Title Label ("2x BOOST")
+	-- Title Label ("x2 BOOST")
 	local titleLabel = Instance.new("TextLabel")
 	titleLabel.Name = "TitleLabel"
 	titleLabel.Position = UDim2.new(0, 0, 0, 0)
 	titleLabel.Size = UDim2.new(1, 0, 0, 15)
 	titleLabel.BackgroundTransparency = 1
 	titleLabel.Font = Enum.Font.FredokaOne
-	titleLabel.Text = "2x BOOST"
+	titleLabel.Text = "x2 BOOST"
 	titleLabel.TextColor3 = Color3.fromRGB(255, 215, 50)
 	titleLabel.TextSize = 13
 	titleLabel.TextXAlignment = Enum.TextXAlignment.Left

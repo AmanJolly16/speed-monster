@@ -73,22 +73,23 @@ function WheelService:Init(): ()
 				if profile and profile.Wheel then
 					local nextTime = profile.Wheel.NextFreeSpinTimestamp or 0
 					if nextTime > 0 and now >= nextTime then
+						local spinsToAdd = if player.MembershipType == Enum.MembershipType.Premium then 2 else 1
 						self._playerDataService:Mutate(player, function(p)
 							if not p.Wheel then
 								p.Wheel = {
 									NextFreeSpinTimestamp = now + MonetizationConfig.FREE_SPIN_COOLDOWN,
-									AvailableSpins = 1,
-									AvailablePaidSpins = 1,
+									AvailableSpins = spinsToAdd,
+									AvailablePaidSpins = spinsToAdd,
 									LastFreeSpinTimestamp = now,
 								}
 								return
 							end
-							p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + 1
+							p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + spinsToAdd
 							p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
 							p.Wheel.NextFreeSpinTimestamp = now + MonetizationConfig.FREE_SPIN_COOLDOWN
 							p.Wheel.LastFreeSpinTimestamp = now
 						end)
-						print(`[WheelService] 🎡 12h elapsed! +1 Free Spin awarded to {player.Name}! Total banked spins: {(profile.Wheel.AvailableSpins or 0)}`)
+						print(`[WheelService] 🎡 12h elapsed! +{spinsToAdd} Free Spin(s) awarded to {player.Name}! Total banked spins: {(profile.Wheel.AvailableSpins or 0)}`)
 					end
 				end
 			end
@@ -104,7 +105,7 @@ end
 
 --[[
     Processes free spin availability upon player login:
-    - If a free spin became ready while the player was offline, awards +1 spin to their banked total.
+    - If a free spin became ready while the player was offline, awards +1 spin (+2 for Premium) to their banked total.
     - Sets the next 12-hour countdown to begin exactly from the current login time.
 ]]
 function WheelService:ProcessLoginSpins(player: Player): ()
@@ -114,15 +115,17 @@ function WheelService:ProcessLoginSpins(player: Player): ()
 	end
 
 	local now = os.time()
+	local spinsToAdd = if player.MembershipType == Enum.MembershipType.Premium then 2 else 1
+
 	self._playerDataService:Mutate(player, function(p)
 		if not p.Wheel then
 			p.Wheel = {
 				NextFreeSpinTimestamp = now + MonetizationConfig.FREE_SPIN_COOLDOWN,
-				AvailableSpins = 1,
-				AvailablePaidSpins = 1,
+				AvailableSpins = spinsToAdd,
+				AvailablePaidSpins = spinsToAdd,
 				LastFreeSpinTimestamp = now,
 			}
-			print(`[WheelService] Initialized new wheel profile for {player.Name} with 1 free spin!`)
+			print(`[WheelService] Initialized new wheel profile for {player.Name} with {spinsToAdd} free spin(s)!`)
 			return
 		end
 
@@ -137,22 +140,22 @@ function WheelService:ProcessLoginSpins(player: Player): ()
 				nextTime = p.Wheel.LastFreeSpinTimestamp + MonetizationConfig.FREE_SPIN_COOLDOWN
 			else
 				-- Brand new player first join
-				p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or 0) + 1
+				p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or 0) + spinsToAdd
 				p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
 				p.Wheel.NextFreeSpinTimestamp = now + MonetizationConfig.FREE_SPIN_COOLDOWN
 				p.Wheel.LastFreeSpinTimestamp = now
-				print(`[WheelService] Granted first-time free spin to {player.Name}!`)
+				print(`[WheelService] Granted first-time free spins ({spinsToAdd}) to {player.Name}!`)
 				return
 			end
 		end
 
 		if now >= nextTime then
 			-- Free spin ready from offline / past timer -> claim it immediately and restart 12h countdown from login
-			p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or 0) + 1
+			p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or 0) + spinsToAdd
 			p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
 			p.Wheel.NextFreeSpinTimestamp = now + MonetizationConfig.FREE_SPIN_COOLDOWN
 			p.Wheel.LastFreeSpinTimestamp = now
-			print(`[WheelService] {player.Name} logged in -> +1 Free Spin claimed! Total spins: {p.Wheel.AvailableSpins}. Next spin in 12h.`)
+			print(`[WheelService] {player.Name} logged in -> +{spinsToAdd} Free Spin(s) claimed! Total spins: {p.Wheel.AvailableSpins}. Next spin in 12h.`)
 		else
 			-- Cooldown still ticking: ensure NextFreeSpinTimestamp is explicitly saved and synced to profile
 			p.Wheel.NextFreeSpinTimestamp = nextTime

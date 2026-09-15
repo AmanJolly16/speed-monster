@@ -33,19 +33,20 @@ local localPlayer = Players.LocalPlayer
 type WheelPrize = MonetizationConfig.WheelPrize
 
 local SPIN_PURCHASE_BUTTONS = {
-	{ Name = "BuySpinButton1", ProductId = 3712127927, Spins = 1 },
-	{ Name = "BuySpinButton10", ProductId = 3712127967, Spins = 10 },
-	{ Name = "BuySpinButton25", ProductId = 3712128020, Spins = 25 },
-	{ Name = "BuySpinButton100", ProductId = 3712128130, Spins = 100 },
+	{ Name = "BuySpinButton1", Aliases = { "BuySpinButton1", "BuySpinButton", "1", "Buy1", "Spin1", "ExtraSpins1", "ExtraSpins_1" }, ProductId = 3712127927, Spins = 1 },
+	{ Name = "BuySpinButton10", Aliases = { "BuySpinButton10", "10", "Buy10", "Spin10", "ExtraSpins10", "ExtraSpins_10" }, ProductId = 3712127967, Spins = 10 },
+	{ Name = "BuySpinButton25", Aliases = { "BuySpinButton25", "25", "Buy25", "Spin25", "ExtraSpins25", "ExtraSpins_25" }, ProductId = 3712128020, Spins = 25 },
+	{ Name = "BuySpinButton100", Aliases = { "BuySpinButton100", "100", "Buy100", "Spin100", "ExtraSpins100", "ExtraSpins_100" }, ProductId = 3712128130, Spins = 100 },
 }
 
 local WheelViewBinder = {}
 WheelViewBinder.__index = WheelViewBinder
 
-function WheelViewBinder.new(dataController: any, wheelController: any)
+function WheelViewBinder.new(dataController: any, wheelController: any, monetizationController: any?)
 	local self = setmetatable({}, WheelViewBinder)
 	self._dataController = dataController
 	self._wheelController = wheelController
+	self._monetizationController = monetizationController
 	self._playerGui = nil :: PlayerGui?
 	self._connections = {} :: { RBXScriptConnection }
 
@@ -296,9 +297,29 @@ function WheelViewBinder:_bindUI(): ()
 
 		-- Buy Extra Spins Buttons (BuySpinButton1, BuySpinButton10, BuySpinButton25, BuySpinButton100)
 		for _, btnConfig in ipairs(SPIN_PURCHASE_BUTTONS) do
-			local buyBtn = wheelGui:FindFirstChild(btnConfig.Name, true) :: GuiButton?
-			if not buyBtn and innerFrame then
-				buyBtn = innerFrame:FindFirstChild(btnConfig.Name, true) :: GuiButton?
+			local buyBtn: GuiButton? = nil
+			for _, alias in ipairs(btnConfig.Aliases) do
+				buyBtn = wheelGui:FindFirstChild(alias, true) :: GuiButton?
+				if not buyBtn and innerFrame then
+					buyBtn = innerFrame:FindFirstChild(alias, true) :: GuiButton?
+				end
+				if buyBtn and buyBtn:IsA("GuiButton") and buyBtn ~= self._spinButton and buyBtn ~= self._exitButton and buyBtn.Name ~= "ExitButtonOrig" then
+					break
+				else
+					buyBtn = nil
+				end
+			end
+
+			if not buyBtn then
+				for _, desc in wheelGui:GetDescendants() do
+					if desc:IsA("GuiButton") and desc ~= self._spinButton and desc ~= self._exitButton and desc.Name ~= "ExitButtonOrig" then
+						local lowerName = string.lower(desc.Name)
+						if lowerName == string.lower(btnConfig.Name) or lowerName == tostring(btnConfig.Spins) then
+							buyBtn = desc
+							break
+						end
+					end
+				end
 			end
 
 			if buyBtn and buyBtn:IsA("GuiButton") and self._buySpinButtons[btnConfig.Name] ~= buyBtn then
@@ -308,8 +329,12 @@ function WheelViewBinder:_bindUI(): ()
 				end
 				self._buySpinConns[btnConfig.Name] = buyBtn.Activated:Connect(function()
 					SoundUtil.playSound("ClickOnUi")
-					print(`[WheelViewBinder] Prompting purchase of {btnConfig.Spins} spins (Product ID {btnConfig.ProductId})...`)
-					MarketplaceService:PromptProductPurchase(localPlayer, btnConfig.ProductId)
+					print(`[WheelViewBinder] Prompting purchase confirmation for {btnConfig.Spins} spins ({btnConfig.Name})...`)
+					if self._monetizationController then
+						self._monetizationController:OpenPurchaseConfirmation(btnConfig.Name, "Spins")
+					else
+						MarketplaceService:PromptProductPurchase(localPlayer, btnConfig.ProductId)
+					end
 				end)
 			end
 		end
@@ -475,7 +500,7 @@ function WheelViewBinder:_openModal(): ()
 	-- 1. Disable all other ScreenGuis on the player and actively prevent re-enabling
 	table.clear(self._disabledGuis)
 	local function isolateGui(gui: Instance)
-		if gui:IsA("ScreenGui") and gui ~= self._wheelGui and gui.Name ~= "SpeedMonsterFeedbackGui" then
+		if gui:IsA("ScreenGui") and gui ~= self._wheelGui and gui.Name ~= "SpeedMonsterFeedbackGui" and gui.Name ~= "PurchaseConfirmation" then
 			if gui.Enabled == true then
 				if not table.find(self._disabledGuis, gui) then
 					table.insert(self._disabledGuis, gui)
@@ -485,7 +510,7 @@ function WheelViewBinder:_openModal(): ()
 
 			-- Intercept any other script/event attempting to set gui.Enabled = true while Wheel is open
 			local conn = gui:GetPropertyChangedSignal("Enabled"):Connect(function()
-				if self._isOpen and gui.Enabled == true then
+				if self._isOpen and gui.Enabled == true and gui.Name ~= "PurchaseConfirmation" then
 					if not table.find(self._disabledGuis, gui) then
 						table.insert(self._disabledGuis, gui)
 					end

@@ -17,7 +17,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
-local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
 
 local localPlayer = Players.LocalPlayer
 
@@ -269,8 +268,6 @@ function RacePodiumViewBinder:_showPodium(podiumList: { PodiumEntry }, mapName: 
 		end
 	end
 
-	-- Play celebration sound
-	SoundUtil.playSound("ClaimingHoop")
 
 	-- Auto-hide after 5.0 seconds
 	local currentTimestamp = os.clock()

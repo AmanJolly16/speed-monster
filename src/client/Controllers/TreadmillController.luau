@@ -37,10 +37,11 @@ local NORTH_VECTOR = Vector3.new(1, 0, 0)
 local TreadmillController = {}
 TreadmillController.__index = TreadmillController
 
-function TreadmillController.new(dataController: any, settingsController: any?)
+function TreadmillController.new(dataController: any, settingsController: any?, monetizationController: any?)
 	local self = setmetatable({}, TreadmillController)
 	self._dataController = dataController
 	self._settingsController = settingsController
+	self._monetizationController = monetizationController
 
 	self._mountedTreadmillId = nil :: string?
 	self._activeBeltPart = nil :: BasePart?
@@ -265,21 +266,23 @@ function TreadmillController:_attemptMount(beltPart: BasePart): ()
 								return
 							end
 						else
-							print(`[TreadmillController] Detected GamePass ID {targetId}. Prompting PromptGamePassPurchase...`)
-							local promptOk, promptErr = pcall(function()
-								MarketplaceService:PromptGamePassPurchase(localPlayer, targetId)
-							end)
-							if not promptOk then
-								warn(`[TreadmillController] PromptGamePassPurchase error:`, promptErr)
+							print(`[TreadmillController] Detected GamePass ID {targetId}. Prompting purchase confirmation...`)
+							if self._monetizationController then
+								self._monetizationController:OpenPurchaseConfirmation(treadmillId, "Treadmill")
+							else
+								pcall(function()
+									MarketplaceService:PromptGamePassPurchase(localPlayer, targetId)
+								end)
 							end
 						end
 					else
-						print(`[TreadmillController] Prompting PromptProductPurchase for Developer Product ID {targetId}...`)
-						local promptOk, promptErr = pcall(function()
-							MarketplaceService:PromptProductPurchase(localPlayer, targetId)
-						end)
-						if not promptOk then
-							warn(`[TreadmillController] PromptProductPurchase error:`, promptErr)
+						print(`[TreadmillController] Prompting purchase confirmation for Developer Product ID {targetId}...`)
+						if self._monetizationController then
+							self._monetizationController:OpenPurchaseConfirmation(treadmillId, "Treadmill")
+						else
+							pcall(function()
+								MarketplaceService:PromptProductPurchase(localPlayer, targetId)
+							end)
 						end
 					end
 					print(`====================================================\n`)

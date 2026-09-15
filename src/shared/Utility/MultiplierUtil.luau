@@ -4,9 +4,9 @@
     Centralized multiplier calculation engine.
     Supports both MULTIPLICATIVE and ADDITIVE stacking modes.
     
-    Active Mode: ADDITIVE STACKING
-    Formula: TotalSpeedMultiplier = RebirthMult + (ShoeMult - 1) + (TrailMult - 1) + (AuraMult - 1) + (GamepassMult - 1) + (PotionMult - 1) + FriendBoost + EventBoost
-    Example: 2.0x (Rebirth) + 4.0x (VIP Shoe: +3) + 2.0x (Trail: +1) = 6.0x Total!
+    Active Mode: MULTIPLICATIVE STACKING
+    Formula: TotalSpeedMultiplier = RebirthMult * ShoeMult * TrailMult * AuraMult * GamepassMult * PotionMult * FriendBoost * EventBoost
+    Example: 2.0x (Rebirth) * 4.0x (VIP Shoe) * 2.0x (Trail) = 16.0x Total!
 ]]
 
 local GameConfig = require(script.Parent.Parent.Config.GameConfig)
@@ -23,7 +23,7 @@ export type MultiplierContext = {
 }
 
 -- Switch between Multiplicative (true) vs Additive (false)
-local USE_MULTIPLICATIVE_STACKING = false
+local USE_MULTIPLICATIVE_STACKING = true
 
 local MultiplierUtil = {
 	USE_MULTIPLICATIVE_STACKING = USE_MULTIPLICATIVE_STACKING,

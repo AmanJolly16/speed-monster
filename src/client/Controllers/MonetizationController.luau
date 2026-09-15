@@ -22,12 +22,17 @@ function MonetizationController.new(dataController: any?)
 	local self = setmetatable({}, MonetizationController)
 	self._dataController = dataController
 	self._gamepassCache = {} :: { [string]: boolean }
+	self._purchaseConfirmationBinder = nil :: any
 	self._connections = {} :: { RBXScriptConnection }
 
 	self.GamePassPurchased = Signal.new() :: Signal.Signal<string, number>
 	self.ProductPurchased = Signal.new() :: Signal.Signal<number, any>
 
 	return self
+end
+
+function MonetizationController:SetPurchaseConfirmationBinder(binder: any): ()
+	self._purchaseConfirmationBinder = binder
 end
 
 function MonetizationController:Init(): ()
@@ -210,104 +215,56 @@ function MonetizationController:GetSpeedMultiplier(): number
 		end
 	end
 
+	if localPlayer.MembershipType == Enum.MembershipType.Premium then
+		mult *= 1.2
+	end
+
 	return mult
 end
 
-function MonetizationController:PromptGamepass(passKeyOrCardName: string): ()
-	local passDef = MonetizationConfig.getGamepassByKey(passKeyOrCardName)
-	if not passDef then
-		local _, foundDef = MonetizationConfig.getGamepassById(tonumber(passKeyOrCardName) or 0)
-		passDef = foundDef
+function MonetizationController:OpenPurchaseConfirmation(keyOrId: string | number, categoryHint: string?): boolean
+	local info = MonetizationConfig.resolvePurchaseInfo(keyOrId, categoryHint)
+	if not info then
+		warn(`[MonetizationController] Could not resolve purchase info for '{keyOrId}' (Category: {categoryHint})`)
+		return false
 	end
 
-	if passDef and passDef.Id and passDef.Id > 0 then
-		MarketplaceService:PromptGamePassPurchase(localPlayer, passDef.Id)
+	if self._purchaseConfirmationBinder then
+		self._purchaseConfirmationBinder:Open(info)
+		return true
 	else
-		warn(`[MonetizationController] Gamepass ID for '{passKeyOrCardName}' is not configured or invalid.`)
+		-- Direct purchase fallback if binder is not yet mounted
+		if info.SelfPurchaseType == "Gamepass" then
+			MarketplaceService:PromptGamePassPurchase(localPlayer, info.SelfAssetId)
+		else
+			MarketplaceService:PromptProductPurchase(localPlayer, info.SelfAssetId)
+		end
+		return true
 	end
+end
+
+function MonetizationController:PromptGamepass(passKeyOrCardName: string): ()
+	self:OpenPurchaseConfirmation(passKeyOrCardName, "Gamepass")
 end
 
 function MonetizationController:PromptGemPack(keyOrCardName: string): ()
-	local gemPack = MonetizationConfig.getGemPack(keyOrCardName)
-	if gemPack and gemPack.Id and gemPack.Id > 0 then
-		MarketplaceService:PromptProductPurchase(localPlayer, gemPack.Id)
-	else
-		warn(`[MonetizationController] GemPack ID for '{keyOrCardName}' is not configured or invalid.`)
-	end
+	self:OpenPurchaseConfirmation(keyOrCardName, "Gems")
 end
 
 function MonetizationController:PromptBoostPack(keyOrCardName: string): ()
-	local boostPack = MonetizationConfig.getBoostPack(keyOrCardName)
-	if boostPack and boostPack.Id and boostPack.Id > 0 then
-		MarketplaceService:PromptProductPurchase(localPlayer, boostPack.Id)
-	else
-		warn(`[MonetizationController] BoostPack ID for '{keyOrCardName}' is not configured or invalid.`)
-	end
+	self:OpenPurchaseConfirmation(keyOrCardName, "Boosts")
 end
 
-function MonetizationController:PromptStarterPack(keyOrCardName: string?): ()
-	local starterId = 1968013303
-	if MonetizationConfig.StarterPack and MonetizationConfig.StarterPack.Id and MonetizationConfig.StarterPack.Id > 0 then
-		starterId = MonetizationConfig.StarterPack.Id
-	end
-	MarketplaceService:PromptGamePassPurchase(localPlayer, starterId)
+function MonetizationController:PromptStarterPack(_keyOrCardName: string?): ()
+	self:OpenPurchaseConfirmation("StarterPack", "StarterPack")
 end
 
 function MonetizationController:PromptSpinPack(keyOrCardName: string): ()
-	local spinPack = MonetizationConfig.getSpinPack(keyOrCardName)
-	if spinPack and spinPack.Id and spinPack.Id > 0 then
-		MarketplaceService:PromptProductPurchase(localPlayer, spinPack.Id)
-	else
-		warn(`[MonetizationController] SpinPack ID for '{keyOrCardName}' is not configured or invalid.`)
-	end
+	self:OpenPurchaseConfirmation(keyOrCardName, "Spins")
 end
 
 function MonetizationController:PromptDevProduct(prodKeyOrCardName: string, categoryHint: string?): ()
-	if categoryHint == "Gems" then
-		self:PromptGemPack(prodKeyOrCardName)
-		return
-	elseif categoryHint == "Boosts" then
-		self:PromptBoostPack(prodKeyOrCardName)
-		return
-	elseif categoryHint == "Spins" then
-		self:PromptSpinPack(prodKeyOrCardName)
-		return
-	elseif categoryHint == "Packs" then
-		self:PromptStarterPack(prodKeyOrCardName)
-		return
-	end
-
-	local lower = string.lower(prodKeyOrCardName)
-	if lower == "starterpack" or lower == "starter_pack" or lower == "starter" then
-		self:PromptStarterPack(prodKeyOrCardName)
-		return
-	end
-
-	local spinPack = MonetizationConfig.getSpinPack(prodKeyOrCardName)
-	if spinPack and spinPack.Id and spinPack.Id > 0 then
-		MarketplaceService:PromptProductPurchase(localPlayer, spinPack.Id)
-		return
-	end
-
-	local gemPack = MonetizationConfig.getGemPack(prodKeyOrCardName)
-	if gemPack and gemPack.Id and gemPack.Id > 0 then
-		MarketplaceService:PromptProductPurchase(localPlayer, gemPack.Id)
-		return
-	end
-
-	local boostPack = MonetizationConfig.getBoostPack(prodKeyOrCardName)
-	if boostPack and boostPack.Id and boostPack.Id > 0 then
-		MarketplaceService:PromptProductPurchase(localPlayer, boostPack.Id)
-		return
-	end
-
-	local devProdDef = (MonetizationConfig.DeveloperProducts :: any)[prodKeyOrCardName]
-	if devProdDef and devProdDef.Id and devProdDef.Id > 0 then
-		MarketplaceService:PromptProductPurchase(localPlayer, devProdDef.Id)
-		return
-	end
-
-	print(`[MonetizationController] Product '{prodKeyOrCardName}' Developer Product ID is not set yet (ID: 0).`)
+	self:OpenPurchaseConfirmation(prodKeyOrCardName, categoryHint)
 end
 
 function MonetizationController:Destroy(): ()

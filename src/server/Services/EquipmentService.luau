@@ -403,17 +403,10 @@ function EquipmentService:BuyAura(player: Player, auraId: string): { success: bo
 		return { success = false, message = "Aura does not exist." }
 	end
 
-	if auraId == "RainbowAura" then
+	if auraId == "RainbowAura" or auraDef.GemCost <= 0 then
 		return {
 			success = false,
 			message = `{auraDef.DisplayName} is an exclusive Godly Aura! Win it from the Fortune Wheel or buy with Robux.`,
-		}
-	end
-
-	if auraId == "YellowAura" or auraDef.GemCost <= 0 then
-		return {
-			success = false,
-			message = `{auraDef.DisplayName} is an exclusive Weekly Reward! Claim it on Day 7 of Daily Login.`,
 		}
 	end
 

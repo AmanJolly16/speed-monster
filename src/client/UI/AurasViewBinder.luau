@@ -41,10 +41,11 @@ type CardElements = {
 local AurasViewBinder = {}
 AurasViewBinder.__index = AurasViewBinder
 
-function AurasViewBinder.new(dataController: any, equipmentController: any)
+function AurasViewBinder.new(dataController: any, equipmentController: any, monetizationController: any?)
 	local self = setmetatable({}, AurasViewBinder)
 	self._dataController = dataController
 	self._equipmentController = equipmentController
+	self._monetizationController = monetizationController
 	self._playerGui = nil :: PlayerGui?
 	self._connections = {} :: { RBXScriptConnection }
 
@@ -121,29 +122,20 @@ function AurasViewBinder:_findAuraForContainer(container: Instance, fallbackInde
 		end
 	end
 
-	-- 2. Check container Name exact match or keywords
+	-- 2. Check container Name exact match or alias lookup (e.g. GreenA, BlueA, RedA, BlackA, PurpleA, YellowA, PinkA, RainbowA)
 	local byName = AuraData.getAura(container.Name)
 	if byName and byName.Id ~= "None" then
 		return byName
 	end
 
 	local containerNameLower = string.lower(container.Name)
-	if string.find(containerNameLower, "yellow") or string.find(containerNameLower, "weekly") then
-		local yellowDef = AuraData.getAura("YellowAura")
-		if yellowDef then
-			return yellowDef
-		end
-	end
-	if string.find(containerNameLower, "rainbow") or string.find(containerNameLower, "opaura") then
-		local rainbowDef = AuraData.getAura("RainbowAura")
-		if rainbowDef then
-			return rainbowDef
-		end
-	end
-	if string.find(containerNameLower, "pink") then
-		local pinkDef = AuraData.getAura("PinkAura")
-		if pinkDef then
-			return pinkDef
+	for id, def in pairs(AuraData.Catalog) do
+		if id ~= "None" then
+			local cleanId = string.lower(id)
+			local cleanAlias = def.Alias and string.lower(def.Alias) or ""
+			if containerNameLower == cleanId or containerNameLower == cleanAlias or string.find(containerNameLower, cleanId) or (cleanAlias ~= "" and string.find(containerNameLower, cleanAlias)) then
+				return def
+			end
 		end
 	end
 
@@ -176,7 +168,8 @@ function AurasViewBinder:_findAuraForContainer(container: Instance, fallbackInde
 			if id ~= "None" then
 				local cleanId = string.lower(string.gsub(id, "%s+", ""))
 				local cleanDisplay = string.lower(string.gsub(def.DisplayName, "%s+", ""))
-				if string.find(text, cleanId) or string.find(text, cleanDisplay) or string.find(cleanDisplay, text) then
+				local cleanAlias = def.Alias and string.lower(def.Alias) or ""
+				if string.find(text, cleanId) or string.find(text, cleanDisplay) or string.find(cleanDisplay, text) or (cleanAlias ~= "" and string.find(text, cleanAlias)) then
 					return def
 				end
 			end
@@ -254,7 +247,12 @@ function AurasViewBinder:_attemptBind(): ()
 			if scrollingFrame then
 				local containerList: { GuiObject } = {}
 				for _, child in scrollingFrame:GetChildren() do
-					if child:IsA("GuiObject") and (string.find(child.Name, "AuraContainer") or string.find(child.Name, "Container")) then
+					if child:IsA("GuiObject")
+						and not child:IsA("UIListLayout")
+						and not child:IsA("UIPadding")
+						and not child:IsA("UIGridLayout")
+						and not child:IsA("UIAspectRatioConstraint")
+					then
 						table.insert(containerList, child)
 					end
 				end
@@ -379,7 +377,7 @@ function AurasViewBinder:_bindCard(container: GuiObject, auraDef: AuraData.AuraD
 			if not profile then
 				return
 			end
-			if auraDef.Id == "YellowAura" or auraDef.Id == "RainbowAura" or auraDef.GemCost <= 0 then
+			if auraDef.Id == "RainbowAura" or auraDef.GemCost <= 0 then
 				return -- Unclickable for exclusive / non-gem items
 			end
 			if profile.Gems < auraDef.GemCost then
@@ -397,15 +395,17 @@ function AurasViewBinder:_bindCard(container: GuiObject, auraDef: AuraData.AuraD
 		table.insert(self._cardConns, conn)
 	end
 
-	-- Connect Robux Buy
+	-- Connect Robux Buy (Gamepass / Gifting)
 	if robuxBuyBtn then
+		local gamepassId = auraDef.GamepassId or auraDef.RobuxProductId
 		local conn = robuxBuyBtn.Activated:Connect(function()
-			if auraDef.RobuxProductId and auraDef.RobuxProductId > 0 then
+			SoundUtil.playSound("ClickOnUi")
+			if self._monetizationController then
+				self._monetizationController:OpenPurchaseConfirmation(auraDef.Id, "Aura")
+			elseif gamepassId and gamepassId > 0 then
 				pcall(function()
-					MarketplaceService:PromptProductPurchase(localPlayer, auraDef.RobuxProductId :: number)
+					MarketplaceService:PromptGamePassPurchase(localPlayer, gamepassId)
 				end)
-			else
-				print(`[AurasViewBinder] Robux purchase for {auraDef.DisplayName} (Asset ID will be configured).`)
 			end
 		end)
 		table.insert(self._cardConns, conn)
