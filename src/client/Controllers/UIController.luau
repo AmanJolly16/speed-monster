@@ -8,6 +8,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
 
 local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
 
@@ -134,8 +135,16 @@ function UIController:Init(): ()
 	-- Global button click sound handler (plays ClickOnUi for any GuiButton in PlayerGui)
 	self:_setupGlobalButtonClickSounds()
 
+	-- Enforce Landscape orientation for mobile devices
+	pcall(function()
+		StarterGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
+	end)
+
 	local playerGui = localPlayer:FindFirstChild("PlayerGui") or localPlayer:WaitForChild("PlayerGui", 5) :: PlayerGui?
 	if playerGui then
+		pcall(function()
+			playerGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
+		end)
 		table.insert(
 			self._connections,
 			playerGui.ChildAdded:Connect(function(child)

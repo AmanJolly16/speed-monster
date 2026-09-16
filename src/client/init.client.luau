@@ -5,8 +5,21 @@
 ]]
 
 local Players = game:GetService("Players")
+local StarterGui = game:GetService("StarterGui")
+
+-- Force landscape orientation for mobile devices (phones & tablets)
+pcall(function()
+	StarterGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
+end)
 
 local localPlayer = Players.LocalPlayer
+local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui") or localPlayer:WaitForChild("PlayerGui", 5) :: PlayerGui?
+if playerGui then
+	pcall(function()
+		playerGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
+	end)
+end
+
 local PlayerScripts = localPlayer:WaitForChild("PlayerScripts")
 local ClientFolder = PlayerScripts:WaitForChild("Client")
 local ControllersFolder = ClientFolder:WaitForChild("Controllers")
@@ -32,8 +45,13 @@ local LeaderboardControllerModule = require(ControllersFolder:WaitForChild("Lead
 local ChatControllerModule = require(ControllersFolder:WaitForChild("ChatController") :: ModuleScript)
 local OverheadControllerModule = require(ControllersFolder:WaitForChild("OverheadController") :: ModuleScript)
 local ZoneControllerModule = require(ControllersFolder:WaitForChild("ZoneController") :: ModuleScript)
+local LoadingControllerModule = require(ControllersFolder:WaitForChild("LoadingController") :: ModuleScript)
 
 print("[Client] Initializing SpeedMonster controllers...")
+
+-- 0. Initialize & Display Loading Screen immediately
+local loadingController = LoadingControllerModule.new()
+loadingController:Init()
 
 -- 1. Construction & Dependency Injection
 local dataController = DataControllerModule.new()
@@ -72,6 +90,7 @@ local chatController = ChatControllerModule.new(dataController, monetizationCont
 local overheadController = OverheadControllerModule.new()
 
 local controllers = {
+	loadingController,
 	dataController,
 	settingsController,
 	equipmentController,

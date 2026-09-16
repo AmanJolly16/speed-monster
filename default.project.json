@@ -3,6 +3,10 @@
   "tree": {
     "$className": "DataModel",
 
+    "ReplicatedFirst": {
+      "$path": "src/first"
+    },
+
     "ReplicatedStorage": {
       "Shared": {
         "$path": "src/shared"
@@ -20,6 +24,12 @@
         "Client": {
           "$path": "src/client"
         }
+      }
+    },
+
+    "StarterGui": {
+      "$properties": {
+        "ScreenOrientation": "LandscapeSensor"
       }
     },
 
