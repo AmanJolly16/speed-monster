@@ -6,6 +6,7 @@
 ]]
 
 local CollectionService = game:GetService("CollectionService")
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -75,6 +76,14 @@ function WorldService:Init(): ()
 			end
 		end)
 	)
+
+	-- 5. Configure player-to-player non-collision (CanCollide false between characters)
+	pcall(function()
+		PhysicsService:RegisterCollisionGroup("Players")
+	end)
+	pcall(function()
+		PhysicsService:CollisionGroupSetCollidable("Players", "Players", false)
+	end)
 end
 
 function WorldService:Start(): ()
@@ -149,6 +158,23 @@ function WorldService:_setupCharacter(player: Player, character: Model): ()
 			end
 		end)
 	end
+
+	-- Disable player-to-player physical collisions
+	local function applyNoPlayerCollision(part: Instance)
+		if part:IsA("BasePart") then
+			pcall(function()
+				part.CollisionGroup = "Players"
+			end)
+			if part.Name ~= "HumanoidRootPart" then
+				part.CanCollide = false
+			end
+		end
+	end
+
+	for _, desc in character:GetDescendants() do
+		applyNoPlayerCollision(desc)
+	end
+	table.insert(self._connections, character.DescendantAdded:Connect(applyNoPlayerCollision))
 
 	local humanoid = character:WaitForChild("Humanoid", 5) :: Humanoid?
 	if humanoid then

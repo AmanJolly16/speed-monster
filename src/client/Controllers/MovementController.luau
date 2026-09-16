@@ -5,6 +5,7 @@
     and dynamic camera FOV adjustments based on velocity and damping settings.
 ]]
 
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -56,6 +57,44 @@ function MovementController:Init(): ()
 end
 
 function MovementController:Start(): ()
+	-- 1. Initialize client-side collision group and non-collision bindings
+	pcall(function()
+		PhysicsService:RegisterCollisionGroup("Players")
+	end)
+	pcall(function()
+		PhysicsService:CollisionGroupSetCollidable("Players", "Players", false)
+	end)
+
+	local function applyNoCollision(character: Model)
+		local function apply(part: Instance)
+			if part:IsA("BasePart") then
+				pcall(function()
+					part.CollisionGroup = "Players"
+				end)
+				if part.Name ~= "HumanoidRootPart" then
+					part.CanCollide = false
+				end
+			end
+		end
+
+		for _, desc in character:GetDescendants() do
+			apply(desc)
+		end
+		character.DescendantAdded:Connect(apply)
+	end
+
+	local function bindPlayerCollision(player: Player)
+		if player.Character then
+			applyNoCollision(player.Character)
+		end
+		table.insert(self._connections, player.CharacterAdded:Connect(applyNoCollision))
+	end
+
+	for _, p in Players:GetPlayers() do
+		bindPlayerCollision(p)
+	end
+	table.insert(self._connections, Players.PlayerAdded:Connect(bindPlayerCollision))
+
 	local function onCharacterAdded(character: Model)
 		self._character = character
 		self._humanoid = character:WaitForChild("Humanoid") :: Humanoid
@@ -63,6 +102,7 @@ function MovementController:Start(): ()
 		self._lastPosition = self._rootPart.Position
 		self._lastTickTime = os.clock()
 
+		applyNoCollision(character)
 		self:_updateWalkSpeed()
 	end
 

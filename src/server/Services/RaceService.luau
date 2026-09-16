@@ -19,6 +19,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
 local RaceConfig = require(ReplicatedStorage.Shared.Config.RaceConfig)
 local RaceRemotes = require(ReplicatedStorage.Shared.Utility.Network.RaceRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
@@ -295,12 +296,12 @@ function RaceService:_runRaceCycle(): ()
 	end
 	table.clear(self._activeRaceConns)
 
-	-- 5. Phase 4: Winners Podium & Rewards (5 seconds)
-	self:_handlePodiumAndRewards(mapInfo.Name, activeRacers)
-
-	-- 6. Phase 5: Teleport Any Remaining Non-Finishers Back & Reset Barriers
-	self:_returnRacers(activeRacers)
+	-- 5. Phase 4: INSTANTLY Return Any Remaining Non-Finishers Back to Main Map (ZERO delay!)
+	self:_returnRacers(activeRacers, mapInfo.Name)
 	self:_resetAllMapBarriers()
+
+	-- 6. Phase 5: Winners Podium & Rewards (5-second celebration broadcast)
+	self:_handlePodiumAndRewards(mapInfo.Name, activeRacers)
 end
 
 function RaceService:_findRaceMap(mapId: string): Instance?
@@ -663,7 +664,7 @@ function RaceService:_handlePodiumAndRewards(mapName: string, activeRacers: { Pl
 	end
 end
 
-function RaceService:_returnRacers(activeRacers: { Player }): ()
+function RaceService:_returnRacers(activeRacers: { Player }, mapName: string?): ()
 	for _, player in ipairs(activeRacers) do
 		if not table.find(self._finishers, player) then
 			local character = player.Character
@@ -682,6 +683,16 @@ function RaceService:_returnRacers(activeRacers: { Player }): ()
 				end
 			end
 			self:_restorePlayerSpeed(player)
+
+			-- Instantly notify non-finisher client to restore Main Map zone and HUD
+			local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
+			local participantGems = math.floor(RaceConfig.PARTICIPATION_GEMS * gemMult)
+			RaceRemotes.RaceFinished:FireClient(player, {
+				Finished = true,
+				Placing = 0,
+				Gems = participantGems,
+				MapName = mapName or self._currentMapName,
+			})
 		end
 	end
 end
@@ -698,11 +709,13 @@ function RaceService:_restorePlayerSpeed(player: Player): ()
 	end
 
 	local profile = self._playerDataService:Get(player)
-	local speed = profile and profile.Speed or 10
+	if not profile then
+		return
+	end
 
-	-- Calculate normal walkspeed based on player's speed stat
-	humanoid.WalkSpeed = math.clamp(16 + (speed * 0.1), 16, 350)
-	humanoid.JumpHeight = 7.2
+	local damping = (profile.Settings and profile.Settings.SpeedScalePercent) or 100
+	humanoid.WalkSpeed = MathUtil.calculateWalkSpeed(profile.Speed or 0, damping)
+	humanoid.JumpHeight = MathUtil.calculateJumpHeight(profile.Speed or 0, damping)
 end
 
 function RaceService:Destroy(): ()

@@ -385,13 +385,6 @@ function TreadmillController:_startAFKGrind(treadmillId: string, beltPart: BaseP
 	end
 
 	self.Mounted:Fire(treadmillId)
-	self:_showColorfulToast({
-		Tag = "⚡ AFK SPEED GRIND STARTED",
-		Title = "Running in place! (Press WASD or Jump to exit)",
-		Icon = "🏃",
-		GradientColor0 = Color3.fromRGB(0, 165, 85),
-		GradientColor1 = Color3.fromRGB(0, 220, 130),
-	})
 end
 
 function TreadmillController:_checkDismountInput(): ()
@@ -451,13 +444,6 @@ function TreadmillController:Dismount(): ()
 	WorldRemotes.RequestTreadmillDismount:FireServer()
 
 	self.Dismounted:Fire()
-	self:_showColorfulToast({
-		Tag = "🛑 TREADMILL DISMOUNTED",
-		Title = "Resumed normal running.",
-		Icon = "👟",
-		GradientColor0 = Color3.fromRGB(0, 130, 225),
-		GradientColor1 = Color3.fromRGB(40, 185, 255),
-	})
 end
 
 type ColorfulToastConfig = {

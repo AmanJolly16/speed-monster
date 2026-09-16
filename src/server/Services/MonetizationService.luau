@@ -1255,8 +1255,17 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 			else
 				-- Generic fallback
 				self._playerDataService:Mutate(player, function(p)
-					p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + 1
-					p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
+					if not p.Wheel then
+						p.Wheel = {
+							NextFreeSpinTimestamp = os.time() + MonetizationConfig.FREE_SPIN_COOLDOWN,
+							AvailableSpins = 1,
+							AvailablePaidSpins = 1,
+							LastFreeSpinTimestamp = os.time(),
+						}
+					else
+						p.Wheel.AvailableSpins = (p.Wheel.AvailableSpins or p.Wheel.AvailablePaidSpins or 0) + 1
+						p.Wheel.AvailablePaidSpins = p.Wheel.AvailableSpins
+					end
 				end)
 				purchasePayload = { Type = "Spins", Amount = 1, DisplayName = "+1 Wheel Spin" }
 				granted = true
