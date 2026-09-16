@@ -38,6 +38,7 @@ function ChestService.new(playerDataService: any, equipmentService: any?, moneti
 	self._checkpoints = {} :: { [Player]: { [string]: number } } -- [Player][ObbyId] = highestCheckpoint
 	self._hoopCooldowns = {} :: { [Player]: { [Instance]: number } }
 	self._touchDebounces = {} :: { [Player]: { [string]: number } }
+	self._activeClaims = {} :: { [string]: boolean }
 	self._registeredChests = {} :: { [Instance]: boolean }
 	self._connections = {} :: { RBXScriptConnection }
 
@@ -210,6 +211,20 @@ function ChestService:ClaimChest(player: Player, chestId: string, rewardAreaPart
 		return { success = false, message = "Invalid Chest ID." }
 	end
 
+	-- Atomic in-flight claim lock to prevent race conditions across touch / remote / proximity triggers
+	local claimKey = `{player.UserId}_{chestDef.Id}`
+	if self._activeClaims[claimKey] then
+		return { success = false, message = "Claim already in progress." }
+	end
+	self._activeClaims[claimKey] = true
+
+	local function finishClaim(result: { success: boolean, message: string, gemReward: number?, reason: string?, timeRemaining: number? })
+		task.delay(0.5, function()
+			self._activeClaims[claimKey] = nil
+		end)
+		return result
+	end
+
 	-- Security: Proximity check if rewardAreaPart is known (generous 85 stud threshold for latency)
 	if rewardAreaPart then
 		local character = player.Character
@@ -217,7 +232,7 @@ function ChestService:ClaimChest(player: Player, chestId: string, rewardAreaPart
 		if rootPart then
 			local dist = (rootPart.Position - rewardAreaPart.Position).Magnitude
 			if dist > 85 then
-				return { success = false, message = "Too far from chest." }
+				return finishClaim({ success = false, message = "Too far from chest." })
 			end
 		end
 	end
@@ -237,11 +252,11 @@ function ChestService:ClaimChest(player: Player, chestId: string, rewardAreaPart
 		end
 
 		if not inGroup then
-			return {
+			return finishClaim({
 				success = false,
 				reason = "NOT_IN_GROUP",
 				message = "Must be in group to claim daily chest.",
-			}
+			})
 		end
 	end
 
@@ -252,12 +267,12 @@ function ChestService:ClaimChest(player: Player, chestId: string, rewardAreaPart
 
 	if timeRemaining > 0 then
 		print(`[ChestService] ⏳ {player.Name} on cooldown for '{chestDef.DisplayName}' ({timeRemaining}s remaining)`)
-		return {
+		return finishClaim({
 			success = false,
 			reason = "COOLDOWN",
 			timeRemaining = timeRemaining,
 			message = `{chestDef.DisplayName} is on cooldown! Available in {FormatUtil.formatTime(timeRemaining)}.`,
-		}
+		})
 	end
 
 	-- 3. Award Multiplier-Scaled Gems
@@ -269,7 +284,6 @@ function ChestService:ClaimChest(player: Player, chestId: string, rewardAreaPart
 
 	self._playerDataService:Mutate(player, function(p)
 		p.Gems += rewardGems
-		p.TotalGemsEarned += rewardGems
 		p.CompletedObbyChests[chestDef.Id] = now
 	end)
 
@@ -277,11 +291,11 @@ function ChestService:ClaimChest(player: Player, chestId: string, rewardAreaPart
 	WorldRemotes.ChestClaimedEvent:FireClient(player, chestDef.Id, rewardGems)
 	print(`[ChestService] 💎 {player.Name} successfully claimed '{chestDef.DisplayName}' (+{rewardGems} Gems, Mult={gemMult}x)`)
 
-	return {
+	return finishClaim({
 		success = true,
 		message = `+{FormatUtil.formatNumber(rewardGems)} Gems Claimed!`,
 		gemReward = rewardGems,
-	}
+	})
 end
 
 function ChestService:_handleHoopPassed(player: Player, hoop: Instance): ()
@@ -339,12 +353,8 @@ function ChestService:_handleHoopPassed(player: Player, hoop: Instance): ()
 		GamepassMultiplier = speedPassMult,
 	})
 
-	local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
-	local gemReward = math.floor(WorldConfig.HOOP_BASE_GEM_REWARD * gemMult)
-
 	self._playerDataService:Mutate(player, function(p)
 		p.Speed += speedGain
-		p.Gems += gemReward
 
 		local hasUnlimitedLevels = self._monetizationService and self._monetizationService:HasUnlimitedLevels(player) or false
 		local hasDoubleLevels = self._monetizationService and self._monetizationService:HasDoubleLevels(player) or false

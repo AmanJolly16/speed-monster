@@ -849,9 +849,17 @@ function RampAndHoopController:_showFloatingToast(text: string, color: Color3): 
 		newGui.DisplayOrder = 999
 		newGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 		newGui.IgnoreGuiInset = true
+		pcall(function()
+			newGui.ScreenInsets = Enum.ScreenInsets.None
+		end)
 		newGui.Enabled = true
 		newGui.Parent = playerGui
 		feedbackGui = newGui
+	else
+		feedbackGui.IgnoreGuiInset = true
+		pcall(function()
+			feedbackGui.ScreenInsets = Enum.ScreenInsets.None
+		end)
 	end
 
 	feedbackGui.Enabled = true
@@ -940,11 +948,20 @@ function RampAndHoopController:_ensureScreenGlowGui(): (ScreenGui, CanvasGroup, 
 	if not screenGui then
 		screenGui = Instance.new("ScreenGui")
 		screenGui.Name = "HoopScreenGlowGui"
-		screenGui.DisplayOrder = 20
+		screenGui.DisplayOrder = 500
 		screenGui.IgnoreGuiInset = true
+		pcall(function()
+			screenGui.ScreenInsets = Enum.ScreenInsets.None
+		end)
 		screenGui.ResetOnSpawn = false
 		screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 		screenGui.Parent = playerGui
+	else
+		screenGui.IgnoreGuiInset = true
+		pcall(function()
+			screenGui.ScreenInsets = Enum.ScreenInsets.None
+		end)
+		screenGui.DisplayOrder = 500
 	end
 
 	local canvasGroup = screenGui:FindFirstChild("GlowCanvasGroup") :: CanvasGroup?
@@ -956,129 +973,153 @@ function RampAndHoopController:_ensureScreenGlowGui(): (ScreenGui, CanvasGroup, 
 		canvasGroup.BackgroundTransparency = 1
 		canvasGroup.GroupTransparency = 1
 		canvasGroup.Parent = screenGui
+	else
+		canvasGroup.Size = UDim2.new(1, 0, 1, 0)
+		canvasGroup.Position = UDim2.new(0, 0, 0, 0)
 	end
 
 	local edgeFrames: { Frame } = {}
 
-	-- 1. Top Edge (subtle 8% edge rim)
+	-- 1. Top Edge (12% height gradient tapering down)
 	local topEdge = canvasGroup:FindFirstChild("TopEdge") :: Frame?
 	if not topEdge then
 		topEdge = Instance.new("Frame")
 		topEdge.Name = "TopEdge"
-		topEdge.Size = UDim2.new(1, 0, 0.08, 0)
+		topEdge.AnchorPoint = Vector2.new(0, 0)
+		topEdge.Size = UDim2.new(1, 0, 0.12, 0)
 		topEdge.Position = UDim2.new(0, 0, 0, 0)
 		topEdge.BorderSizePixel = 0
 		topEdge.BackgroundColor3 = Color3.fromRGB(195, 80, 255)
 		local grad = Instance.new("UIGradient")
 		grad.Rotation = 90
 		grad.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.30),
-			NumberSequenceKeypoint.new(0.40, 0.70),
+			NumberSequenceKeypoint.new(0, 0.15),
+			NumberSequenceKeypoint.new(0.45, 0.65),
 			NumberSequenceKeypoint.new(1, 1.0),
 		})
 		grad.Parent = topEdge
 		topEdge.Parent = canvasGroup
 	else
-		topEdge.Size = UDim2.new(1, 0, 0.08, 0)
+		topEdge.AnchorPoint = Vector2.new(0, 0)
+		topEdge.Size = UDim2.new(1, 0, 0.12, 0)
 		topEdge.Position = UDim2.new(0, 0, 0, 0)
+		topEdge.BorderSizePixel = 0
 	end
 	table.insert(edgeFrames, topEdge)
 
-	-- 2. Bottom Edge (subtle 8% edge rim)
+	-- 2. Bottom Edge (12% height gradient tapering up)
 	local bottomEdge = canvasGroup:FindFirstChild("BottomEdge") :: Frame?
 	if not bottomEdge then
 		bottomEdge = Instance.new("Frame")
 		bottomEdge.Name = "BottomEdge"
-		bottomEdge.Size = UDim2.new(1, 0, 0.08, 0)
-		bottomEdge.Position = UDim2.new(0, 0, 0.92, 0)
+		bottomEdge.AnchorPoint = Vector2.new(0, 1)
+		bottomEdge.Size = UDim2.new(1, 0, 0.12, 0)
+		bottomEdge.Position = UDim2.new(0, 0, 1, 0)
 		bottomEdge.BorderSizePixel = 0
 		bottomEdge.BackgroundColor3 = Color3.fromRGB(195, 80, 255)
 		local grad = Instance.new("UIGradient")
 		grad.Rotation = -90
 		grad.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.30),
-			NumberSequenceKeypoint.new(0.40, 0.70),
+			NumberSequenceKeypoint.new(0, 0.15),
+			NumberSequenceKeypoint.new(0.45, 0.65),
 			NumberSequenceKeypoint.new(1, 1.0),
 		})
 		grad.Parent = bottomEdge
 		bottomEdge.Parent = canvasGroup
 	else
-		bottomEdge.Size = UDim2.new(1, 0, 0.08, 0)
-		bottomEdge.Position = UDim2.new(0, 0, 0.92, 0)
+		bottomEdge.AnchorPoint = Vector2.new(0, 1)
+		bottomEdge.Size = UDim2.new(1, 0, 0.12, 0)
+		bottomEdge.Position = UDim2.new(0, 0, 1, 0)
+		bottomEdge.BorderSizePixel = 0
 	end
 	table.insert(edgeFrames, bottomEdge)
 
-	-- 3. Left Edge (subtle 8% edge rim)
+	-- 3. Left Edge (10% width gradient tapering right)
 	local leftEdge = canvasGroup:FindFirstChild("LeftEdge") :: Frame?
 	if not leftEdge then
 		leftEdge = Instance.new("Frame")
 		leftEdge.Name = "LeftEdge"
-		leftEdge.Size = UDim2.new(0.08, 0, 1, 0)
+		leftEdge.AnchorPoint = Vector2.new(0, 0)
+		leftEdge.Size = UDim2.new(0.10, 0, 1, 0)
 		leftEdge.Position = UDim2.new(0, 0, 0, 0)
 		leftEdge.BorderSizePixel = 0
 		leftEdge.BackgroundColor3 = Color3.fromRGB(195, 80, 255)
 		local grad = Instance.new("UIGradient")
 		grad.Rotation = 0
 		grad.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.30),
-			NumberSequenceKeypoint.new(0.40, 0.70),
+			NumberSequenceKeypoint.new(0, 0.15),
+			NumberSequenceKeypoint.new(0.45, 0.65),
 			NumberSequenceKeypoint.new(1, 1.0),
 		})
 		grad.Parent = leftEdge
 		leftEdge.Parent = canvasGroup
 	else
-		leftEdge.Size = UDim2.new(0.08, 0, 1, 0)
+		leftEdge.AnchorPoint = Vector2.new(0, 0)
+		leftEdge.Size = UDim2.new(0.10, 0, 1, 0)
 		leftEdge.Position = UDim2.new(0, 0, 0, 0)
+		leftEdge.BorderSizePixel = 0
 	end
 	table.insert(edgeFrames, leftEdge)
 
-	-- 4. Right Edge (subtle 8% edge rim)
+	-- 4. Right Edge (10% width gradient tapering left)
 	local rightEdge = canvasGroup:FindFirstChild("RightEdge") :: Frame?
 	if not rightEdge then
 		rightEdge = Instance.new("Frame")
 		rightEdge.Name = "RightEdge"
-		rightEdge.Size = UDim2.new(0.08, 0, 1, 0)
-		rightEdge.Position = UDim2.new(0.92, 0, 0, 0)
+		rightEdge.AnchorPoint = Vector2.new(1, 0)
+		rightEdge.Size = UDim2.new(0.10, 0, 1, 0)
+		rightEdge.Position = UDim2.new(1, 0, 0, 0)
 		rightEdge.BorderSizePixel = 0
 		rightEdge.BackgroundColor3 = Color3.fromRGB(195, 80, 255)
 		local grad = Instance.new("UIGradient")
 		grad.Rotation = 180
 		grad.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.30),
-			NumberSequenceKeypoint.new(0.40, 0.70),
+			NumberSequenceKeypoint.new(0, 0.15),
+			NumberSequenceKeypoint.new(0.45, 0.65),
 			NumberSequenceKeypoint.new(1, 1.0),
 		})
 		grad.Parent = rightEdge
 		rightEdge.Parent = canvasGroup
 	else
-		rightEdge.Size = UDim2.new(0.08, 0, 1, 0)
-		rightEdge.Position = UDim2.new(0.92, 0, 0, 0)
+		rightEdge.AnchorPoint = Vector2.new(1, 0)
+		rightEdge.Size = UDim2.new(0.10, 0, 1, 0)
+		rightEdge.Position = UDim2.new(1, 0, 0, 0)
+		rightEdge.BorderSizePixel = 0
 	end
 	table.insert(edgeFrames, rightEdge)
 
-	-- 5. Border Frame with subtle UIStroke
+	-- 5. Border Frame with subtle UIStroke flush with viewport
 	local borderFrame = canvasGroup:FindFirstChild("BorderFrame") :: Frame?
 	if not borderFrame then
 		borderFrame = Instance.new("Frame")
 		borderFrame.Name = "BorderFrame"
-		borderFrame.Size = UDim2.new(1, -4, 1, -4)
-		borderFrame.Position = UDim2.new(0, 2, 0, 2)
+		borderFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+		borderFrame.Size = UDim2.new(1, 0, 1, 0)
+		borderFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
 		borderFrame.BackgroundTransparency = 1
+		borderFrame.BorderSizePixel = 0
 		local stroke = Instance.new("UIStroke")
 		stroke.Name = "BorderStroke"
 		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		stroke.Thickness = 2.5
-		stroke.Transparency = 0.45
+		stroke.Thickness = 3
+		stroke.Transparency = 0.35
 		stroke.Color = Color3.fromRGB(195, 80, 255)
 		stroke.Parent = borderFrame
 		borderFrame.Parent = canvasGroup
+	else
+		borderFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+		borderFrame.Size = UDim2.new(1, 0, 1, 0)
+		borderFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+		borderFrame.BackgroundTransparency = 1
+		borderFrame.BorderSizePixel = 0
 	end
 
 	local stroke = borderFrame:FindFirstChild("BorderStroke") :: UIStroke?
 		or borderFrame:FindFirstChildWhichIsA("UIStroke")
 	if stroke then
-		stroke.Thickness = 2.5
-		stroke.Transparency = 0.45
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Thickness = 3
+		stroke.Transparency = 0.35
 	end
 
 	self._screenGlowGui = screenGui
@@ -1111,9 +1152,9 @@ function RampAndHoopController:_showHoopScreenEdgeGlow(color: Color3): ()
 	end
 
 	self._glowThread = task.spawn(function()
-		-- Phase 1: Soft vibrant flare pop (0.15s) - capped at subtle 0.25 transparency
+		-- Phase 1: Soft vibrant flare pop (0.15s) - capped at subtle 0.20 transparency
 		local fadeIn = TweenService:Create(canvasGroup, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			GroupTransparency = 0.25,
+			GroupTransparency = 0.20,
 		})
 		fadeIn:Play()
 		task.wait(0.15)

@@ -568,7 +568,6 @@ function RaceService:_onRacerFinished(player: Player, mapName: string): ()
 
 	self._playerDataService:Mutate(player, function(p)
 		p.Gems += gemsAwarded
-		p.TotalGemsEarned += gemsAwarded
 		if placing == 1 then
 			p.RacesWon = (p.RacesWon or 0) + racesWonGain
 		end
@@ -639,7 +638,6 @@ function RaceService:_handlePodiumAndRewards(mapName: string, activeRacers: { Pl
 
 			self._playerDataService:Mutate(player, function(p)
 				p.Gems += participantGems
-				p.TotalGemsEarned += participantGems
 			end)
 
 			table.insert(podiumResults, {

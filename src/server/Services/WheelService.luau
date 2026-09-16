@@ -239,7 +239,6 @@ function WheelService:ClaimPendingPrize(player: Player): ()
 			local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
 			local awardedGems = math.floor(prize.Amount * gemMult)
 			p.Gems += awardedGems
-			p.TotalGemsEarned += awardedGems
 			print(`[WheelService] {player.Name} claimed {awardedGems} Gems! (Total Gems: {p.Gems})`)
 		elseif prize.Type == "Speed" then
 			local equipMults = self._equipmentService and self._equipmentService:GetMultipliers(player)
@@ -253,7 +252,6 @@ function WheelService:ClaimPendingPrize(player: Player): ()
 				GamepassMultiplier = speedMult,
 			})
 			p.Speed += awardedSpeed
-			p.TotalSpeedEarned += awardedSpeed
 
 			local hasUnlimitedLevels = self._monetizationService and self._monetizationService:HasUnlimitedLevels(player) or false
 			local hasDoubleLevels = self._monetizationService and self._monetizationService:HasDoubleLevels(player) or false

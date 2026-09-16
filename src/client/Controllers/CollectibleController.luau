@@ -400,9 +400,17 @@ function CollectibleController:_showFloatingReward(orbDef: OrbConfig.OrbDefiniti
 		newGui.DisplayOrder = 999
 		newGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 		newGui.IgnoreGuiInset = true
+		pcall(function()
+			newGui.ScreenInsets = Enum.ScreenInsets.None
+		end)
 		newGui.Enabled = true
 		newGui.Parent = playerGui
 		feedbackGui = newGui
+	else
+		feedbackGui.IgnoreGuiInset = true
+		pcall(function()
+			feedbackGui.ScreenInsets = Enum.ScreenInsets.None
+		end)
 	end
 
 	feedbackGui.Enabled = true

@@ -981,7 +981,6 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 
 				self._playerDataService:Mutate(targetPlayer, function(p)
 					p.Speed += speedGain
-					p.TotalSpeedEarned += speedGain
 
 					local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
 					local hasUnlimited = (p.OwnedGamepasses and (p.OwnedGamepasses["UnlimitedLevels"] or p.OwnedGamepasses["1963957856"])) or false
@@ -1186,7 +1185,6 @@ function MonetizationService:_processReceipt(receiptInfo: { PlayerId: number, Pr
 
 		self._playerDataService:Mutate(player, function(p)
 			p.Speed += speedGain
-			p.TotalSpeedEarned += speedGain
 
 			local maxLevel = MathUtil.calculateMaxLevel(p.Rebirths)
 			local hasUnlimited = (p.OwnedGamepasses and (p.OwnedGamepasses["UnlimitedLevels"] or p.OwnedGamepasses["1963957856"])) or false

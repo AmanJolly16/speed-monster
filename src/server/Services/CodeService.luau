@@ -124,7 +124,6 @@ function CodeService:RedeemCode(player: Player, rawCode: string): { success: boo
 			})
 			local awardedSpeed = math.floor(rawSpeed)
 			p.Speed += awardedSpeed
-			p.TotalSpeedEarned += awardedSpeed
 
 			local hasUnlimitedLevels = self._monetizationService and self._monetizationService:HasUnlimitedLevels(player) or false
 			local hasDoubleLevels = self._monetizationService and self._monetizationService:HasDoubleLevels(player) or false
@@ -141,7 +140,6 @@ function CodeService:RedeemCode(player: Player, rawCode: string): { success: boo
 			local gemMult = self._monetizationService and self._monetizationService:GetGemsMultiplier(player) or 1.0
 			local awardedGems = math.floor(codeDef.Gems * gemMult)
 			p.Gems += awardedGems
-			p.TotalGemsEarned += awardedGems
 			table.insert(awardedRewardsSummary, `+{FormatUtil.formatNumber(awardedGems)} Gems`)
 		end
 
