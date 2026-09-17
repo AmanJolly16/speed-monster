@@ -10,6 +10,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local FormatUtil = require(ReplicatedStorage.Shared.Utility.FormatUtil)
 local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
@@ -70,7 +72,22 @@ end
 -- Helper to check if a TextLabel is a button label or title rather than a numerical stat
 local function isButtonOrStaticTitle(label: TextLabel): boolean
 	local textLower = string.lower(label.Text)
-	local staticWords = { "claim", "claimed", "exit", "close", "buy", "spin", "equip", "open", "rebirth", "settings", "quests", "rewards", "shop", "menu" }
+	local staticWords = {
+		"claim",
+		"claimed",
+		"exit",
+		"close",
+		"buy",
+		"spin",
+		"equip",
+		"open",
+		"rebirth",
+		"settings",
+		"quests",
+		"rewards",
+		"shop",
+		"menu",
+	}
 	for _, word in ipairs(staticWords) do
 		if textLower == word then
 			return true
@@ -130,11 +147,13 @@ function HUDViewBinder:Init(): ()
 			task.defer(function()
 				self:_attemptBind()
 				self:_updateHUD()
+				self:_setupResponsiveScaling()
 			end)
 			task.delay(0.05, function()
 				self:_enforceNoResetOnSpawn()
 				self:_attemptBind()
 				self:_updateHUD()
+				self:_setupResponsiveScaling()
 			end)
 			task.delay(0.15, function()
 				self:_attemptBind()
@@ -147,6 +166,7 @@ function HUDViewBinder:Init(): ()
 			task.delay(0.75, function()
 				self:_attemptBind()
 				self:_updateHUD()
+				self:_setupResponsiveScaling()
 			end)
 		end)
 	)
@@ -176,7 +196,11 @@ function HUDViewBinder:Init(): ()
 		self._connections,
 		self._playerGui.DescendantRemoving:Connect(function(descendant)
 			if descendant:IsA("TextLabel") or descendant:IsA("GuiObject") then
-				if self._speedLabels[descendant :: any] or self._gemsLabels[descendant :: any] or self._xpBars[descendant :: any] then
+				if
+					self._speedLabels[descendant :: any]
+					or self._gemsLabels[descendant :: any]
+					or self._xpBars[descendant :: any]
+				then
 					task.defer(function()
 						self:_attemptBind()
 						self:_updateHUD()
@@ -228,6 +252,131 @@ function HUDViewBinder:Start(): ()
 	self:_enforceNoResetOnSpawn()
 	self:_attemptBind()
 	self:_updateHUD()
+	self:_setupResponsiveScaling()
+end
+
+--[[
+    Automatic Device-Aware Responsive Scaling for Sidebars (RightBar / RightPanel).
+    Automatically scales up sidebars by +25% on mobile phones (viewport height < 500px)
+    while strictly keeping laptops, desktops, and tablets at 1.0 (100% normal size).
+]]
+function HUDViewBinder:_setupResponsiveScaling(): ()
+	local camera = Workspace.CurrentCamera or Workspace:FindFirstChildOfClass("Camera")
+	if not camera then
+		return
+	end
+
+	local function updateScale()
+		local playerGui = self._playerGui or localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
+		if not playerGui then
+			return
+		end
+
+		local viewport = camera.ViewportSize
+		if viewport.Y <= 0 then
+			return
+		end
+
+		local isPhone = viewport.Y < 500
+
+		local rightTargetScale = 1.0
+		local leftTargetScale = 1.0
+		local bottomTargetScale = 1.0
+
+		if isPhone then
+			rightTargetScale = 1.25 -- 25% bigger on mobile phones for right panel
+			leftTargetScale = 1.06 -- 6% bigger for left panel
+			bottomTargetScale = 1.08 -- 8% bigger for bottom / level panel on phones
+		else
+			rightTargetScale = 1.0 -- Standard 100% on laptops/desktops/tablets
+			leftTargetScale = 1.0
+			bottomTargetScale = 1.0
+		end
+
+		-- Target RightBar (or fallback to RightPanel)
+		local rightBar = playerGui:FindFirstChild("RightBar", true)
+		local rightPanel = playerGui:FindFirstChild("RightPanel", true)
+		local targetRight = (rightBar and rightBar:IsA("GuiObject") and rightBar)
+			or (rightPanel and rightPanel:IsA("GuiObject") and rightPanel)
+
+		if targetRight then
+			local scaleObj = targetRight:FindFirstChild("ResponsiveUIScale") :: UIScale?
+			if not scaleObj then
+				scaleObj = Instance.new("UIScale")
+				scaleObj.Name = "ResponsiveUIScale"
+				scaleObj.Parent = targetRight
+			end
+			scaleObj.Scale = rightTargetScale
+		end
+
+		-- Target LeftBar (or fallback to LeftPanel)
+		local leftBar = playerGui:FindFirstChild("LeftBar", true)
+		local leftPanel = playerGui:FindFirstChild("LeftPanel", true)
+		local targetLeft = (leftBar and leftBar:IsA("GuiObject") and leftBar)
+			or (leftPanel and leftPanel:IsA("GuiObject") and leftPanel)
+
+		if targetLeft then
+			local scaleObj = targetLeft:FindFirstChild("ResponsiveUIScale") :: UIScale?
+			if not scaleObj then
+				scaleObj = Instance.new("UIScale")
+				scaleObj.Name = "ResponsiveUIScale"
+				scaleObj.Parent = targetLeft
+			end
+			scaleObj.Scale = leftTargetScale
+		end
+
+		-- Target BottomPanel -> Bottom (Frame) specifically
+		local bottomPanel = playerGui:FindFirstChild("BottomPanel", true)
+		local targetBottom: GuiObject? = nil
+
+		if bottomPanel and bottomPanel:IsA("GuiObject") then
+			local bottomFrame = bottomPanel:FindFirstChild("Bottom", true)
+				or bottomPanel:FindFirstChild("BottomFrame", true)
+			if bottomFrame and bottomFrame:IsA("GuiObject") then
+				targetBottom = bottomFrame
+			else
+				targetBottom = bottomPanel
+			end
+		end
+
+		-- Fallback to other bottom containers if BottomPanel is named differently
+		if not targetBottom then
+			local bottomBar = playerGui:FindFirstChild("BottomBar", true)
+			local bottomHolder = playerGui:FindFirstChild("Bottom", true)
+			targetBottom = (bottomBar and bottomBar:IsA("GuiObject") and bottomBar)
+				or (bottomHolder and bottomHolder:IsA("GuiObject") and bottomHolder)
+		end
+
+		-- Clean up any stray ResponsiveUIScale that might have been created inside LevelBar
+		local levelBar = playerGui:FindFirstChild("LevelBar", true)
+		if levelBar and levelBar ~= targetBottom then
+			local oldScale = levelBar:FindFirstChild("ResponsiveUIScale")
+			if oldScale then
+				oldScale:Destroy()
+			end
+		end
+
+		if targetBottom then
+			local scaleObj = targetBottom:FindFirstChild("ResponsiveUIScale") :: UIScale?
+			if not scaleObj then
+				scaleObj = Instance.new("UIScale")
+				scaleObj.Name = "ResponsiveUIScale"
+				scaleObj.Parent = targetBottom
+			end
+			scaleObj.Scale = bottomTargetScale
+		end
+	end
+
+	table.insert(
+		self._connections,
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+			updateScale()
+		end)
+	)
+
+	task.defer(updateScale)
+	task.delay(0.5, updateScale)
+	task.delay(1.5, updateScale)
 end
 
 function HUDViewBinder:_enforceNoResetOnSpawn(): ()
@@ -291,7 +440,12 @@ function HUDViewBinder:_attemptBind(): ()
 			local curr: Instance? = label
 			while curr and curr ~= playerGui do
 				local cName = string.lower(curr.Name)
-				if string.find(cName, "top") or string.find(cName, "header") or string.find(cName, "stat") or string.find(cName, "currency") then
+				if
+					string.find(cName, "top")
+					or string.find(cName, "header")
+					or string.find(cName, "stat")
+					or string.find(cName, "currency")
+				then
 					inTopContext = true
 				end
 				if string.find(cName, "bottom") or string.find(cName, "level") or string.find(cName, "xp") then
@@ -305,25 +459,92 @@ function HUDViewBinder:_attemptBind(): ()
 			--------------------------------------------------------------------
 			local speedScore = 0
 			-- Direct exact matches on label name
-			if name == "speed" or name == "speedlabel" or name == "speedamount" or name == "speedvalue" or name == "speedtext" or name == "speedcount" or name == "steps" or name == "stepcount" or name == "stepsamount" or name == "stepslabel" or name == "stepsvalue" or name == "walkspeed" or name == "speednumber" or name == "speednum" or name == "stepsval" or name == "speedval" or name == "stepstext" then
+			if
+				name == "speed"
+				or name == "speedlabel"
+				or name == "speedamount"
+				or name == "speedvalue"
+				or name == "speedtext"
+				or name == "speedcount"
+				or name == "steps"
+				or name == "stepcount"
+				or name == "stepsamount"
+				or name == "stepslabel"
+				or name == "stepsvalue"
+				or name == "walkspeed"
+				or name == "speednumber"
+				or name == "speednum"
+				or name == "stepsval"
+				or name == "speedval"
+				or name == "stepstext"
+			then
 				speedScore = 100
 			-- Parent is speed container
-			elseif parentName == "speed" or parentName == "steps" or parentName == "step" or parentName == "speedcontainer" or parentName == "speedframe" or parentName == "speedholder" or parentName == "speedicon" or parentName == "walkspeed" or parentName == "speedbar" or parentName == "stepsholder" or parentName == "speedpanel" or parentName == "stepspanel" or parentName == "speedbox" then
-				if name == "value" or name == "amount" or name == "textlabel" or name == "label" or name == "text" or name == "count" or name == "number" or name == "val" or name == "amt" or name == "display" or name == "stat" or name == "num" or string.find(name, "val") or string.find(name, "amt") then
+			elseif
+				parentName == "speed"
+				or parentName == "steps"
+				or parentName == "step"
+				or parentName == "speedcontainer"
+				or parentName == "speedframe"
+				or parentName == "speedholder"
+				or parentName == "speedicon"
+				or parentName == "walkspeed"
+				or parentName == "speedbar"
+				or parentName == "stepsholder"
+				or parentName == "speedpanel"
+				or parentName == "stepspanel"
+				or parentName == "speedbox"
+			then
+				if
+					name == "value"
+					or name == "amount"
+					or name == "textlabel"
+					or name == "label"
+					or name == "text"
+					or name == "count"
+					or name == "number"
+					or name == "val"
+					or name == "amt"
+					or name == "display"
+					or name == "stat"
+					or name == "num"
+					or string.find(name, "val")
+					or string.find(name, "amt")
+				then
 					speedScore = 95
 				else
 					speedScore = 85
 				end
 			-- Grandparent is speed container
-			elseif grandParentName == "speed" or grandParentName == "steps" or grandParentName == "speedcontainer" or grandParentName == "speedframe" then
+			elseif
+				grandParentName == "speed"
+				or grandParentName == "steps"
+				or grandParentName == "speedcontainer"
+				or grandParentName == "speedframe"
+			then
 				speedScore = 80
 			-- Top context with speed / steps keyword
-			elseif inTopContext and (string.find(name, "speed") or string.find(name, "step") or string.find(parentName, "speed") or string.find(parentName, "step")) then
+			elseif
+				inTopContext
+				and (
+					string.find(name, "speed")
+					or string.find(name, "step")
+					or string.find(parentName, "speed")
+					or string.find(parentName, "step")
+				)
+			then
 				speedScore = 75
 			end
 
 			-- Disqualify if it explicitly matches gems, diamonds, level, or xp
-			if string.find(name, "gem") or string.find(name, "diamond") or string.find(parentName, "gem") or string.find(parentName, "diamond") or string.find(name, "level") or string.find(name, "xp") then
+			if
+				string.find(name, "gem")
+				or string.find(name, "diamond")
+				or string.find(parentName, "gem")
+				or string.find(parentName, "diamond")
+				or string.find(name, "level")
+				or string.find(name, "xp")
+			then
 				speedScore = 0
 			end
 
@@ -340,25 +561,96 @@ function HUDViewBinder:_attemptBind(): ()
 			--------------------------------------------------------------------
 			local gemsScore = 0
 			-- Direct exact matches on label name
-			if name == "gems" or name == "gemslabel" or name == "gemsamount" or name == "gemsvalue" or name == "gemstext" or name == "gemcount" or name == "gemscount" or name == "gem" or name == "diamonds" or name == "diamond" or name == "diamondcount" or name == "gemsnumber" or name == "gemsnum" or name == "coins" or name == "coinslabel" or name == "gemsval" or name == "gemval" or name == "gemstotal" then
+			if
+				name == "gems"
+				or name == "gemslabel"
+				or name == "gemsamount"
+				or name == "gemsvalue"
+				or name == "gemstext"
+				or name == "gemcount"
+				or name == "gemscount"
+				or name == "gem"
+				or name == "diamonds"
+				or name == "diamond"
+				or name == "diamondcount"
+				or name == "gemsnumber"
+				or name == "gemsnum"
+				or name == "coins"
+				or name == "coinslabel"
+				or name == "gemsval"
+				or name == "gemval"
+				or name == "gemstotal"
+			then
 				gemsScore = 100
 			-- Parent is gems container
-			elseif parentName == "gems" or parentName == "gem" or parentName == "diamond" or parentName == "diamonds" or parentName == "gemscontainer" or parentName == "gemsframe" or parentName == "gemsholder" or parentName == "gemsicon" or parentName == "diamondcontainer" or parentName == "diamondframe" or parentName == "diamondicon" or parentName == "coins" or parentName == "currency" or parentName == "gemspanel" or parentName == "gemsbox" then
-				if name == "value" or name == "amount" or name == "textlabel" or name == "label" or name == "text" or name == "count" or name == "number" or name == "val" or name == "amt" or name == "display" or name == "stat" or name == "num" or string.find(name, "val") or string.find(name, "amt") then
+			elseif
+				parentName == "gems"
+				or parentName == "gem"
+				or parentName == "diamond"
+				or parentName == "diamonds"
+				or parentName == "gemscontainer"
+				or parentName == "gemsframe"
+				or parentName == "gemsholder"
+				or parentName == "gemsicon"
+				or parentName == "diamondcontainer"
+				or parentName == "diamondframe"
+				or parentName == "diamondicon"
+				or parentName == "coins"
+				or parentName == "currency"
+				or parentName == "gemspanel"
+				or parentName == "gemsbox"
+			then
+				if
+					name == "value"
+					or name == "amount"
+					or name == "textlabel"
+					or name == "label"
+					or name == "text"
+					or name == "count"
+					or name == "number"
+					or name == "val"
+					or name == "amt"
+					or name == "display"
+					or name == "stat"
+					or name == "num"
+					or string.find(name, "val")
+					or string.find(name, "amt")
+				then
 					gemsScore = 95
 				else
 					gemsScore = 85
 				end
 			-- Grandparent is gems container
-			elseif grandParentName == "gems" or grandParentName == "diamond" or grandParentName == "diamonds" or grandParentName == "gemscontainer" or grandParentName == "gemsframe" then
+			elseif
+				grandParentName == "gems"
+				or grandParentName == "diamond"
+				or grandParentName == "diamonds"
+				or grandParentName == "gemscontainer"
+				or grandParentName == "gemsframe"
+			then
 				gemsScore = 80
 			-- Top context with gem / diamond keyword
-			elseif inTopContext and (string.find(name, "gem") or string.find(name, "diamond") or string.find(parentName, "gem") or string.find(parentName, "diamond")) then
+			elseif
+				inTopContext
+				and (
+					string.find(name, "gem")
+					or string.find(name, "diamond")
+					or string.find(parentName, "gem")
+					or string.find(parentName, "diamond")
+				)
+			then
 				gemsScore = 75
 			end
 
 			-- Disqualify if it explicitly matches speed, steps, level, or xp
-			if string.find(name, "speed") or string.find(name, "step") or string.find(parentName, "speed") or string.find(parentName, "step") or string.find(name, "level") or string.find(name, "xp") then
+			if
+				string.find(name, "speed")
+				or string.find(name, "step")
+				or string.find(parentName, "speed")
+				or string.find(parentName, "step")
+				or string.find(name, "level")
+				or string.find(name, "xp")
+			then
 				gemsScore = 0
 			end
 
@@ -373,13 +665,46 @@ function HUDViewBinder:_attemptBind(): ()
 			--------------------------------------------------------------------
 			-- 3. LEVEL & XP TEXT LABELS
 			--------------------------------------------------------------------
-			if name == "levelnumber" or name == "levelcount" or name == "lvlcount" or name == "lvlnumber" or name == "levelval" or name == "levelamount" or ((parentName == "level" or parentName == "levelbar" or parentName == "levelcontainer") and (name == "number" or name == "count" or name == "value" or name == "val")) then
+			if
+				name == "levelnumber"
+				or name == "levelcount"
+				or name == "lvlcount"
+				or name == "lvlnumber"
+				or name == "levelval"
+				or name == "levelamount"
+				or (
+					(parentName == "level" or parentName == "levelbar" or parentName == "levelcontainer")
+					and (name == "number" or name == "count" or name == "value" or name == "val")
+				)
+			then
 				newLevelNumbers[label] = true
-			elseif name == "leveltext" or name == "level" or name == "levellabel" or name == "lvl" or name == "leveltitle" or name == "levelheader" then
+			elseif
+				name == "leveltext"
+				or name == "level"
+				or name == "levellabel"
+				or name == "lvl"
+				or name == "leveltitle"
+				or name == "levelheader"
+			then
 				newLevelTexts[label] = true
-			elseif name == "xpneeded" or name == "maxxp" or name == "targetxp" or name == "xpmax" or name == "xptotal" or name == "neededxp" or name == "xpgoal" then
+			elseif
+				name == "xpneeded"
+				or name == "maxxp"
+				or name == "targetxp"
+				or name == "xpmax"
+				or name == "xptotal"
+				or name == "neededxp"
+				or name == "xpgoal"
+			then
 				newXpNeededs[label] = true
-			elseif name == "xpyouhave" or name == "currentxp" or name == "xp" or name == "xpcount" or name == "havexp" or name == "curxp" then
+			elseif
+				name == "xpyouhave"
+				or name == "currentxp"
+				or name == "xp"
+				or name == "xpcount"
+				or name == "havexp"
+				or name == "curxp"
+			then
 				newXpYouHaves[label] = true
 			end
 		end
@@ -392,7 +717,13 @@ function HUDViewBinder:_attemptBind(): ()
 			local objName = string.lower(obj.Name)
 			local parentName = obj.Parent and string.lower(obj.Parent.Name) or ""
 
-			if objName == "xpbar" or objName == "xpfill" or objName == "progressbar" or (string.find(parentName, "level") and (objName == "bar" or objName == "fill" or objName == "progress")) or (string.find(parentName, "xp") and (objName == "bar" or objName == "fill" or objName == "progress")) then
+			if
+				objName == "xpbar"
+				or objName == "xpfill"
+				or objName == "progressbar"
+				or (string.find(parentName, "level") and (objName == "bar" or objName == "fill" or objName == "progress"))
+				or (string.find(parentName, "xp") and (objName == "bar" or objName == "fill" or objName == "progress"))
+			then
 				newXpBars[obj] = true
 			end
 		end
@@ -401,11 +732,15 @@ function HUDViewBinder:_attemptBind(): ()
 	-- Fallback for LevelBar container if specific sub-elements were not found by descendant loop
 	local levelBar = playerGui:FindFirstChild("LevelBar", true)
 	if levelBar then
-		local bar = levelBar:FindFirstChild("XpBar", true) or levelBar:FindFirstChild("Bar", true) or levelBar:FindFirstChild("Fill", true)
+		local bar = levelBar:FindFirstChild("XpBar", true)
+			or levelBar:FindFirstChild("Bar", true)
+			or levelBar:FindFirstChild("Fill", true)
 		if bar and bar:IsA("GuiObject") then
 			newXpBars[bar] = true
 		end
-		local lvlNum = levelBar:FindFirstChild("LevelNumber", true) or levelBar:FindFirstChild("LevelCount", true) or levelBar:FindFirstChild("Number", true)
+		local lvlNum = levelBar:FindFirstChild("LevelNumber", true)
+			or levelBar:FindFirstChild("LevelCount", true)
+			or levelBar:FindFirstChild("Number", true)
 		if lvlNum and lvlNum:IsA("TextLabel") then
 			newLevelNumbers[lvlNum] = true
 		end
@@ -413,11 +748,15 @@ function HUDViewBinder:_attemptBind(): ()
 		if lvlTxt and lvlTxt:IsA("TextLabel") then
 			newLevelTexts[lvlTxt] = true
 		end
-		local xpNeed = levelBar:FindFirstChild("XpNeeded", true) or levelBar:FindFirstChild("MaxXp", true) or levelBar:FindFirstChild("TargetXp", true)
+		local xpNeed = levelBar:FindFirstChild("XpNeeded", true)
+			or levelBar:FindFirstChild("MaxXp", true)
+			or levelBar:FindFirstChild("TargetXp", true)
 		if xpNeed and xpNeed:IsA("TextLabel") then
 			newXpNeededs[xpNeed] = true
 		end
-		local xpHave = levelBar:FindFirstChild("XpYouHave", true) or levelBar:FindFirstChild("CurrentXp", true) or levelBar:FindFirstChild("Xp", true)
+		local xpHave = levelBar:FindFirstChild("XpYouHave", true)
+			or levelBar:FindFirstChild("CurrentXp", true)
+			or levelBar:FindFirstChild("Xp", true)
 		if xpHave and xpHave:IsA("TextLabel") then
 			newXpYouHaves[xpHave] = true
 		end
@@ -541,7 +880,11 @@ function HUDViewBinder:_updateHUD(): ()
 			end
 		end
 	end
-	if self._primarySpeedLabel and self._primarySpeedLabel.Parent and self._primarySpeedLabel:IsDescendantOf(playerGui) then
+	if
+		self._primarySpeedLabel
+		and self._primarySpeedLabel.Parent
+		and self._primarySpeedLabel:IsDescendantOf(playerGui)
+	then
 		if self._primarySpeedLabel.Text ~= formattedSpeed then
 			self._primarySpeedLabel.Text = formattedSpeed
 		end
@@ -555,7 +898,11 @@ function HUDViewBinder:_updateHUD(): ()
 			end
 		end
 	end
-	if self._primaryGemsLabel and self._primaryGemsLabel.Parent and self._primaryGemsLabel:IsDescendantOf(playerGui) then
+	if
+		self._primaryGemsLabel
+		and self._primaryGemsLabel.Parent
+		and self._primaryGemsLabel:IsDescendantOf(playerGui)
+	then
 		if self._primaryGemsLabel.Text ~= formattedGems then
 			self._primaryGemsLabel.Text = formattedGems
 		end
@@ -563,13 +910,19 @@ function HUDViewBinder:_updateHUD(): ()
 
 	-- 3. Update BottomPanel (Level & XP Bar progress)
 	local maxLevel = MathUtil.calculateMaxLevel(currentRebirths)
-	local hasDoubleLevels = (profile.OwnedGamepasses and (profile.OwnedGamepasses["DoubleLevels"] == true or profile.OwnedGamepasses["1967460331"] == true)) or false
+	local hasDoubleLevels = (
+		profile.OwnedGamepasses
+		and (profile.OwnedGamepasses["DoubleLevels"] == true or profile.OwnedGamepasses["1967460331"] == true)
+	) or false
 	local currentLevelBase, nextLevelBase = MathUtil.calculateLevelXpBounds(currentLevel, hasDoubleLevels)
 
 	local currentXp = math.max(0, currentSpeed - currentLevelBase)
 	local neededXp = math.max(1, nextLevelBase - currentLevelBase)
 
-	local hasUnlimitedLevels = (profile.OwnedGamepasses and (profile.OwnedGamepasses["UnlimitedLevels"] == true or profile.OwnedGamepasses["1963957856"] == true)) or false
+	local hasUnlimitedLevels = (
+		profile.OwnedGamepasses
+		and (profile.OwnedGamepasses["UnlimitedLevels"] == true or profile.OwnedGamepasses["1963957856"] == true)
+	) or false
 	local isMaxLevel = not hasUnlimitedLevels and (currentLevel >= maxLevel)
 	local progressRatio = isMaxLevel and 1.0 or math.clamp(currentXp / neededXp, 0, 1.0)
 
@@ -610,7 +963,8 @@ function HUDViewBinder:_updateHUD(): ()
 
 	for lbl in pairs(self._xpNeededs) do
 		if lbl.Parent and lbl:IsDescendantOf(playerGui) then
-			local targetText = hasSeparateXpLabels and formattedNeededXp or (isMaxLevel and "MAX" or `{formattedCurrentXp} / {formattedNeededXp}`)
+			local targetText = hasSeparateXpLabels and formattedNeededXp
+				or (isMaxLevel and "MAX" or `{formattedCurrentXp} / {formattedNeededXp}`)
 			if lbl.Text ~= targetText then
 				lbl.Text = targetText
 			end
@@ -650,7 +1004,10 @@ function HUDViewBinder:_ensureBoostHUD(): ()
 	local hostGui = playerGui:FindFirstChild("SpeedMonsterHUDGui") :: ScreenGui?
 	if not hostGui then
 		for _, child in ipairs(playerGui:GetChildren()) do
-			if child:IsA("ScreenGui") and (string.find(string.lower(child.Name), "hud") or string.find(string.lower(child.Name), "main")) then
+			if
+				child:IsA("ScreenGui")
+				and (string.find(string.lower(child.Name), "hud") or string.find(string.lower(child.Name), "main"))
+			then
 				hostGui = child
 				break
 			end
@@ -821,9 +1178,11 @@ function HUDViewBinder:_updateBoostHUD(): ()
 			self._isBoostVisible = true
 			card.Visible = true
 			if self._boostScale then
-				TweenService:Create(self._boostScale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-					Scale = 1.0,
-				}):Play()
+				TweenService
+					:Create(self._boostScale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+						Scale = 1.0,
+					})
+					:Play()
 			end
 		end
 	else
@@ -831,9 +1190,13 @@ function HUDViewBinder:_updateBoostHUD(): ()
 		if self._isBoostVisible then
 			self._isBoostVisible = false
 			if self._boostScale then
-				local fadeTween = TweenService:Create(self._boostScale, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-					Scale = 0.001,
-				})
+				local fadeTween = TweenService:Create(
+					self._boostScale,
+					TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+					{
+						Scale = 0.001,
+					}
+				)
 				fadeTween:Play()
 				fadeTween.Completed:Once(function()
 					if not self._isBoostVisible and card and card.Parent then
@@ -869,4 +1232,3 @@ function HUDViewBinder:Destroy(): ()
 end
 
 return HUDViewBinder
-
