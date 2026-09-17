@@ -5,7 +5,10 @@
     Dismisses Roblox default loading spinner, displays a custom responsive splash screen
     with the custom background (rbxassetid://75646143054452), crawls all raw asset URLs,
     preloads all UI textures, audio, and particles via ContentProvider:PreloadAsync,
-    executes GPU texture pre-warming, and smoothly fades into the game.
+    executes background UI warm-up across all modal frames, and smoothly fades into the game.
+    
+    Guarantees strictly monotonic progress: progress ONLY advances forward from 0% -> 100%
+    and NEVER resets, jumps backwards, or bounces.
 ]]
 
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
@@ -46,6 +49,7 @@ end)
 
 -- 3. Asset Registry for Preloading
 local BACKGROUND_ASSET_ID = "rbxassetid://75646143054452"
+local MIN_LOADING_TIME = 2.8
 
 local CORE_ASSET_IDS: { string } = {
 	BACKGROUND_ASSET_ID,
@@ -83,6 +87,7 @@ screenGui.DisplayOrder = 999999
 screenGui.IgnoreGuiInset = true
 screenGui.ScreenInsets = Enum.ScreenInsets.None
 screenGui.ResetOnSpawn = false
+screenGui:SetAttribute("PreloadStarted", true)
 
 local rootContainer = Instance.new("CanvasGroup")
 rootContainer.Name = "RootContainer"
@@ -310,7 +315,6 @@ task.spawn(function()
 		task.wait(2.8)
 		if not screenGui.Parent then break end
 
-		-- Fade out tip
 		local fadeOut = TweenService:Create(tipLabel, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 			TextTransparency = 1,
 		})
@@ -324,7 +328,6 @@ task.spawn(function()
 		tipIndex = (tipIndex % #TIPS) + 1
 		tipLabel.Text = TIPS[tipIndex]
 
-		-- Fade in tip
 		local fadeIn = TweenService:Create(tipLabel, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 			TextTransparency = 0,
 		})
@@ -350,8 +353,70 @@ local function normalizeAssetUrl(raw: any): string?
 	return nil
 end
 
--- 7. Preload Engine with ContentProvider & GPU Pre-Warming
+--[[
+    Background UI Warm-Up:
+    Momentarily opens and renders all modal frames behind the loading splash.
+]]
+local function warmUpAllModals(pGui: PlayerGui)
+	local originalScreenGuis: { [ScreenGui]: boolean } = {}
+	local originalGuiObjects: { [GuiObject]: boolean } = {}
+
+	pcall(function()
+		for _, child in pGui:GetChildren() do
+			if child:IsA("ScreenGui") and child.Name ~= "SpeedMonsterLoadingScreen" and child.Name ~= "Chat" and child.Name ~= "Freecam" then
+				originalScreenGuis[child] = child.Enabled
+				child.Enabled = true
+			end
+		end
+	end)
+
+	local targetModalKeywords = {
+		"Wheel", "Fortune", "Spin", "Panel", "Modal", "PopUp", "Popup",
+		"Trails", "Aura", "Quest", "Shop", "Rebirth", "Help", "Settings",
+		"Premium", "Leaderboard", "PurchaseConfirmation", "Chest"
+	}
+
+	pcall(function()
+		for _, desc in pGui:GetDescendants() do
+			if desc:IsA("GuiObject") and desc.Name ~= "RootContainer" and desc.Name ~= "Content" then
+				local name = desc.Name
+				local shouldWarmUp = false
+				for _, kw in targetModalKeywords do
+					if string.find(name, kw) then
+						shouldWarmUp = true
+						break
+					end
+				end
+
+				if shouldWarmUp then
+					originalGuiObjects[desc] = desc.Visible
+					desc.Visible = true
+				end
+			end
+		end
+	end)
+
+	task.wait(0.8)
+
+	pcall(function()
+		for inst, originalState in pairs(originalGuiObjects) do
+			if inst and inst.Parent then
+				inst.Visible = originalState
+			end
+		end
+
+		for gui, originalState in pairs(originalScreenGuis) do
+			if gui and gui.Parent then
+				gui.Enabled = originalState
+			end
+		end
+	end)
+end
+
+-- 7. Preload Engine with Monotonic Progress Guarantee
 local function startPreload()
+	local startTime = os.clock()
+	local highestProgress = 0
 	local assetSet: { [string]: boolean } = {}
 	local assetList: { string } = {}
 	local instanceList: { Instance } = {}
@@ -419,6 +484,11 @@ local function startPreload()
 
 	local function updateProgress(ratio: number)
 		local clampedRatio = math.clamp(ratio, 0, 1)
+		-- Strictly Monotonic: NEVER allow progress to decrease or go backwards
+		if clampedRatio < highestProgress then
+			return
+		end
+		highestProgress = clampedRatio
 		local percent = math.floor(clampedRatio * 100)
 
 		percentLabel.Text = `{percent}%`
@@ -443,7 +513,7 @@ local function startPreload()
 			ContentProvider:PreloadAsync(preloadPayload, function(_contentId: string, _status: Enum.AssetFetchStatus)
 				loadedCount += 1
 				local ratio = loadedCount / totalAssets
-				updateProgress(ratio)
+				updateProgress(ratio * 0.8)
 			end)
 		end)
 
@@ -456,10 +526,17 @@ local function startPreload()
 		isFinished = true
 	end)
 
-	-- Safety timeout (Max 6.0 seconds)
-	local startTime = os.clock()
-	while not isFinished and (os.clock() - startTime) < 6.0 do
+	-- Safety timeout (Max 5.0 seconds)
+	while not isFinished and (os.clock() - startTime) < 5.0 do
 		task.wait(0.1)
+	end
+
+	-- Background UI Warm-Up
+	if playerGui then
+		statusLabel.Text = "Warming up UI & Spin Wheel..."
+		updateProgress(0.88)
+		warmUpAllModals(playerGui)
+		updateProgress(0.96)
 	end
 
 	-- GPU Texture Pre-Warming
@@ -486,11 +563,16 @@ local function startPreload()
 		prewarmFolder:Destroy()
 	end
 
+	-- Enforce Minimum Duration
+	while (os.clock() - startTime) < MIN_LOADING_TIME do
+		task.wait(0.1)
+	end
+
 	-- Smooth finish to 100%
 	updateProgress(1.0)
 	percentLabel.Text = "100%"
 	statusLabel.Text = "Ready!"
-	task.wait(0.4)
+	task.wait(0.3)
 
 	-- 8. Smooth Fade Out & Cleanup
 	local fadeTween = TweenService:Create(rootContainer, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
@@ -505,7 +587,7 @@ local function startPreload()
 	end)
 
 	screenGui:Destroy()
-	print("[LoadingScreen] Asset preloading & GPU pre-warming complete! Screen dismissed.")
+	print("[LoadingScreen] Asset preloading, UI warm-up & GPU pre-warming complete! Screen dismissed.")
 end
 
 task.spawn(startPreload)

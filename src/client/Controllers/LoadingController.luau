@@ -4,15 +4,10 @@
     Centralized High-Performance Asset Preloader & Branded Loading Screen for SpeedMonster.
     
     Guaranteed to run directly from StarterPlayerScripts (auto-synced via Rojo).
-    - Immediately paints full-screen branded loading screen with custom background (rbxassetid://75646143054452).
-    - Recursively crawls all UI elements (StarterGui, PlayerGui, ReplicatedStorage, Workspace)
-      and extracts all raw asset URL strings (Image, Texture, SoundId, ParticleEmitter).
-    - Preloads all assets via ContentProvider:PreloadAsync into RAM cache.
-    - Performs GPU Texture Pre-Warming (renders 1x1 offscreen images behind the loading splash)
-      forcing Roblox's graphics engine to decode all textures into VRAM upfront.
-    - Smoothly animates progress bar (0% -> 100%), breathing title, and cycling tips.
-    - Smoothly fades out when complete, guaranteeing 100% instant rendering on all modals
-      (Spin Wheel, Trails, Auras, Quests, Shop, HUD) with ZERO blank screens or texture pop-in.
+    - Checks if ReplicatedFirst already initialized the loading screen; if so, yields to avoid duplicate progress sweeps.
+    - Strictly monotonic progress bar: ONLY moves forward (never resets or goes backwards).
+    - Enforces smooth ~2.8s display duration with custom background (rbxassetid://75646143054452).
+    - Background UI Warm-Up & GPU Texture Pre-Warming.
 ]]
 
 local ContentProvider = game:GetService("ContentProvider")
@@ -24,6 +19,7 @@ local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
 
 local BACKGROUND_ASSET_ID = "rbxassetid://75646143054452"
+local MIN_LOADING_TIME = 2.8
 
 local CORE_ASSET_IDS: { string } = {
 	BACKGROUND_ASSET_ID,
@@ -67,6 +63,7 @@ function LoadingController.new()
 	self._tipLabel = nil :: TextLabel?
 	self._tipStroke = nil :: UIStroke?
 	self._title = nil :: TextLabel?
+	self._highestProgress = 0
 	self._isComplete = false
 	self._active = true
 	return self
@@ -84,29 +81,15 @@ function LoadingController:Init(): ()
 		return
 	end
 
-	-- Check if ReplicatedFirst already spawned a loading screen
+	-- Check if ReplicatedFirst is already running the loading screen
 	local existing = playerGui:FindFirstChild("SpeedMonsterLoadingScreen") :: ScreenGui?
 	if existing then
-		self._screenGui = existing
-		self._rootContainer = existing:FindFirstChild("RootContainer") :: CanvasGroup?
-		if self._rootContainer then
-			local content = self._rootContainer:FindFirstChild("Content")
-			if content then
-				self._title = content:FindFirstChild("Title") :: TextLabel?
-				self._statusLabel = content:FindFirstChild("StatusLabel") :: TextLabel?
-				self._tipLabel = content:FindFirstChild("TipLabel") :: TextLabel?
-				local barContainer = content:FindFirstChild("ProgressBarContainer")
-				if barContainer then
-					self._barFill = barContainer:FindFirstChild("ProgressBarFill") :: Frame?
-					self._percentLabel = barContainer:FindFirstChild("PercentLabel") :: TextLabel?
-				end
-			end
-		end
-		print("[LoadingController] Attached to existing loading screen.")
+		print("[LoadingController] ReplicatedFirst loading screen is already active. Yielding to prevent double progress sweep.")
+		self._isComplete = true
 		return
 	end
 
-	-- Construct Loading Screen GUI
+	-- Construct Loading Screen GUI if not already created by ReplicatedFirst
 	self:_buildUI(playerGui)
 	self:_startAnimations()
 end
@@ -125,6 +108,7 @@ function LoadingController:_buildUI(playerGui: PlayerGui): ()
 	screenGui.IgnoreGuiInset = true
 	screenGui.ScreenInsets = Enum.ScreenInsets.None
 	screenGui.ResetOnSpawn = false
+	screenGui:SetAttribute("PreloadStarted", true)
 
 	local rootContainer = Instance.new("CanvasGroup")
 	rootContainer.Name = "RootContainer"
@@ -409,9 +393,70 @@ local function normalizeAssetUrl(raw: any): string?
 	return nil
 end
 
+--[[
+    Background UI Warm-Up:
+    Momentarily opens and renders all modal frames behind the loading splash.
+]]
+local function warmUpAllModals(playerGui: PlayerGui)
+	local originalScreenGuis: { [ScreenGui]: boolean } = {}
+	local originalGuiObjects: { [GuiObject]: boolean } = {}
+
+	pcall(function()
+		for _, child in playerGui:GetChildren() do
+			if child:IsA("ScreenGui") and child.Name ~= "SpeedMonsterLoadingScreen" and child.Name ~= "Chat" and child.Name ~= "Freecam" then
+				originalScreenGuis[child] = child.Enabled
+				child.Enabled = true
+			end
+		end
+	end)
+
+	local targetModalKeywords = {
+		"Wheel", "Fortune", "Spin", "Panel", "Modal", "PopUp", "Popup",
+		"Trails", "Aura", "Quest", "Shop", "Rebirth", "Help", "Settings",
+		"Premium", "Leaderboard", "PurchaseConfirmation", "Chest"
+	}
+
+	pcall(function()
+		for _, desc in playerGui:GetDescendants() do
+			if desc:IsA("GuiObject") and desc.Name ~= "RootContainer" and desc.Name ~= "Content" then
+				local name = desc.Name
+				local shouldWarmUp = false
+				for _, kw in targetModalKeywords do
+					if string.find(name, kw) then
+						shouldWarmUp = true
+						break
+					end
+				end
+
+				if shouldWarmUp then
+					originalGuiObjects[desc] = desc.Visible
+					desc.Visible = true
+				end
+			end
+		end
+	end)
+
+	task.wait(0.8)
+
+	pcall(function()
+		for inst, originalState in pairs(originalGuiObjects) do
+			if inst and inst.Parent then
+				inst.Visible = originalState
+			end
+		end
+
+		for gui, originalState in pairs(originalScreenGuis) do
+			if gui and gui.Parent then
+				gui.Enabled = originalState
+			end
+		end
+	end)
+end
+
 function LoadingController:RunPreload(): ()
 	if self._isComplete then return end
 
+	local startTime = os.clock()
 	local assetSet: { [string]: boolean } = {}
 	local assetList: { string } = {}
 	local instanceList: { Instance } = {}
@@ -467,7 +512,6 @@ function LoadingController:RunPreload(): ()
 	crawlContainer(ReplicatedStorage)
 	crawlContainer(Workspace)
 
-	-- Also combine raw asset strings and instances into preloader payload
 	local preloadPayload: { Instance | string } = {}
 	for _, url in assetList do
 		table.insert(preloadPayload, url)
@@ -480,10 +524,13 @@ function LoadingController:RunPreload(): ()
 	local loadedCount = 0
 	local isFinished = false
 
-	print(`[LoadingController] 🚀 Starting PreloadAsync for {#assetList} raw asset URLs and {#instanceList} UI/world instances ({totalAssets} total payload items)...`)
-
 	local function updateProgress(ratio: number)
 		local clampedRatio = math.clamp(ratio, 0, 1)
+		-- Strictly Monotonic: NEVER allow progress to decrease or go backwards
+		if clampedRatio < self._highestProgress then
+			return
+		end
+		self._highestProgress = clampedRatio
 		local percent = math.floor(clampedRatio * 100)
 
 		if self._percentLabel then
@@ -514,7 +561,7 @@ function LoadingController:RunPreload(): ()
 			ContentProvider:PreloadAsync(preloadPayload, function(_contentId: string, _status: Enum.AssetFetchStatus)
 				loadedCount += 1
 				local ratio = loadedCount / totalAssets
-				updateProgress(ratio)
+				updateProgress(ratio * 0.8)
 			end)
 		end)
 
@@ -527,13 +574,22 @@ function LoadingController:RunPreload(): ()
 		isFinished = true
 	end)
 
-	-- Safety timeout (Max 6.0 seconds)
-	local startTime = os.clock()
-	while not isFinished and (os.clock() - startTime) < 6.0 do
+	-- Safety timeout loop
+	while not isFinished and (os.clock() - startTime) < 5.0 do
 		task.wait(0.1)
 	end
 
-	-- 3. GPU Texture Pre-Warming (Forces GPU rasterizer to decode all textures into VRAM)
+	-- 3. Execute Background UI Warm-Up
+	if playerGui then
+		if self._statusLabel then
+			self._statusLabel.Text = "Warming up UI & Spin Wheel..."
+		end
+		updateProgress(0.88)
+		warmUpAllModals(playerGui)
+		updateProgress(0.96)
+	end
+
+	-- 4. GPU Texture Pre-Warming
 	if playerGui and self._screenGui then
 		local prewarmFolder = Instance.new("Folder")
 		prewarmFolder.Name = "GPU_Prewarm_Cache"
@@ -544,25 +600,29 @@ function LoadingController:RunPreload(): ()
 				local prewarmImg = Instance.new("ImageLabel")
 				prewarmImg.Name = `Prewarm_{i}`
 				prewarmImg.Size = UDim2.new(0, 1, 0, 1)
-				prewarmImg.Position = UDim2.new(0, -100, 0, -100) -- Offscreen
+				prewarmImg.Position = UDim2.new(0, -100, 0, -100)
 				prewarmImg.BackgroundTransparency = 1
 				prewarmImg.Image = url
 				prewarmImg.Parent = prewarmFolder
 			end
 		end
 
-		-- Allow 2 render steps for GPU rasterization
 		RunService.RenderStepped:Wait()
 		RunService.RenderStepped:Wait()
 
 		prewarmFolder:Destroy()
 	end
 
-	-- Finish up
+	-- Enforce Minimum Loading Display Duration (2.8s)
+	while (os.clock() - startTime) < MIN_LOADING_TIME do
+		task.wait(0.1)
+	end
+
+	-- Smooth finish to 100%
 	updateProgress(1.0)
 	if self._percentLabel then self._percentLabel.Text = "100%" end
 	if self._statusLabel then self._statusLabel.Text = "Ready!" end
-	task.wait(0.4)
+	task.wait(0.3)
 
 	self:_finish()
 end
@@ -589,7 +649,7 @@ function LoadingController:_finish(): ()
 		self._screenGui = nil
 	end
 
-	print("[LoadingController] Asset preloading & GPU texture pre-warming complete! Loading screen dismissed.")
+	print("[LoadingController] Asset preloading complete! Loading screen dismissed.")
 end
 
 return LoadingController
