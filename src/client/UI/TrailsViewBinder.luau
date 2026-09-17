@@ -449,12 +449,12 @@ function TrailsViewBinder:_updateAllCards(): ()
 				card.EquipBtn.Visible = false
 			end
 		else
-			-- 2. Owned (via Weekly Rewards or Robux): Hide Buy buttons, Show Equip / Unequip
+			-- 2. Owned (via Weekly Rewards or Robux): Hide Gems button, Show Equip / Unequip, Show Robux button (for gifting)
 			if card.GemBuyBtn then
 				card.GemBuyBtn.Visible = false
 			end
 			if card.RobuxBuyBtn then
-				card.RobuxBuyBtn.Visible = false
+				card.RobuxBuyBtn.Visible = true
 			end
 			if card.EquipBtn then
 				card.EquipBtn.Visible = true

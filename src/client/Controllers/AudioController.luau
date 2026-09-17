@@ -142,6 +142,8 @@ function AudioController:Start(): ()
 	self:_applyAudioState(initialEnabled)
 end
 
+local GAME_SOUND_VOLUME = 0.18
+
 function AudioController:_applyAudioState(enabled: boolean): ()
 	if not self._gameSound then
 		self._gameSound = SoundService:FindFirstChild("GameSound", true) :: Sound?
@@ -155,7 +157,7 @@ function AudioController:_applyAudioState(enabled: boolean): ()
 					self._gameSound:Play()
 				end)
 			end
-			self._gameSound.Volume = 0.5
+			self._gameSound.Volume = GAME_SOUND_VOLUME
 		else
 			self._gameSound:Pause()
 		end

@@ -222,18 +222,45 @@ function MonetizationController:GetSpeedMultiplier(): number
 	return mult
 end
 
-function MonetizationController:OpenPurchaseConfirmation(keyOrId: string | number, categoryHint: string?): boolean
+function MonetizationController:OpenPurchaseConfirmation(keyOrId: string | number, categoryHint: string?, forceGiftOnly: boolean?): boolean
 	local info = MonetizationConfig.resolvePurchaseInfo(keyOrId, categoryHint)
 	if not info then
 		warn(`[MonetizationController] Could not resolve purchase info for '{keyOrId}' (Category: {categoryHint})`)
 		return false
 	end
 
+	local isGiftOnly = forceGiftOnly == true
+	if not isGiftOnly then
+		-- Automatically detect ownership for Gamepasses, Auras, and Trails
+		if info.ItemType == "Gamepass" then
+			if self:UserOwnsGamepass(tostring(info.ItemId)) or self:UserOwnsGamepass(info.ItemName) then
+				isGiftOnly = true
+			end
+		elseif info.ItemType == "Aura" then
+			if self._dataController then
+				local profile = self._dataController:GetProfile()
+				if profile and profile.OwnedAuras and profile.OwnedAuras[info.ItemId] == true then
+					isGiftOnly = true
+				end
+			end
+		elseif info.ItemType == "Trail" then
+			if self._dataController then
+				local profile = self._dataController:GetProfile()
+				if profile and profile.OwnedTrails and profile.OwnedTrails[info.ItemId] == true then
+					isGiftOnly = true
+				end
+			end
+		end
+	end
+
 	if self._purchaseConfirmationBinder then
-		self._purchaseConfirmationBinder:Open(info)
+		self._purchaseConfirmationBinder:Open(info, isGiftOnly)
 		return true
 	else
 		-- Direct purchase fallback if binder is not yet mounted
+		if isGiftOnly then
+			return false
+		end
 		if info.SelfPurchaseType == "Gamepass" then
 			MarketplaceService:PromptGamePassPurchase(localPlayer, info.SelfAssetId)
 		else

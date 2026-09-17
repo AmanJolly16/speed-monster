@@ -733,7 +733,12 @@ function ShopViewBinder:_bindAllCards(): ()
 						buyBtn.Activated:Connect(function()
 							SoundUtil.playSound("ClickOnUi")
 							if self._monetizationController then
-								self._monetizationController:PromptStarterPack(packKey)
+								local owns = self._monetizationController:UserOwnsGamepass(packKey)
+								if owns then
+									self._monetizationController:OpenPurchaseConfirmation(packKey, "StarterPack", true)
+								else
+									self._monetizationController:PromptStarterPack(packKey)
+								end
 							end
 						end)
 					)
@@ -745,6 +750,7 @@ end
 
 --[[
     Handles click on a GamePass card.
+    If already owned, opens the buy confirmation modal in gift-only mode.
 ]]
 function ShopViewBinder:_onPassCardClicked(passKeyOrCardName: string): ()
 	SoundUtil.playSound("ClickOnUi")
@@ -754,13 +760,13 @@ function ShopViewBinder:_onPassCardClicked(passKeyOrCardName: string): ()
 		owns = self._monetizationController:UserOwnsGamepass(passKeyOrCardName)
 	end
 
-	if owns then
-		print(`[ShopViewBinder] Player already owns gamepass '{passKeyOrCardName}'.`)
-		return
-	end
-
 	if self._monetizationController then
-		self._monetizationController:PromptGamepass(passKeyOrCardName)
+		if owns then
+			-- Open buy confirmation modal in gift-only mode
+			self._monetizationController:OpenPurchaseConfirmation(passKeyOrCardName, "Gamepass", true)
+		else
+			self._monetizationController:PromptGamepass(passKeyOrCardName)
+		end
 	end
 end
 
@@ -781,8 +787,16 @@ function ShopViewBinder:_updateUI(): ()
 				if buyBtn then
 					local textLabel = buyBtn:FindFirstChildWhichIsA("TextLabel", true) or (buyBtn:IsA("TextButton") and buyBtn or nil)
 					if textLabel then
+						if not textLabel:GetAttribute("OriginalText") then
+							textLabel:SetAttribute("OriginalText", textLabel.Text)
+						end
 						if owns then
 							textLabel.Text = "OWNED"
+						else
+							local orig = textLabel:GetAttribute("OriginalText")
+							if orig and typeof(orig) == "string" and orig ~= "OWNED" then
+								textLabel.Text = orig
+							end
 						end
 					end
 				end
@@ -803,8 +817,16 @@ function ShopViewBinder:_updateUI(): ()
 				if buyBtn then
 					local textLabel = buyBtn:FindFirstChildWhichIsA("TextLabel", true) or (buyBtn:IsA("TextButton") and buyBtn or nil)
 					if textLabel then
+						if not textLabel:GetAttribute("OriginalText") then
+							textLabel:SetAttribute("OriginalText", textLabel.Text)
+						end
 						if owns then
 							textLabel.Text = "OWNED"
+						else
+							local orig = textLabel:GetAttribute("OriginalText")
+							if orig and typeof(orig) == "string" and orig ~= "OWNED" then
+								textLabel.Text = orig
+							end
 						end
 					end
 				end

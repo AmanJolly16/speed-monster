@@ -79,6 +79,7 @@ function PurchaseConfirmationViewBinder.new(dataController: any?, monetizationCo
 	-- State
 	self._currentPurchaseInfo = nil :: PurchaseTargetInfo?
 	self._selectedTargetPlayer = nil :: Player?
+	self._isGiftOnly = false
 
 	return self
 end
@@ -269,8 +270,9 @@ end
 
 --[[
     Opens the purchase confirmation popup for the given item without closing the background panel.
+    If isGiftOnly is true, hides the BuyButton (self purchase) and opens directly to gifting.
 ]]
-function PurchaseConfirmationViewBinder:Open(purchaseInfo: PurchaseTargetInfo): ()
+function PurchaseConfirmationViewBinder:Open(purchaseInfo: PurchaseTargetInfo, isGiftOnly: boolean?): ()
 	if not self._mainFrame then
 		self:_bindUI()
 	end
@@ -282,6 +284,7 @@ function PurchaseConfirmationViewBinder:Open(purchaseInfo: PurchaseTargetInfo): 
 
 	self._currentPurchaseInfo = purchaseInfo
 	self._selectedTargetPlayer = nil
+	self._isGiftOnly = (isGiftOnly == true)
 
 	if self._screenGui then
 		self._screenGui.Enabled = true
@@ -293,6 +296,10 @@ function PurchaseConfirmationViewBinder:Open(purchaseInfo: PurchaseTargetInfo): 
 	end
 
 	self:_showPurchaseUi()
+
+	if self._isGiftOnly then
+		self:_showPlayerList()
+	end
 
 	-- Independent popup animation (does not interfere with active background modals)
 	local origPos = self._origMainFramePos or self._mainFrame.Position
@@ -347,11 +354,18 @@ function PurchaseConfirmationViewBinder:Close(): ()
 	self:_clearPlayerList()
 	self._selectedTargetPlayer = nil
 	self._currentPurchaseInfo = nil
+	self._isGiftOnly = false
 end
 
 function PurchaseConfirmationViewBinder:_showPurchaseUi(): ()
 	if self._purchaseUiFrame then
 		self._purchaseUiFrame.Visible = true
+	end
+	if self._buyButton then
+		self._buyButton.Visible = not self._isGiftOnly
+	end
+	if self._giftButton then
+		self._giftButton.Visible = true
 	end
 	if self._playerListFrame then
 		self._playerListFrame.Visible = false
@@ -542,7 +556,7 @@ end
 
 function PurchaseConfirmationViewBinder:_handleBuyForSelf(): ()
 	local info = self._currentPurchaseInfo
-	if not info then
+	if not info or self._isGiftOnly then
 		return
 	end
 
