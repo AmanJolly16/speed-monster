@@ -27,6 +27,7 @@ local DayNightServiceModule = require(ServicesFolder:WaitForChild("DayNightServi
 local LeaderboardServiceModule = require(ServicesFolder:WaitForChild("LeaderboardService") :: ModuleScript)
 local CodeServiceModule = require(ServicesFolder:WaitForChild("CodeService") :: ModuleScript)
 local BadgeServiceModule = require(ServicesFolder:WaitForChild("BadgeService") :: ModuleScript)
+local AFKServiceModule = require(ServicesFolder:WaitForChild("AFKService") :: ModuleScript)
 
 local ShoePadHandlerModule = require(HandlersFolder:WaitForChild("ShoePadHandler") :: ModuleScript)
 
@@ -41,6 +42,7 @@ local rebirthService = RebirthServiceModule.new(playerDataService, monetizationS
 local speedService = SpeedServiceModule.new(playerDataService, equipmentService, monetizationService)
 local worldService = WorldServiceModule.new(playerDataService)
 local treadmillService = TreadmillServiceModule.new(playerDataService, equipmentService, monetizationService)
+local afkService = AFKServiceModule.new(playerDataService, treadmillService)
 local collectibleService = CollectibleServiceModule.new(playerDataService, equipmentService, monetizationService)
 local chestService = ChestServiceModule.new(playerDataService, equipmentService, monetizationService)
 local raceService = RaceServiceModule.new(playerDataService, monetizationService)
@@ -69,6 +71,7 @@ local modules = {
 	speedService,
 	worldService,
 	treadmillService,
+	afkService,
 	collectibleService,
 	chestService,
 	raceService,

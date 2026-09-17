@@ -139,7 +139,7 @@ content.AnchorPoint = Vector2.new(0.5, 0.5)
 content.BackgroundTransparency = 1
 content.Parent = rootContainer
 
--- Title: SPEED MONSTER
+-- Title: SPEED LEGENDS X
 local title = Instance.new("TextLabel")
 title.Name = "Title"
 title.Size = UDim2.new(0.65, 0, 0.14, 0)
@@ -147,7 +147,7 @@ title.Position = UDim2.new(0.5, 0, 0.22, 0)
 title.AnchorPoint = Vector2.new(0.5, 0.5)
 title.BackgroundTransparency = 1
 title.Font = Enum.Font.FredokaOne
-title.Text = "SPEED MONSTER"
+title.Text = "SPEED LEGENDS X"
 title.TextColor3 = Color3.fromRGB(255, 255, 255)
 title.TextScaled = true
 title.Parent = content

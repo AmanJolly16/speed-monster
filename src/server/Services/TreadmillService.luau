@@ -334,6 +334,47 @@ function TreadmillService:MountPlayer(player: Player, treadmillId: string): { su
 end
 
 --[[
+    Positions and mounts a player directly onto a treadmill (used by AFK reconnect auto-resume).
+]]
+function TreadmillService:AutoMountPlayer(player: Player, treadmillId: string): boolean
+	local treadmill = self._treadmills[treadmillId]
+	if not treadmill then
+		self:_discoverTreadmills()
+		treadmill = self._treadmills[treadmillId]
+	end
+
+	if not treadmill then
+		warn(`[TreadmillService] AutoMount failed: Treadmill '{treadmillId}' not found.`)
+		return false
+	end
+
+	local character = player.Character
+	local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not character or not rootPart or not humanoid or humanoid.Health <= 0 then
+		return false
+	end
+
+	-- Position character directly on top of the belt
+	local beltPart = treadmill.BeltPart
+	local topY = beltPart.Position.Y + (beltPart.Size.Y * 0.5)
+	local hipHeight = humanoid.HipHeight > 0 and humanoid.HipHeight or 2.0
+	local targetPos = Vector3.new(beltPart.Position.X, topY + hipHeight + 1.2, beltPart.Position.Z)
+	local targetCFrame = CFrame.lookAt(targetPos, targetPos + Vector3.new(1, 0, 0))
+
+	character:PivotTo(targetCFrame)
+	rootPart.AssemblyLinearVelocity = Vector3.zero
+	rootPart.AssemblyAngularVelocity = Vector3.zero
+
+	local res = self:MountPlayer(player, treadmillId)
+	return res.success == true
+end
+
+function TreadmillService:GetTreadmill(treadmillId: string): any?
+	return self._treadmills[treadmillId]
+end
+
+--[[
     Dismounts a player from their current treadmill and synchronizes with the client.
 ]]
 function TreadmillService:DismountPlayer(player: Player): ()

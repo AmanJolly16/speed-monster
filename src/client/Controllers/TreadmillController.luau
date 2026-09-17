@@ -17,10 +17,12 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TeleportService = game:GetService("TeleportService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
+local AFKRemotes = require(ReplicatedStorage.Shared.Utility.Network.AFKRemotes)
 local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
 local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
 local WorldRemotes = require(ReplicatedStorage.Shared.Utility.Network.WorldRemotes)
@@ -168,6 +170,79 @@ function TreadmillController:Start(): ()
 			self:_checkDismountInput()
 		end)
 	)
+
+	-- 5. Auto-mount if joining from an AFK Rejoin session
+	task.spawn(function()
+		self:_checkAutoResumeOnJoin()
+	end)
+end
+
+--[[
+    Returns the currently mounted treadmill ID if active, or nil.
+]]
+function TreadmillController:GetMountedTreadmillId(): string?
+	return self._mountedTreadmillId
+end
+
+--[[
+    Programmatically attempts to mount a specific treadmill by ID (used by AFK resume).
+]]
+function TreadmillController:AutoMountTreadmill(treadmillId: string): boolean
+	local beltPart = self:_findBeltForTreadmill(treadmillId)
+	if beltPart then
+		self:_attemptMount(beltPart)
+		return true
+	else
+		-- Fallback: Request mount directly from server and look for belt
+		task.spawn(function()
+			local response = WorldRemotes.RequestTreadmillMount:InvokeServer(treadmillId)
+			if response and response.success == true then
+				local discoveredBelt = self:_findBeltForTreadmill(treadmillId)
+				if discoveredBelt then
+					self:_startAFKGrind(treadmillId, discoveredBelt, response.stepsPerSecond or 4)
+				end
+			end
+		end)
+		return true
+	end
+end
+
+function TreadmillController:_findBeltForTreadmill(treadmillId: string): BasePart?
+	local island = Workspace:FindFirstChild("TreadMillIsland", true) or Workspace:FindFirstChild("TreadmillIsland", true)
+	if island then
+		for _, desc in island:GetDescendants() do
+			if desc:IsA("BasePart") and string.lower(desc.Name) == "conveyorbelt" then
+				local tId = desc:GetAttribute("TreadmillId")
+				if not tId and desc.Parent then
+					tId = desc.Parent:GetAttribute("TreadmillId") or desc.Parent.Name
+				end
+				if tId == treadmillId then
+					return desc
+				end
+			end
+		end
+	end
+	return nil
+end
+
+function TreadmillController:_checkAutoResumeOnJoin(): ()
+	local success, teleportData = pcall(function()
+		return TeleportService:GetLocalPlayerTeleportData()
+	end)
+
+	if success and typeof(teleportData) == "table" and (teleportData :: any).isAfkRejoin == true then
+		local autoResumeId = (teleportData :: any).autoResumeTreadmillId
+		if typeof(autoResumeId) == "string" and autoResumeId ~= "" then
+			print(`[TreadmillController] Detected AFK auto-rejoin session for treadmill '{autoResumeId}'. Waiting for world ready...`)
+			-- Wait for character and data load
+			local character = localPlayer.Character or localPlayer.CharacterAdded:Wait()
+			character:WaitForChild("HumanoidRootPart", 10)
+			task.wait(1.5)
+
+			print(`[TreadmillController] Auto-resuming AFK grind on treadmill '{autoResumeId}'...`)
+			self:AutoMountTreadmill(autoResumeId)
+		end
+	end
 end
 
 function TreadmillController:_scanWorkspaceBelts(): ()
@@ -228,75 +303,23 @@ function TreadmillController:_attemptMount(beltPart: BasePart): ()
 			local isRobux = response.isRobux == true
 			local targetId = response.devProductId
 
-			-- Open native Roblox purchase modal with full diagnostics
+			-- Open purchase modal directly
 			if isRobux and targetId and targetId > 0 then
 				task.spawn(function()
-					print(`\n========== [Treadmill Purchase Diagnostics] ==========`)
-					print(`Target ID: {targetId} for Treadmill: {treadmillId}`)
-
-					-- 1. Test InfoType.Product (Developer Product)
-					local infoProdSuccess, prodInfo = pcall(function()
-						return MarketplaceService:GetProductInfo(targetId, Enum.InfoType.Product)
-					end)
-
-					-- 2. Test InfoType.GamePass (Game Pass)
-					local infoPassSuccess, passInfo = pcall(function()
-						return MarketplaceService:GetProductInfo(targetId, Enum.InfoType.GamePass)
-					end)
-
-					print(`Developer Product lookup: success={infoProdSuccess}, info=`, prodInfo)
-					print(`GamePass lookup: success={infoPassSuccess}, info=`, passInfo)
-
-					if infoPassSuccess and passInfo and (not infoProdSuccess or (prodInfo and prodInfo.ProductType ~= "Developer Product")) then
-						-- Check if already owned before prompting to prevent "You already own this item" error
-						local alreadyOwns = false
-						local checkOk, owns = pcall(function()
-							return MarketplaceService:UserOwnsGamePassAsync(localPlayer.UserId, targetId)
-						end)
-						if checkOk and owns then
-							alreadyOwns = true
-						end
-
-						if alreadyOwns then
-							print(`[TreadmillController] Player already owns GamePass {targetId}! Retrying mount...`)
-							task.wait(0.2)
-							local retryRes = WorldRemotes.RequestTreadmillMount:InvokeServer(treadmillId)
-							if retryRes and retryRes.success == true then
-								self:_startAFKGrind(treadmillId, beltPart, retryRes.stepsPerSecond or 4)
-								return
-							end
-						else
-							print(`[TreadmillController] Detected GamePass ID {targetId}. Prompting purchase confirmation...`)
-							if self._monetizationController then
-								self._monetizationController:OpenPurchaseConfirmation(treadmillId, "Treadmill")
-							else
-								pcall(function()
-									MarketplaceService:PromptGamePassPurchase(localPlayer, targetId)
-								end)
-							end
-						end
-					else
-						print(`[TreadmillController] Prompting purchase confirmation for Developer Product ID {targetId}...`)
-						if self._monetizationController then
-							self._monetizationController:OpenPurchaseConfirmation(treadmillId, "Treadmill")
-						else
+					print(`[TreadmillController] Opening purchase prompt for Robux treadmill '{treadmillId}' (ID: {targetId})...`)
+					if self._monetizationController then
+						local opened = self._monetizationController:OpenPurchaseConfirmation(treadmillId, "Treadmill")
+						if not opened then
 							pcall(function()
 								MarketplaceService:PromptProductPurchase(localPlayer, targetId)
 							end)
 						end
+					else
+						pcall(function()
+							MarketplaceService:PromptProductPurchase(localPlayer, targetId)
+						end)
 					end
-					print(`====================================================\n`)
 				end)
-			end
-
-			if response.message and response.message ~= "" then
-				self:_showColorfulToast({
-					Tag = if isRobux then "ROBUX TREADMILL" else "TREADMILL LOCKED",
-					Title = response.message,
-					Icon = if isRobux then "💎" else "🔒",
-					GradientColor0 = if isRobux then Color3.fromRGB(240, 160, 0) else Color3.fromRGB(225, 45, 65),
-					GradientColor1 = if isRobux then Color3.fromRGB(255, 210, 40) else Color3.fromRGB(255, 90, 110),
-				})
 			end
 		end
 	end)

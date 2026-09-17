@@ -628,7 +628,25 @@ function MonetizationConfig.resolvePurchaseInfo(keyOrId: string | number, catego
 		}
 	end
 
-	-- 5. Check GemPacks
+	-- 5. Check Treadmills
+	local TreadmillConfig = require(script.Parent.TreadmillConfig)
+	local treadmillDef = TreadmillConfig.getTreadmillConfig(keyStr)
+	if (not treadmillDef or not treadmillDef.IsRobux) and num then
+		treadmillDef = TreadmillConfig.getByDevProductId(num)
+	end
+	if treadmillDef and treadmillDef.IsRobux and treadmillDef.DevProductId > 0 then
+		local giftId = giftDef and giftDef.Id or treadmillDef.DevProductId
+		return {
+			ItemType = "Treadmill",
+			ItemId = treadmillDef.Id,
+			DisplayName = treadmillDef.DisplayName,
+			SelfPurchaseType = "Gamepass",
+			SelfAssetId = treadmillDef.DevProductId,
+			GiftProductId = giftId,
+		}
+	end
+
+	-- 6. Check GemPacks
 	local gemPack = MonetizationConfig.getGemPack(keyStr)
 	if gemPack then
 		return {

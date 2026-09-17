@@ -342,6 +342,17 @@ function TrailsViewBinder:_bindCard(container: GuiObject, trailDef: TrailData.Tr
 		end
 	end
 
+	-- Immediately enforce safe default button visibility on binding (hide Equip, show Buy)
+	if equipBtn then
+		equipBtn.Visible = false
+	end
+	if gemBuyBtn then
+		gemBuyBtn.Visible = true
+	end
+	if robuxBuyBtn then
+		robuxBuyBtn.Visible = true
+	end
+
 	-- Connect Equip / Unequip
 	if equipBtn then
 		local conn = equipBtn.Activated:Connect(function()
@@ -428,12 +439,8 @@ end
 
 function TrailsViewBinder:_updateAllCards(): ()
 	local profile = self._dataController:GetProfile()
-	if not profile then
-		return
-	end
-
-	local ownedTrails = profile.OwnedTrails or {}
-	local equippedTrail = profile.EquippedTrail or "None"
+	local ownedTrails = (profile and profile.OwnedTrails) or {}
+	local equippedTrail = (profile and profile.EquippedTrail) or "None"
 
 	for _, card in ipairs(self._cards) do
 		local trailId = card.TrailId

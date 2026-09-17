@@ -46,6 +46,7 @@ local ChatControllerModule = require(ControllersFolder:WaitForChild("ChatControl
 local OverheadControllerModule = require(ControllersFolder:WaitForChild("OverheadController") :: ModuleScript)
 local ZoneControllerModule = require(ControllersFolder:WaitForChild("ZoneController") :: ModuleScript)
 local LoadingControllerModule = require(ControllersFolder:WaitForChild("LoadingController") :: ModuleScript)
+local AFKControllerModule = require(ControllersFolder:WaitForChild("AFKController") :: ModuleScript)
 
 print("[Client] Initializing SpeedMonster controllers...")
 
@@ -65,6 +66,7 @@ local raceController = RaceControllerModule.new()
 local zoneController = ZoneControllerModule.new(raceController)
 local worldController = WorldControllerModule.new(dataController, zoneController)
 local treadmillController = TreadmillControllerModule.new(dataController, settingsController, monetizationController)
+local afkController = AFKControllerModule.new(treadmillController)
 local collectibleController = CollectibleControllerModule.new(dataController, monetizationController)
 local rampAndHoopController = RampAndHoopControllerModule.new(dataController, monetizationController)
 local rewardController = RewardControllerModule.new(dataController)
@@ -100,6 +102,7 @@ local controllers = {
 	zoneController,
 	worldController,
 	treadmillController,
+	afkController,
 	collectibleController,
 	rampAndHoopController,
 	raceController,

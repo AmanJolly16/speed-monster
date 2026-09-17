@@ -338,19 +338,30 @@ function AurasViewBinder:_bindCard(container: GuiObject, auraDef: AuraData.AuraD
 
 	local robuxPriceLabel = robuxBuyBtn and (robuxBuyBtn:FindFirstChild("RobuxPriceForAuras", true) or robuxBuyBtn:FindFirstChild("RobuxPrice", true) or robuxBuyBtn:FindFirstChild("GemPriceForTrails", true) or robuxBuyBtn:FindFirstChildOfClass("TextLabel")) :: TextLabel?
 
-	-- Populate Static Information
+	-- Populate Static Information from AuraData catalog
 	if auraNameLabel then
 		auraNameLabel.Text = auraDef.DisplayName
 	end
 
 	if boostLabel then
-		boostLabel.Text = `✨ +{auraDef.Multiplier}x Speed`
+		boostLabel.Text = `👟 +{auraDef.Multiplier}x Speed`
 	end
 
 	if gemPriceLabel then
-		if auraDef.GemCost > 0 then
+		if auraDef.Id ~= "YellowAura" and auraDef.GemCost > 0 then
 			gemPriceLabel.Text = FormatUtil.formatNumber(auraDef.GemCost)
 		end
+	end
+
+	-- Immediately enforce safe default button visibility on binding (hide Equip, show Buy)
+	if equipBtn then
+		equipBtn.Visible = false
+	end
+	if gemBuyBtn then
+		gemBuyBtn.Visible = true
+	end
+	if robuxBuyBtn then
+		robuxBuyBtn.Visible = true
 	end
 
 	-- Connect Equip / Unequip
@@ -439,12 +450,8 @@ end
 
 function AurasViewBinder:_updateAllCards(): ()
 	local profile = self._dataController:GetProfile()
-	if not profile then
-		return
-	end
-
-	local ownedAuras = profile.OwnedAuras or {}
-	local equippedAura = profile.EquippedAura or "None"
+	local ownedAuras = (profile and profile.OwnedAuras) or {}
+	local equippedAura = (profile and profile.EquippedAura) or "None"
 
 	for _, card in ipairs(self._cards) do
 		local auraId = card.AuraId
