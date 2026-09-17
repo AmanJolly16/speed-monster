@@ -325,17 +325,7 @@ function TrailsViewBinder:_bindCard(container: GuiObject, trailDef: TrailData.Tr
 
 	local gemPriceLabel = gemBuyBtn and (gemBuyBtn:FindFirstChild("GemPriceForTrails", true) or gemBuyBtn:FindFirstChild("GemPriceForAuras", true) or gemBuyBtn:FindFirstChild("GemPrice", true) or gemBuyBtn:FindFirstChildOfClass("TextLabel")) :: TextLabel?
 
-	local robuxPriceLabel = robuxBuyBtn and (robuxBuyBtn:FindFirstChild("RobuxPriceForTrails", true) or robuxBuyBtn:FindFirstChild("RobuxPrice", true) or robuxBuyBtn:FindFirstChild("GemPriceForTrails", true) or robuxBuyBtn:FindFirstChildOfClass("TextLabel")) :: TextLabel?
-
-	-- Populate Static Information
-	if trailNameLabel then
-		trailNameLabel.Text = trailDef.DisplayName
-	end
-
-	if boostLabel then
-		boostLabel.Text = `👟 +{trailDef.Multiplier}x Speed`
-	end
-
+	-- Display Gems logic (keep catalog gem costs synced, leave name & boost display text untouched)
 	if gemPriceLabel then
 		if trailDef.Id ~= "YellowTrail" and trailDef.GemCost > 0 then
 			gemPriceLabel.Text = FormatUtil.formatNumber(trailDef.GemCost)

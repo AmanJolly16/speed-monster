@@ -13,7 +13,7 @@
     - Black Aura: 8.0x (750k Gems)
     - Purple Aura: 12.0x (1.25m Gems)
     - Yellow Aura: 20.0x (2.5m Gems / Day 7 Reward)
-    - Pink Aura: 25.0x (5m Gems)
+    - Pink Aura: 25.0x (2.5m Gems)
     - Rainbow Aura: 100.0x (Spin Wheel / Robux Only)
 ]]
 
@@ -274,7 +274,7 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 		Id = "PinkAura",
 		DisplayName = "Pink Aura",
 		Alias = "PinkA",
-		GemCost = 5000000, -- 5m Gems
+		GemCost = 2500000, -- 2.5m Gems
 		GamepassId = 1981826329,
 		RobuxProductId = 1981826329,
 		Multiplier = 25.0, -- x25 Speed Multiplier

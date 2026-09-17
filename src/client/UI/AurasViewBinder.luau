@@ -336,17 +336,7 @@ function AurasViewBinder:_bindCard(container: GuiObject, auraDef: AuraData.AuraD
 
 	local gemPriceLabel = gemBuyBtn and (gemBuyBtn:FindFirstChild("GemPriceForAuras", true) or gemBuyBtn:FindFirstChild("GemPriceForTrails", true) or gemBuyBtn:FindFirstChild("GemPrice", true) or gemBuyBtn:FindFirstChildOfClass("TextLabel")) :: TextLabel?
 
-	local robuxPriceLabel = robuxBuyBtn and (robuxBuyBtn:FindFirstChild("RobuxPriceForAuras", true) or robuxBuyBtn:FindFirstChild("RobuxPrice", true) or robuxBuyBtn:FindFirstChild("GemPriceForTrails", true) or robuxBuyBtn:FindFirstChildOfClass("TextLabel")) :: TextLabel?
-
-	-- Populate Static Information from AuraData catalog
-	if auraNameLabel then
-		auraNameLabel.Text = auraDef.DisplayName
-	end
-
-	if boostLabel then
-		boostLabel.Text = `👟 +{auraDef.Multiplier}x Speed`
-	end
-
+	-- Display Gems logic (keep catalog gem costs synced, leave name & boost display text untouched)
 	if gemPriceLabel then
 		if auraDef.Id ~= "YellowAura" and auraDef.GemCost > 0 then
 			gemPriceLabel.Text = FormatUtil.formatNumber(auraDef.GemCost)
