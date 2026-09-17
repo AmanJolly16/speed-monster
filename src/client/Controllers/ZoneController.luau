@@ -62,22 +62,22 @@ function ZoneController.new(raceController: any?)
 end
 
 function ZoneController:Init(): ()
-	print("[ZoneController] Initializing client Zone Culling Controller...")
+	print("[ZoneController] Initializing client Zone Controller (Map Culling Disabled: all maps stay visible in Workspace)...")
 
-	-- 1. Create client-only hidden storage in ReplicatedStorage
-	local hiddenFolder = ReplicatedStorage:FindFirstChild("ClientHiddenMaps") :: Folder?
-	if not hiddenFolder then
-		local newFolder = Instance.new("Folder")
-		newFolder.Name = "ClientHiddenMaps"
-		newFolder.Parent = ReplicatedStorage
-		hiddenFolder = newFolder
+	-- If ClientHiddenMaps already exists from previous runs, restore all maps back to Workspace
+	local existingHidden = ReplicatedStorage:FindFirstChild("ClientHiddenMaps")
+	if existingHidden then
+		for _, child in existingHidden:GetChildren() do
+			child.Parent = Workspace
+		end
+		existingHidden:Destroy()
 	end
-	self._hiddenStorage = hiddenFolder
+	self._hiddenStorage = nil
 
-	-- 2. Discover and register all existing maps in Workspace
+	-- 1. Discover and register all existing maps in Workspace
 	self:_scanWorkspaceMaps()
 
-	-- 3. Listen for new maps added dynamically to Workspace
+	-- 2. Listen for new maps added dynamically to Workspace
 	table.insert(
 		self._connections,
 		Workspace.ChildAdded:Connect(function(child)
@@ -85,7 +85,7 @@ function ZoneController:Init(): ()
 		end)
 	)
 
-	-- 4. Hook into RaceController lifecycle for seamless race track transitions
+	-- 3. Hook into RaceController lifecycle for zone tracking
 	if self._raceController then
 		self._raceController.CountdownStarted:Connect(function(_duration: number, mapName: string)
 			self:_onRaceStarted(mapName)
@@ -103,42 +103,15 @@ function ZoneController:Init(): ()
 			self:_onRaceEnded()
 		end)
 	end
-
-	-- 5. Developer Chat Commands for Studio Testing (;setzone <name>, ;zones)
-	table.insert(
-		self._connections,
-		localPlayer.Chatted:Connect(function(msg: string)
-			local lower = string.lower(msg)
-			if string.sub(lower, 1, 9) == ";setzone " or string.sub(lower, 1, 9) == "/setzone " then
-				local target = string.gsub(string.sub(msg, 10), "^%s*(.-)%s*$", "%1")
-				local zone = ZoneConfig.getZoneForMapName(target)
-				if zone then
-					print(`[ZoneController] Dev Command: Setting active zone to '{zone.Id}' ({zone.DisplayName})`)
-					self._isRaceLocked = false
-					self:SetActiveZone(zone.Id)
-				else
-					warn(`[ZoneController] Unknown zone '{target}'. Valid options: main, treadmill, grass, frost, desert, grassland, magma`)
-				end
-			elseif lower == ";zones" or lower == "/zones" then
-				print(`[ZoneController] Current active zone: {self._currentZoneId}`)
-				for id, z in pairs(ZoneConfig.ZONES) do
-					print(`  - {id} ({z.DisplayName}) -> Aliases: [{table.concat(z.MapNames, ", ")}]`)
-				end
-			end
-		end)
-	)
 end
 
 function ZoneController:Start(): ()
-	print("[ZoneController] Starting ZoneController. Initial zone:", self._currentZoneId)
+	print("[ZoneController] ZoneController started with all maps persistently visible.")
 
-	-- Apply initial visibility
-	self:SetActiveZone(self._currentZoneId)
-
-	-- Lightweight spatial loop (checks every 0.35s if player walked / teleported to another island)
+	-- Lightweight spatial loop (tracks which zone the player is standing on for audio/ambient state)
 	task.spawn(function()
 		while self._isCheckingPosition do
-			task.wait(0.35)
+			task.wait(0.5)
 			self:_checkPlayerZone()
 		end
 	end)
@@ -154,25 +127,10 @@ function ZoneController:_scanWorkspaceMaps(): ()
 end
 
 --[[
-    Attempts to match an instance to a known zone in ZoneConfig or suppress Baseplate grid.
+    Attempts to match an instance to a known zone in ZoneConfig.
+    All maps remain in Workspace at all times.
 ]]
 function ZoneController:_tryRegisterMap(inst: Instance): ()
-	-- 1. Hide default Baseplate chess/grid matrix
-	if inst:IsA("BasePart") and string.lower(inst.Name) == "baseplate" then
-		inst.Transparency = 1
-		inst.LocalTransparencyModifier = 1
-		for _, desc in inst:GetDescendants() do
-			if desc:IsA("Texture") or desc:IsA("Decal") then
-				desc.Transparency = 1
-			end
-		end
-		if self._hiddenStorage and inst.Parent ~= self._hiddenStorage then
-			inst.Parent = self._hiddenStorage
-		end
-		print("[ZoneController] Hidden Baseplate chess grid.")
-		return
-	end
-
 	if not inst:IsA("Model") and not inst:IsA("Folder") and not inst:IsA("BasePart") then
 		return
 	end
@@ -182,7 +140,7 @@ function ZoneController:_tryRegisterMap(inst: Instance): ()
 		return
 	end
 
-	-- Only compute spatial bounds for actual primary islands/tracks (never for borders, ActiveOrbs, effects)
+	-- Only compute spatial bounds for actual primary islands/tracks
 	local isSpatialPrimary = SPATIAL_PRIMARY_MAPS[string.lower(inst.Name)] == true
 	local bounds = if isSpatialPrimary then self:_computeBounds(inst) else nil
 
@@ -192,7 +150,7 @@ function ZoneController:_tryRegisterMap(inst: Instance): ()
 			ZoneId = zone.Id,
 			Bounds = bounds,
 		}
-		print(`[ZoneController] Registered map '{inst.Name}' -> Zone: {zone.Id} (SpatialBounds: {bounds ~= nil})`)
+		print(`[ZoneController] Registered map '{inst.Name}' -> Zone: {zone.Id} (All maps stay visible)`)
 	else
 		self._registeredMaps[inst.Name].Model = inst
 		if bounds then
@@ -200,11 +158,9 @@ function ZoneController:_tryRegisterMap(inst: Instance): ()
 		end
 	end
 
-	-- If this map is not for the currently active zone, hide it immediately
-	if zone.Id ~= self._currentZoneId and self._hiddenStorage then
-		if inst.Parent ~= self._hiddenStorage then
-			inst.Parent = self._hiddenStorage
-		end
+	-- Ensure map is in Workspace
+	if inst.Parent ~= Workspace then
+		inst.Parent = Workspace
 	end
 end
 
@@ -248,37 +204,22 @@ function ZoneController:_computeBounds(inst: Instance): MapBounds?
 end
 
 --[[
-    Switches active rendering zone.
-    Moves the target zone's map into Workspace, and moves all other maps to ClientHiddenMaps.
+    Switches active zone state without reparenting or hiding any models.
 ]]
 function ZoneController:SetActiveZone(zoneId: string): ()
-	if not self._hiddenStorage then
-		return
-	end
-
 	local oldZoneId = self._currentZoneId
 	self._currentZoneId = zoneId
 
-	local newlyVisibleMaps: { string } = {}
-	local newlyHiddenMaps: { string } = {}
-
-	for mapName, mapData in pairs(self._registeredMaps) do
+	-- Ensure all registered maps remain in Workspace
+	for _, mapData in pairs(self._registeredMaps) do
 		local inst = mapData.Model
-		if mapData.ZoneId == zoneId then
-			if inst.Parent ~= Workspace then
-				inst.Parent = Workspace
-				table.insert(newlyVisibleMaps, mapName)
-			end
-		else
-			if inst.Parent ~= self._hiddenStorage then
-				inst.Parent = self._hiddenStorage
-				table.insert(newlyHiddenMaps, mapName)
-			end
+		if inst.Parent ~= Workspace then
+			inst.Parent = Workspace
 		end
 	end
 
-	if oldZoneId ~= zoneId or #newlyVisibleMaps > 0 or #newlyHiddenMaps > 0 then
-		print(`[ZoneController] Active Zone is now: '{zoneId}'. Shown: [{table.concat(newlyVisibleMaps, ", ")}], Hidden: [{table.concat(newlyHiddenMaps, ", ")}]`)
+	if oldZoneId ~= zoneId then
+		print(`[ZoneController] Active Zone changed to: '{zoneId}' (All maps visible)`)
 		self.ZoneChanged:Fire(zoneId, oldZoneId)
 	end
 end
