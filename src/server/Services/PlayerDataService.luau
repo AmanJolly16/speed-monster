@@ -76,7 +76,7 @@ function PlayerDataService:Init(): ()
 	-- Initialize ProfileStore or in-memory fallback
 	if ProfileStore then
 		local success, store = pcall(function()
-			return ProfileStore.New("PlayerData_v1", GameConfig.DEFAULT_PROFILE)
+			return ProfileStore.New("PlayerData_Prod_v1", GameConfig.DEFAULT_PROFILE)
 		end)
 		if success and store then
 			self._profileStore = store

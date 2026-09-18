@@ -50,30 +50,6 @@ local CodeCatalog: { [string]: CodeDefinition } = {
 		Spins = 3,
 		Description = "+3 Fortune Wheel Spins!",
 	},
-	["REBIRTH"] = {
-		Code = "REBIRTH",
-		DisplayName = "Free Rebirth",
-		Type = "Rebirth",
-		Rebirths = 1,
-		Description = "+1 Free Rebirth!",
-	},
-	["MONSTER"] = {
-		Code = "MONSTER",
-		DisplayName = "Monster Pack",
-		Type = "Bundle",
-		Speed = 5000,
-		Gems = 1000,
-		Spins = 2,
-		Description = "+5,000 Speed, +1,000 Gems, +2 Spins!",
-	},
-	["BOOST"] = {
-		Code = "BOOST",
-		DisplayName = "Mega Boost",
-		Type = "Bundle",
-		Speed = 10000,
-		Gems = 500,
-		Description = "+10,000 Speed, +500 Gems!",
-	},
 }
 
 local CodeConfig = {
