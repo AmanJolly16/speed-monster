@@ -574,11 +574,11 @@ function RaceService:_onRacerFinished(player: Player, mapName: string): ()
 	local racePassMult = if (isPodium and self._monetizationService and self._monetizationService:HasDoubleRaces(player)) then 2.0 else 1.0
 	local totalGemMult = baseGemMult * racePassMult
 	local gemsAwarded = math.floor(baseGems * totalGemMult)
-	local racesWonGain = if placing == 1 then (if (self._monetizationService and self._monetizationService:HasDoubleRaces(player)) then 2 else 1) else 0
+	local racesWonGain = if isPodium then (if (self._monetizationService and self._monetizationService:HasDoubleRaces(player)) then 2 else 1) else 0
 
 	self._playerDataService:Mutate(player, function(p)
 		p.Gems += gemsAwarded
-		if placing == 1 then
+		if isPodium then
 			p.RacesWon = (p.RacesWon or 0) + racesWonGain
 		end
 	end)

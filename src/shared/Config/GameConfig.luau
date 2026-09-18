@@ -88,8 +88,8 @@ local GameConfig = {
 		Wheel = {
 			NextFreeSpinTimestamp = 0,
 			LastFreeSpinTimestamp = 0,
-			AvailableSpins = 1,
-			AvailablePaidSpins = 1,
+			AvailableSpins = 0,
+			AvailablePaidSpins = 0,
 		},
 
 		Quests = {
