@@ -257,7 +257,7 @@ end
 
 --[[
     Automatic Device-Aware Responsive Scaling for Sidebars (RightBar / RightPanel).
-    Automatically scales up sidebars by +25% on mobile phones (viewport height < 500px)
+    Automatically scales up sidebars by +20% on mobile phones (viewport height < 500px)
     while strictly keeping laptops, desktops, and tablets at 1.0 (100% normal size).
 ]]
 function HUDViewBinder:_setupResponsiveScaling(): ()
@@ -284,7 +284,7 @@ function HUDViewBinder:_setupResponsiveScaling(): ()
 		local bottomTargetScale = 1.0
 
 		if isPhone then
-			rightTargetScale = 1.25 -- 25% bigger on mobile phones for right panel
+			rightTargetScale = 1.20 -- 20% bigger on mobile phones for right panel
 			leftTargetScale = 1.06 -- 6% bigger for left panel
 			bottomTargetScale = 1.08 -- 8% bigger for bottom / level panel on phones
 		else

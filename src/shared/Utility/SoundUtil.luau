@@ -27,6 +27,7 @@ local FALLBACK_SOUND_IDS: { [string]: string } = {
 	RampSound = "rbxassetid://9114223170",
 	FortuneWheelReward = "rbxassetid://9069609200",
 	WheelTick = "rbxassetid://6895079853",
+	RaceWinSound = "rbxassetid://5153734608",
 }
 
 --[[

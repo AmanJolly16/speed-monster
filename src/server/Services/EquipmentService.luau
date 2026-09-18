@@ -568,8 +568,13 @@ function EquipmentService:_applyCharacterVisuals(player: Player, character: Mode
 	trail.Parent = rootPart
 end
 
+local AURA_SCALE = 1.6
+local AURA_RATE_MULT = 1.45
+local AURA_LIGHT_RANGE = 18
+local AURA_LIGHT_BRIGHTNESS = 1.2
+
 --[[
-    Attaches a data-driven cosmetic Aura to the player character if equipped,
+    Attaches a dramatic data-driven cosmetic Aura to the player character if equipped,
     or cleanly removes any existing aura if auraId is "None".
 ]]
 function EquipmentService:_applyAura(character: Model, auraId: string): ()
@@ -606,14 +611,17 @@ function EquipmentService:_applyAura(character: Model, auraId: string): ()
 		return
 	end
 
-	-- 1. Full-Body Subtle Highlight Halo
+	local scale = AURA_SCALE
+	local rateMult = AURA_RATE_MULT
+
+	-- 1. Full-Body Subtle & Aesthetic Glow Highlight (Character mesh & clothes remain crisp)
 	if auraDef.HighlightFillColor and auraDef.HighlightOutlineColor then
 		local highlight = Instance.new("Highlight")
 		highlight.Name = "PlayerAuraHighlight"
 		highlight.FillColor = auraDef.HighlightFillColor
 		highlight.OutlineColor = auraDef.HighlightOutlineColor
-		highlight.FillTransparency = auraDef.HighlightFillTransparency or 0.92
-		highlight.OutlineTransparency = auraDef.HighlightOutlineTransparency or 0.45
+		highlight.FillTransparency = auraDef.HighlightFillTransparency or 0.88
+		highlight.OutlineTransparency = auraDef.HighlightOutlineTransparency or 0.20
 		highlight.DepthMode = Enum.HighlightDepthMode.Occluded
 		highlight.Adornee = character
 		highlight.Parent = character
@@ -625,108 +633,175 @@ function EquipmentService:_applyAura(character: Model, auraId: string): ()
 	torsoAttach.Position = Vector3.new(0, 0, 0)
 	torsoAttach.Parent = torso
 
-	-- 3. Core Plasma Particle Emitter
+	-- 3. Layer A: Inner Ascending Plasma Core (Soft fade-in flame pillar)
 	if auraDef.CoreParticleColor then
 		local corePlasma = Instance.new("ParticleEmitter")
 		corePlasma.Name = "PlayerAuraCore"
 		corePlasma.Texture = "rbxassetid://243098098"
 		corePlasma.Color = auraDef.CoreParticleColor
 		corePlasma.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0.0, 1.2),
-			NumberSequenceKeypoint.new(0.45, 2.8),
-			NumberSequenceKeypoint.new(1.0, 0.4),
+			NumberSequenceKeypoint.new(0.0, 1.2 * scale),
+			NumberSequenceKeypoint.new(0.4, 4.0 * scale),
+			NumberSequenceKeypoint.new(1.0, 0.8 * scale),
 		})
 		corePlasma.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0.0, 0.05),
-			NumberSequenceKeypoint.new(0.65, 0.25),
+			NumberSequenceKeypoint.new(0.0, 1.0),
+			NumberSequenceKeypoint.new(0.15, 0.15),
+			NumberSequenceKeypoint.new(0.65, 0.35),
 			NumberSequenceKeypoint.new(1.0, 1.0),
 		})
 		corePlasma.Lifetime = NumberRange.new(0.65, 1.05)
-		corePlasma.Rate = 50
-		corePlasma.Speed = NumberRange.new(3.0, 7.0)
-		corePlasma.SpreadAngle = Vector2.new(30, 30)
-		corePlasma.Acceleration = Vector3.new(0, 14, 0)
-		corePlasma.LightEmission = 1.0
+		corePlasma.Rate = math.floor(55 * rateMult)
+		corePlasma.Speed = NumberRange.new(3.5 * scale, 8.0 * scale)
+		corePlasma.SpreadAngle = Vector2.new(28, 28)
+		corePlasma.Acceleration = Vector3.new(0, 18 * scale, 0)
+		corePlasma.LightEmission = 0.4
 		corePlasma.LightInfluence = 0.0
 		corePlasma.Drag = 1.2
 		corePlasma.Rotation = NumberRange.new(-180, 180)
 		corePlasma.RotSpeed = NumberRange.new(-90, 90)
-		corePlasma.ZOffset = 0.6
+		corePlasma.ZOffset = 0.5
 		corePlasma.Enabled = true
 		corePlasma.Parent = torsoAttach
+
+		-- Layer B: Outer Dramatic Energy Plume Burst (Ethereal outer aura)
+		local auraBurst = Instance.new("ParticleEmitter")
+		auraBurst.Name = "PlayerAuraBurst"
+		auraBurst.Texture = "rbxassetid://243098098"
+		auraBurst.Color = auraDef.CoreParticleColor
+		auraBurst.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 2.0 * scale),
+			NumberSequenceKeypoint.new(0.5, 5.8 * scale),
+			NumberSequenceKeypoint.new(1.0, 1.4 * scale),
+		})
+		auraBurst.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 1.0),
+			NumberSequenceKeypoint.new(0.2, 0.35),
+			NumberSequenceKeypoint.new(0.6, 0.60),
+			NumberSequenceKeypoint.new(1.0, 1.0),
+		})
+		auraBurst.Lifetime = NumberRange.new(0.55, 0.95)
+		auraBurst.Rate = math.floor(40 * rateMult)
+		auraBurst.Speed = NumberRange.new(5.0 * scale, 13.0 * scale)
+		auraBurst.SpreadAngle = Vector2.new(45, 45)
+		auraBurst.Acceleration = Vector3.new(0, 24 * scale, 0)
+		auraBurst.LightEmission = 0.35
+		auraBurst.LightInfluence = 0.0
+		auraBurst.Drag = 1.4
+		auraBurst.Rotation = NumberRange.new(-180, 180)
+		auraBurst.RotSpeed = NumberRange.new(-140, 140)
+		auraBurst.ZOffset = 0.8
+		auraBurst.Enabled = true
+		auraBurst.Parent = torsoAttach
 	end
 
-	-- 4. Sparks Particle Emitter
+	-- 4. Layer C: Orbiting Electric Sparks & Stellar Discharge (360-degree sparkling burst)
 	if auraDef.SparksParticleColor then
 		local sparks = Instance.new("ParticleEmitter")
 		sparks.Name = "PlayerAuraSparks"
 		sparks.Texture = "rbxassetid://6034177478"
 		sparks.Color = auraDef.SparksParticleColor
 		sparks.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0.0, 0.5),
-			NumberSequenceKeypoint.new(0.6, 0.35),
+			NumberSequenceKeypoint.new(0.0, 0.75 * scale),
+			NumberSequenceKeypoint.new(0.55, 0.45 * scale),
 			NumberSequenceKeypoint.new(1.0, 0.0),
 		})
 		sparks.Transparency = NumberSequence.new({
 			NumberSequenceKeypoint.new(0.0, 0.0),
-			NumberSequenceKeypoint.new(0.8, 0.15),
+			NumberSequenceKeypoint.new(0.75, 0.15),
 			NumberSequenceKeypoint.new(1.0, 1.0),
 		})
-		sparks.Lifetime = NumberRange.new(1.0, 1.8)
-		sparks.Rate = 32
-		sparks.Speed = NumberRange.new(4.0, 11.0)
-		sparks.SpreadAngle = Vector2.new(40, 40)
-		sparks.Acceleration = Vector3.new(0, 18, 0)
+		sparks.Lifetime = NumberRange.new(0.85, 1.55)
+		sparks.Rate = math.floor(45 * rateMult)
+		sparks.Speed = NumberRange.new(7.0 * scale, 17.0 * scale)
+		sparks.SpreadAngle = Vector2.new(180, 180)
+		sparks.Acceleration = Vector3.new(0, 22 * scale, 0)
 		sparks.LightEmission = 1.0
 		sparks.LightInfluence = 0.0
-		sparks.Drag = 0.6
+		sparks.Drag = 0.8
 		sparks.Rotation = NumberRange.new(-180, 180)
-		sparks.RotSpeed = NumberRange.new(-120, 120)
-		sparks.ZOffset = 0.8
+		sparks.RotSpeed = NumberRange.new(-220, 220)
+		sparks.ZOffset = 1.0
 		sparks.Enabled = true
 		sparks.Parent = torsoAttach
 	end
 
-	-- 5. Ground Energy Swirls
-	if auraDef.GroundParticleColor then
-		local groundAttach = Instance.new("Attachment")
-		groundAttach.Name = "PlayerAuraGround"
-		groundAttach.Position = Vector3.new(0, -2.4, 0)
-		groundAttach.Parent = rootPart
+	-- 5. Ground Foot Vortex & Radiating Shockwave Rings
+	local groundAttach = Instance.new("Attachment")
+	groundAttach.Name = "PlayerAuraGround"
+	groundAttach.Position = Vector3.new(0, -2.6, 0)
+	groundAttach.Parent = rootPart
 
+	-- Layer D: Expanding Ground Plasma Vortex Rings
+	if auraDef.GroundParticleColor then
 		local groundEnergy = Instance.new("ParticleEmitter")
 		groundEnergy.Name = "PlayerAuraGroundEnergy"
 		groundEnergy.Texture = "rbxassetid://243098098"
 		groundEnergy.Color = auraDef.GroundParticleColor
 		groundEnergy.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0.0, 0.6),
-			NumberSequenceKeypoint.new(0.5, 2.0),
-			NumberSequenceKeypoint.new(1.0, 0.2),
+			NumberSequenceKeypoint.new(0.0, 1.2 * scale),
+			NumberSequenceKeypoint.new(0.45, 4.2 * scale),
+			NumberSequenceKeypoint.new(1.0, 0.4 * scale),
 		})
 		groundEnergy.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0.0, 0.1),
-			NumberSequenceKeypoint.new(0.7, 0.4),
+			NumberSequenceKeypoint.new(0.0, 1.0),
+			NumberSequenceKeypoint.new(0.15, 0.1),
+			NumberSequenceKeypoint.new(0.65, 0.45),
 			NumberSequenceKeypoint.new(1.0, 1.0),
 		})
-		groundEnergy.Lifetime = NumberRange.new(0.5, 0.8)
-		groundEnergy.Rate = 25
-		groundEnergy.Speed = NumberRange.new(1.5, 4.0)
-		groundEnergy.SpreadAngle = Vector2.new(45, 45)
-		groundEnergy.Acceleration = Vector3.new(0, 10, 0)
-		groundEnergy.LightEmission = 1.0
+		groundEnergy.Lifetime = NumberRange.new(0.55, 0.9)
+		groundEnergy.Rate = math.floor(35 * rateMult)
+		groundEnergy.Speed = NumberRange.new(2.5 * scale, 6.5 * scale)
+		groundEnergy.SpreadAngle = Vector2.new(90, 90)
+		groundEnergy.Acceleration = Vector3.new(0, 12 * scale, 0)
+		groundEnergy.LightEmission = 0.4
 		groundEnergy.LightInfluence = 0.0
 		groundEnergy.Drag = 1.0
+		groundEnergy.Rotation = NumberRange.new(-180, 180)
+		groundEnergy.RotSpeed = NumberRange.new(-110, 110)
+		groundEnergy.ZOffset = 0.2
 		groundEnergy.Enabled = true
 		groundEnergy.Parent = groundAttach
 	end
 
-	-- 6. Ambient Radiant PointLight
+	-- Layer E: Rising Ground Embers
+	if auraDef.SparksParticleColor then
+		local groundEmbers = Instance.new("ParticleEmitter")
+		groundEmbers.Name = "PlayerAuraGroundEmbers"
+		groundEmbers.Texture = "rbxassetid://6034177478"
+		groundEmbers.Color = auraDef.SparksParticleColor
+		groundEmbers.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.5 * scale),
+			NumberSequenceKeypoint.new(0.65, 0.3 * scale),
+			NumberSequenceKeypoint.new(1.0, 0.0),
+		})
+		groundEmbers.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.0),
+			NumberSequenceKeypoint.new(0.75, 0.2),
+			NumberSequenceKeypoint.new(1.0, 1.0),
+		})
+		groundEmbers.Lifetime = NumberRange.new(0.8, 1.4)
+		groundEmbers.Rate = math.floor(25 * rateMult)
+		groundEmbers.Speed = NumberRange.new(4.0 * scale, 9.5 * scale)
+		groundEmbers.SpreadAngle = Vector2.new(50, 50)
+		groundEmbers.Acceleration = Vector3.new(0, 20 * scale, 0)
+		groundEmbers.LightEmission = 1.0
+		groundEmbers.LightInfluence = 0.0
+		groundEmbers.Drag = 0.6
+		groundEmbers.Rotation = NumberRange.new(-180, 180)
+		groundEmbers.RotSpeed = NumberRange.new(-180, 180)
+		groundEmbers.ZOffset = 0.3
+		groundEmbers.Enabled = true
+		groundEmbers.Parent = groundAttach
+	end
+
+	-- 6. Ambient Radiant PointLight (Soft cinematic illumination)
 	if auraDef.LightColor then
 		local light = Instance.new("PointLight")
 		light.Name = "PlayerAuraLight"
 		light.Color = auraDef.LightColor
-		light.Range = auraDef.LightRange or 20
-		light.Brightness = auraDef.LightBrightness or 2.6
+		light.Range = auraDef.LightRange or AURA_LIGHT_RANGE
+		light.Brightness = auraDef.LightBrightness or AURA_LIGHT_BRIGHTNESS
 		light.Shadows = false
 		light.Parent = rootPart
 	end
