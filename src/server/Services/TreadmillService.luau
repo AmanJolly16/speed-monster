@@ -305,6 +305,8 @@ function TreadmillService:MountPlayer(player: Player, treadmillId: string): { su
 	if profile.Rebirths < config.RequiredRebirths then
 		return {
 			success = false,
+			notEnoughRebirths = true,
+			requiredRebirths = config.RequiredRebirths,
 			message = `Requires {config.RequiredRebirths} Rebirths to use {config.DisplayName}! (You have {profile.Rebirths})`,
 		}
 	end

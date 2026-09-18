@@ -28,7 +28,8 @@ local RaceConfig = {
 	COUNTDOWN_DURATION_SECONDS = 5, -- 5 seconds pre-race starting grid freeze
 	RACE_MAX_DURATION_SECONDS = 30, -- 30 seconds maximum race duration
 	PODIUM_DURATION_SECONDS = 5, -- 5 seconds celebration winners podium screen
-	MIN_PARTICIPANTS = 1, -- Minimum participants required to begin
+	MIN_PARTICIPANTS = 2, -- Minimum participants required to begin (default: 2 players)
+	ALLOW_SOLO_RACE = false, -- Toggle this flag to true in Studio to test racing solo with 1 player!
 	MAX_FINISHERS = 3, -- Race finishes early when top 3 cross the finish line
 
 	-- Rewards Matrix

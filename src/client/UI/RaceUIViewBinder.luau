@@ -92,6 +92,11 @@ function RaceUIViewBinder:Init(): ()
 		print("[RaceUIViewBinder] Received RaceEnded")
 		self:_onRaceEnded()
 	end)
+
+	self._raceController.RaceCancelled:Connect(function(duration: number, mapName: string, wasJoined: boolean)
+		print(`[RaceUIViewBinder] Received RaceCancelled: {duration}s, map: {mapName}, wasJoined: {wasJoined}`)
+		self:_onRaceCancelled(duration, mapName, wasJoined)
+	end)
 end
 
 function RaceUIViewBinder:Start(): ()
@@ -382,6 +387,40 @@ function RaceUIViewBinder:_onRaceEnded(): ()
 	if self._raceMapAndJoin then
 		self._raceMapAndJoin.Visible = false
 	end
+end
+
+-- 6. Race Cancelled (Only 1 player joined / not enough participants)
+function RaceUIViewBinder:_onRaceCancelled(duration: number, mapName: string, wasJoined: boolean): ()
+	self:_attemptBind()
+	self:_cancelCountdownThread()
+	self:_cancelSpectatorThread()
+	self:_cleanupCenterCountdown()
+
+	-- Hide invite popup
+	if self._raceMapAndJoin then
+		self._raceMapAndJoin.Visible = false
+	end
+
+	-- Show "No one else joined" in the top text box
+	if self._raceTimerAndProgress then
+		self._raceTimerAndProgress.Visible = true
+	end
+	if self._raceInProgress then
+		self._raceInProgress.Visible = false
+	end
+	if self._raceTimer then
+		self._raceTimer.Visible = true
+		self._raceTimer.Text = "No one else joined"
+	end
+
+	-- Auto-hide text box after 3 seconds if not replaced by next state
+	task.delay(duration or 3, function()
+		if self._raceController:GetCurrentState() == "Cancelled" then
+			if self._raceTimerAndProgress then
+				self._raceTimerAndProgress.Visible = false
+			end
+		end
+	end)
 end
 
 -- Procedural Center-Screen Countdown for Racers (5 -> 4 -> 3 -> 2 -> 1 -> GO! -> Deleted)

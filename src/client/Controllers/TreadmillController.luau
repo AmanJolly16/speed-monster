@@ -25,6 +25,7 @@ local Workspace = game:GetService("Workspace")
 local AFKRemotes = require(ReplicatedStorage.Shared.Utility.Network.AFKRemotes)
 local MathUtil = require(ReplicatedStorage.Shared.Utility.MathUtil)
 local SoundUtil = require(ReplicatedStorage.Shared.Utility.SoundUtil)
+local TreadmillConfig = require(ReplicatedStorage.Shared.Config.TreadmillConfig)
 local WorldRemotes = require(ReplicatedStorage.Shared.Utility.Network.WorldRemotes)
 local Signal = require(ReplicatedStorage.Shared.Utility.Signal)
 
@@ -51,6 +52,9 @@ function TreadmillController.new(dataController: any, settingsController: any?, 
 	self._activeToastGui = nil :: GuiObject?
 	self._lastInteractedBelt = nil :: BasePart?
 	self._mountDebounce = 0
+	self._errorPopupTween = nil :: Tween?
+	self._errorScaleTween = nil :: Tween?
+	self._errorPopupToken = 0
 	self._connections = {} :: { RBXScriptConnection }
 
 	self.Mounted = Signal.new() :: Signal.Signal<string>
@@ -175,6 +179,15 @@ function TreadmillController:Start(): ()
 	task.spawn(function()
 		self:_checkAutoResumeOnJoin()
 	end)
+
+	-- 6. Ensure TreadmillErrorPopUp TextLabel starts hidden
+	task.spawn(function()
+		local label = self:_getTreadmillErrorLabel()
+		if label then
+			label.Visible = false
+			label.TextTransparency = 1
+		end
+	end)
 end
 
 --[[
@@ -288,6 +301,17 @@ function TreadmillController:_attemptMount(beltPart: BasePart): ()
 		treadmillId = parent and (parent:GetAttribute("TreadmillId") or parent.Name) or beltPart.Name
 	end
 
+	-- Instant client pre-check if profile & config available
+	local treadmillDef = TreadmillConfig.getTreadmillConfig(treadmillId)
+	if treadmillDef and not treadmillDef.IsRobux and treadmillDef.RequiredRebirths > 0 then
+		local profile = self._dataController and self._dataController:GetProfile()
+		if profile and profile.Rebirths and profile.Rebirths < treadmillDef.RequiredRebirths then
+			print(`[TreadmillController] Client pre-check: Not enough rebirths for '{treadmillId}' ({profile.Rebirths}/{treadmillDef.RequiredRebirths}). Showing TreadmillErrorPopUp.`)
+			self:_showTreadmillErrorPopup()
+			return
+		end
+	end
+
 	print(`[TreadmillController] Attempting to mount treadmill '{treadmillId}'...`)
 
 	task.spawn(function()
@@ -303,8 +327,9 @@ function TreadmillController:_attemptMount(beltPart: BasePart): ()
 			local isRobux = response.isRobux == true
 			local targetId = response.devProductId
 
-			-- Open purchase modal directly
-			if isRobux and targetId and targetId > 0 then
+			if response.notEnoughRebirths == true or (response.message and string.find(string.lower(response.message), "rebirth")) then
+				self:_showTreadmillErrorPopup()
+			elseif isRobux and targetId and targetId > 0 then
 				task.spawn(function()
 					print(`[TreadmillController] Opening purchase prompt for Robux treadmill '{treadmillId}' (ID: {targetId})...`)
 					if self._monetizationController then
@@ -629,7 +654,150 @@ function TreadmillController:_showColorfulToast(toast: ColorfulToastConfig): ()
 	end)
 end
 
+--[[
+    Locates the TreadmillErrorPopUp TextLabel inside PlayerGui.PopUpPerStep.TreadmillErrorPopUp.
+]]
+function TreadmillController:_getTreadmillErrorLabel(): TextLabel?
+	local playerGui = localPlayer:FindFirstChild("PlayerGui") or localPlayer:WaitForChild("PlayerGui", 5) :: PlayerGui?
+	if not playerGui then
+		return nil
+	end
+
+	local popUpPerStep = playerGui:FindFirstChild("PopUpPerStep") :: ScreenGui?
+	if not popUpPerStep then
+		popUpPerStep = playerGui:WaitForChild("PopUpPerStep", 3) :: ScreenGui?
+	end
+	if not popUpPerStep then
+		return nil
+	end
+
+	local errorFrame = popUpPerStep:FindFirstChild("TreadmillErrorPopUp") :: Frame?
+	if not errorFrame then
+		local found = popUpPerStep:FindFirstChild("TreadmillErrorPopUp", true)
+		if found and found:IsA("GuiObject") then
+			if found:IsA("TextLabel") then
+				return found :: TextLabel
+			end
+			errorFrame = found :: Frame
+		end
+	end
+
+	if errorFrame then
+		local textLabel = errorFrame:FindFirstChild("TreadmillErrorPopUp") :: TextLabel?
+		if textLabel and textLabel:IsA("TextLabel") then
+			return textLabel
+		end
+		return errorFrame:FindFirstChildWhichIsA("TextLabel")
+	end
+
+	return nil
+end
+
+--[[
+    Displays the TreadmillErrorPopUp TextLabel on screen with a punchy spring pop-in
+    and smoothly fades it away over 2 seconds.
+]]
+function TreadmillController:_showTreadmillErrorPopup(): ()
+	local label = self:_getTreadmillErrorLabel()
+	if not label then
+		warn("[TreadmillController] TreadmillErrorPopUp TextLabel not found in PlayerGui.PopUpPerStep.TreadmillErrorPopUp")
+		return
+	end
+
+	-- Cancel any in-flight fade and scale tweens
+	if self._errorPopupTween then
+		self._errorPopupTween:Cancel()
+		self._errorPopupTween = nil
+	end
+	if self._errorScaleTween then
+		self._errorScaleTween:Cancel()
+		self._errorScaleTween = nil
+	end
+
+	self._errorPopupToken = (self._errorPopupToken or 0) + 1
+	local currentToken = self._errorPopupToken
+
+	-- Ensure parent Frame is visible (visible by default in Studio)
+	if label.Parent and label.Parent:IsA("GuiObject") then
+		(label.Parent :: GuiObject).Visible = true
+	end
+
+	-- Retrieve or attach UIScale for the punchy spring pop-in animation
+	local uiScale = label:FindFirstChildOfClass("UIScale")
+	if not uiScale then
+		uiScale = Instance.new("UIScale")
+		uiScale.Name = "TreadmillErrorScale"
+		uiScale.Parent = label
+	end
+
+	-- Start at scale 0.5 and full opacity
+	uiScale.Scale = 0.5
+	label.Visible = true
+	label.TextTransparency = 0
+
+	local stroke = label:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		stroke.Transparency = 0
+	end
+	if label.TextStrokeTransparency < 1 then
+		label.TextStrokeTransparency = 0
+	end
+
+	-- Phase 1: Punchy Spring Pop-In (Scale 0.5 -> 1.0 with Back easing)
+	local popTween = TweenService:Create(uiScale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Scale = 1.0,
+	})
+	self._errorScaleTween = popTween
+	popTween:Play()
+
+	-- Optional subtle audio feedback
+	SoundUtil.playSound("ClickOnUi", 0.6, 0.9)
+
+	-- Phase 2: Smoothly fade away over 2 seconds
+	local tweenInfo = TweenInfo.new(2.0, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	local goals: { [string]: any } = {
+		TextTransparency = 1,
+	}
+	if label.TextStrokeTransparency < 1 then
+		goals.TextStrokeTransparency = 1
+	end
+
+	if stroke then
+		local strokeTween = TweenService:Create(stroke, tweenInfo, { Transparency = 1 })
+		strokeTween:Play()
+	end
+
+	local fadeTween = TweenService:Create(label, tweenInfo, goals)
+	self._errorPopupTween = fadeTween
+	fadeTween:Play()
+
+	fadeTween.Completed:Once(function(state)
+		if self._errorPopupToken == currentToken and state == Enum.PlaybackState.Completed then
+			label.Visible = false
+			label.TextTransparency = 1
+			uiScale.Scale = 1.0
+			if stroke then
+				stroke.Transparency = 1
+			end
+			if self._errorPopupTween == fadeTween then
+				self._errorPopupTween = nil
+			end
+			if self._errorScaleTween == popTween then
+				self._errorScaleTween = nil
+			end
+		end
+	end)
+end
+
 function TreadmillController:Destroy(): ()
+	if self._errorPopupTween then
+		self._errorPopupTween:Cancel()
+		self._errorPopupTween = nil
+	end
+	if self._errorScaleTween then
+		self._errorScaleTween:Cancel()
+		self._errorScaleTween = nil
+	end
 	for _, conn in self._connections do
 		conn:Disconnect()
 	end

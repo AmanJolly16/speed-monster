@@ -34,6 +34,7 @@ function RaceController.new()
 	self.InviteStarted = Signal.new() :: Signal.Signal<number, string> -- (duration, mapName)
 	self.CountdownStarted = Signal.new() :: Signal.Signal<number, string> -- (duration, mapName)
 	self.RaceStarted = Signal.new() :: Signal.Signal<number, string> -- (duration, mapName)
+	self.RaceCancelled = Signal.new() :: Signal.Signal<number, string, boolean> -- (duration, mapName, wasJoined)
 	self.RaceEnded = Signal.new() :: Signal.Signal<()>
 	self.PodiumReceived = Signal.new() :: Signal.Signal<{ PodiumEntry }, string> -- (podium, mapName)
 
@@ -106,6 +107,11 @@ function RaceController:_handleStatePayload(payload: any): ()
 		self.CountdownStarted:Fire(duration, mapName)
 	elseif state == "ActiveRace" then
 		self.RaceStarted:Fire(duration, mapName)
+	elseif state == "Cancelled" then
+		local wasJoined = self._isJoined
+		self._isJoined = false
+		self.RaceEnded:Fire()
+		self.RaceCancelled:Fire(duration, mapName, wasJoined)
 	elseif state == "Ended" then
 		self._isJoined = false
 		self.RaceEnded:Fire()
@@ -138,6 +144,7 @@ function RaceController:Destroy(): ()
 	self.InviteStarted:Destroy()
 	self.CountdownStarted:Destroy()
 	self.RaceStarted:Destroy()
+	self.RaceCancelled:Destroy()
 	self.RaceEnded:Destroy()
 	self.PodiumReceived:Destroy()
 end

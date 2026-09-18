@@ -284,7 +284,7 @@ function HUDViewBinder:_setupResponsiveScaling(): ()
 		local bottomTargetScale = 1.0
 
 		if isPhone then
-			rightTargetScale = 1.20 -- 20% bigger on mobile phones for right panel
+			rightTargetScale = 1.17 -- 17% bigger on mobile phones for right panel
 			leftTargetScale = 1.06 -- 6% bigger for left panel
 			bottomTargetScale = 1.08 -- 8% bigger for bottom / level panel on phones
 		else

@@ -32,7 +32,7 @@ export type PodiumResult = {
 	Gems: number,
 }
 
-type RaceState = "Idle" | "Invite" | "Countdown" | "ActiveRace" | "Podium" | "Ended"
+type RaceState = "Idle" | "Invite" | "Countdown" | "ActiveRace" | "Podium" | "Ended" | "Cancelled"
 
 local CHECKERED_TEXTURE_ID = "rbxassetid://9068037389" -- Black & white checkered pattern
 
@@ -222,9 +222,18 @@ function RaceService:_runRaceCycle(): ()
 
 	print(`[RaceService] Invite phase ended. Active racers count: {#activeRacers}`)
 
-	if #activeRacers < RaceConfig.MIN_PARTICIPANTS then
-		print("[RaceService] No participants joined this race cycle. Returning to Idle.")
+	local minRequired = if RaceConfig.ALLOW_SOLO_RACE then 1 else (RaceConfig.MIN_PARTICIPANTS or 2)
+
+	if #activeRacers < minRequired then
+		print(`[RaceService] Insufficient participants ({#activeRacers}/{minRequired}). Race cancelled.`)
 		self:_resetAllMapBarriers()
+
+		-- If at least 1 player joined, broadcast Cancelled state so they see "No one else joined" for 3 seconds
+		if #activeRacers > 0 then
+			self:_broadcastState("Cancelled", 3, mapInfo.Name, mapInfo.Id)
+			task.wait(3)
+		end
+
 		return
 	end
 
