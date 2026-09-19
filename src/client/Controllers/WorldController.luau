@@ -86,6 +86,8 @@ function WorldController.new(dataController: any, zoneController: any?)
 	self._portalTargets = {} :: { PortalTarget }
 	self._registeredPortalParts = {} :: { [BasePart]: boolean }
 	self._touchDebounces = {} :: { [string]: number }
+	self._groupPromptCooldown = {} :: { [string]: number }
+	self._inChestArea = {} :: { [string]: boolean }
 	self._portalDebounces = {} :: { [string]: number }
 	self._lastToastTime = {} :: { [string]: number }
 	self._isPromptingGroup = false
@@ -616,7 +618,11 @@ function WorldController:_setupChest(rewardPart: BasePart, chestDef: ChestConfig
 				return
 			end
 
-			self:_onPlayerSteppedOnChest(chestDef)
+			local chestId = chestDef.Id
+			if not self._inChestArea[chestId] then
+				self._inChestArea[chestId] = true
+				self:_onPlayerSteppedOnChest(chestDef)
+			end
 		end)
 	)
 end
@@ -638,20 +644,28 @@ function WorldController:_checkProximityToChests(): ()
 	local pos = rootPart.Position
 	for _, target in ipairs(self._chestTargets) do
 		if target.Part and target.Part.Parent then
-			if isNearPart(pos, target.Part, 4) then
-				self:_onPlayerSteppedOnChest(target.ChestDef)
+			local chestId = target.ChestDef.Id
+			local isNear = isNearPart(pos, target.Part, 4)
+
+			if isNear then
+				if not self._inChestArea[chestId] then
+					self._inChestArea[chestId] = true
+					self:_onPlayerSteppedOnChest(target.ChestDef)
+				end
+			else
+				self._inChestArea[chestId] = false
 			end
 		end
 	end
 end
 
 --[[
-    Handles player stepping into a chest area with a 2.5s debounce.
+    Handles player stepping into a chest area with a debounce and natural exit gate.
 ]]
 function WorldController:_onPlayerSteppedOnChest(chestDef: ChestConfig.ChestDefinition): ()
 	local now = os.clock()
 	local lastTrigger = self._touchDebounces[chestDef.Id] or 0
-	if (now - lastTrigger) < 2.5 then
+	if (now - lastTrigger) < 2.0 then
 		return
 	end
 	self._touchDebounces[chestDef.Id] = now
@@ -662,6 +676,12 @@ function WorldController:_onPlayerSteppedOnChest(chestDef: ChestConfig.ChestDefi
 			if self._isPromptingGroup then
 				return
 			end
+
+			local lastGroupPrompt = self._groupPromptCooldown[chestDef.Id] or 0
+			if (now - lastGroupPrompt) < 30.0 then
+				return
+			end
+			self._groupPromptCooldown[chestDef.Id] = now
 			self._isPromptingGroup = true
 
 			task.spawn(function()
@@ -676,6 +696,7 @@ function WorldController:_onPlayerSteppedOnChest(chestDef: ChestConfig.ChestDefi
 						or result == Enum.GroupMembershipStatus.AlreadyMember
 					then
 						localPlayer:SetAttribute("IsGroupMember", true)
+						task.wait(0.3)
 						self:_sendClaimRequest(chestDef)
 					end
 				end
@@ -721,26 +742,8 @@ function WorldController:_sendClaimRequest(chestDef: ChestConfig.ChestDefinition
 
 				StepFeedbackViewBinder.showCooldownFeedback(timeRemaining or 0)
 			end
-		elseif result.reason == "NOT_IN_GROUP" and chestDef.GroupId then
-			if not self._isPromptingGroup and not isGroupMember(chestDef.GroupId) then
-				self._isPromptingGroup = true
-				task.spawn(function()
-					local success, res = pcall(function()
-						return GroupService:PromptJoinAsync(chestDef.GroupId :: number)
-					end)
-					self._isPromptingGroup = false
-					if
-						success
-						and (
-							res == Enum.GroupMembershipStatus.Joined
-							or res == Enum.GroupMembershipStatus.AlreadyMember
-						)
-					then
-						localPlayer:SetAttribute("IsGroupMember", true)
-						self:_sendClaimRequest(chestDef)
-					end
-				end)
-			end
+		elseif result.reason == "NOT_IN_GROUP" then
+			print(`[WorldController] Group requirement not met for chest '{chestDef.DisplayName}'`)
 		end
 	end)
 end

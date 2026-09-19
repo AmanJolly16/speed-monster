@@ -239,14 +239,32 @@ function ChestService:ClaimChest(player: Player, chestId: string, rewardAreaPart
 
 	-- 1. Check Group Requirement (Main Map Chest)
 	if chestDef.RequireGroup and chestDef.GroupId then
+		local groupId = chestDef.GroupId :: number
 		local inGroup = false
+
 		if player:GetAttribute("IsGroupMember") == true then
 			inGroup = true
 		else
 			local success, _ = pcall(function()
-				inGroup = player:GetRankInGroup(chestDef.GroupId :: number) > 0 or player:IsInGroup(chestDef.GroupId :: number)
+				inGroup = player:GetRankInGroup(groupId) > 0 or player:IsInGroup(groupId)
 			end)
-			if success and inGroup then
+
+			-- Live fallback using GroupService:GetGroupsAsync to bypass stale Player:IsInGroup cache
+			if not inGroup then
+				local gsSuccess, groups = pcall(function()
+					return GroupService:GetGroupsAsync(player.UserId)
+				end)
+				if gsSuccess and typeof(groups) == "table" then
+					for _, grp in ipairs(groups) do
+						if grp.Id == groupId then
+							inGroup = true
+							break
+						end
+					end
+				end
+			end
+
+			if inGroup then
 				player:SetAttribute("IsGroupMember", true)
 			end
 		end

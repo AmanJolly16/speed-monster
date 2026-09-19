@@ -106,7 +106,7 @@ local TREADMILL_CATALOG: { [string]: TreadmillDefinition } = {
 	},
 	["MagentaTreadmillRobux"] = {
 		Id = "MagentaTreadmillRobux",
-		DisplayName = "Purple Treadmill",
+		DisplayName = "Plasma Treadmill",
 		Aliases = {
 			"MagentaTreadmillRobux",
 			"Magenta Treadmill",

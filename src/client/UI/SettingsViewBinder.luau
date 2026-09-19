@@ -712,6 +712,7 @@ function SettingsViewBinder:_onRedeemCodeSubmitted(): ()
 				)
 			then
 				localPlayer:SetAttribute("IsGroupMember", true)
+				task.wait(0.3)
 				self:_submitCodeToServer(cleanText)
 			end
 		end)
@@ -737,25 +738,6 @@ function SettingsViewBinder:_submitCodeToServer(cleanText: string): ()
 			self:_showFeedbackToast(message or "Code redeemed!", Color3.fromRGB(46, 204, 113))
 		elseif reason == "NOT_IN_GROUP" then
 			self:_showFeedbackToast("Join our group to redeem codes!", Color3.fromRGB(241, 196, 15))
-			if not self._isPromptingGroup then
-				self._isPromptingGroup = true
-				task.spawn(function()
-					local pSuccess, result = pcall(function()
-						return GroupService:PromptJoinAsync(GameConfig.GROUP_ID)
-					end)
-					self._isPromptingGroup = false
-					if
-						pSuccess
-						and (
-							result == Enum.GroupMembershipStatus.Joined
-							or result == Enum.GroupMembershipStatus.AlreadyMember
-						)
-					then
-						localPlayer:SetAttribute("IsGroupMember", true)
-						self:_submitCodeToServer(cleanText)
-					end
-				end)
-			end
 		else
 			SoundUtil.playSound("ClickOnUi", 0.6)
 			self:_showFeedbackToast(message or "Failed to redeem code.", Color3.fromRGB(231, 76, 60))

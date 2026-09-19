@@ -6,6 +6,7 @@
     Speed, Gems, Rebirths, and Fortune Wheel Spins.
 ]]
 
+local GroupService = game:GetService("GroupService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CodeConfig = require(ReplicatedStorage.Shared.Config.CodeConfig)
@@ -71,7 +72,23 @@ function CodeService:RedeemCode(player: Player, rawCode: string): { success: boo
 		local success, _ = pcall(function()
 			inGroup = player:GetRankInGroup(GameConfig.GROUP_ID) > 0 or player:IsInGroup(GameConfig.GROUP_ID)
 		end)
-		if success and inGroup then
+
+		-- Live fallback using GroupService:GetGroupsAsync to bypass stale Player:IsInGroup cache
+		if not inGroup then
+			local gsSuccess, groups = pcall(function()
+				return GroupService:GetGroupsAsync(player.UserId)
+			end)
+			if gsSuccess and typeof(groups) == "table" then
+				for _, grp in ipairs(groups) do
+					if grp.Id == GameConfig.GROUP_ID then
+						inGroup = true
+						break
+					end
+				end
+			end
+		end
+
+		if inGroup then
 			player:SetAttribute("IsGroupMember", true)
 		end
 	end
