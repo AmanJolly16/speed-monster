@@ -61,6 +61,43 @@ local function distanceToSegment(point: Vector3, segA: Vector3, segB: Vector3): 
 	return (point - closest).Magnitude
 end
 
+local function isCharacterOrDescendant(inst: Instance?): boolean
+	local cur: Instance? = inst
+	while cur and cur ~= Workspace and cur ~= game do
+		if cur:IsA("Model") then
+			if cur:FindFirstChildOfClass("Humanoid") ~= nil or Players:GetPlayerFromCharacter(cur) ~= nil then
+				return true
+			end
+		end
+		if cur:IsA("Accessory") or cur:IsA("Tool") then
+			return true
+		end
+		cur = cur.Parent
+	end
+	return false
+end
+
+local function isPotentialRamp(name: string): boolean
+	return string.find(name, "ramp") ~= nil or string.find(name, "speedramp") ~= nil
+end
+
+local function isPotentialHoop(name: string): boolean
+	if string.find(name, "aerialhoop") or string.find(name, "aerial_hoop") then
+		return true
+	end
+	if string.find(name, "hoop") then
+		return true
+	end
+	-- For ring/torus, avoid partial substring matching on English words (e.g. spring, string, during, earring)
+	if name == "ring" or name:match("^ring[%s_%-]?%d*$") or name:match("[%s_%-]ring[%s_%-]?%d*$") or name:match("aerial_ring") or name:match("speedring") or name:match("speed_ring") then
+		return true
+	end
+	if name == "torus" or name:match("^torus[%s_%-]?%d*$") or name:match("[%s_%-]torus[%s_%-]?%d*$") then
+		return true
+	end
+	return false
+end
+
 local function extractHoopColor(inst: Instance, primaryPart: BasePart?): Color3
 	local _, themeColor = WorldConfig.getHoopBaseRewardAndTheme(inst, primaryPart)
 	return themeColor
@@ -233,12 +270,16 @@ function RampAndHoopController:Start(): ()
 end
 
 function RampAndHoopController:_handleTaggedInstance(inst: Instance, category: "Ramp" | "Hoop"): ()
+	if isCharacterOrDescendant(inst) then
+		return
+	end
+
 	if category == "Ramp" then
 		if inst:IsA("BasePart") then
 			self:_setupRamp(inst)
 		elseif inst:IsA("Model") or inst:IsA("Folder") then
 			for _, desc in inst:GetDescendants() do
-				if desc:IsA("BasePart") then
+				if desc:IsA("BasePart") and not isCharacterOrDescendant(desc) then
 					self:_setupRamp(desc)
 				end
 			end
@@ -255,55 +296,62 @@ function RampAndHoopController:_scanWorkspaceForRampsAndHoops(): ()
 end
 
 function RampAndHoopController:_checkInstanceForRampOrHoop(inst: Instance): ()
+	if isCharacterOrDescendant(inst) then
+		return
+	end
+
 	if inst:IsA("Model") then
 		local name = string.lower(inst.Name)
-		if string.find(name, "ramp") or string.find(name, "speedramp") then
+		if isPotentialRamp(name) then
 			for _, desc in inst:GetDescendants() do
-				if desc:IsA("BasePart") then
+				if desc:IsA("BasePart") and not isCharacterOrDescendant(desc) then
 					self:_setupRamp(desc)
 				end
 			end
-		elseif string.find(name, "hoop") or string.find(name, "aerialhoop") or string.find(name, "ring") or string.find(name, "torus") then
+		elseif isPotentialHoop(name) then
 			self:_setupHoop(inst)
 		end
 	elseif inst:IsA("Folder") then
 		local name = string.lower(inst.Name)
-		if string.find(name, "ramp") or string.find(name, "speedramp") then
+		if isPotentialRamp(name) then
 			for _, desc in inst:GetDescendants() do
-				if desc:IsA("BasePart") then
+				if desc:IsA("BasePart") and not isCharacterOrDescendant(desc) then
 					self:_setupRamp(desc)
 				end
 			end
-		elseif string.find(name, "hoop") or string.find(name, "aerialhoop") or string.find(name, "ring") or string.find(name, "torus") then
+		elseif isPotentialHoop(name) then
 			for _, child in inst:GetChildren() do
-				if child:IsA("Model") or child:IsA("BasePart") then
+				if (child:IsA("Model") or child:IsA("BasePart")) and not isCharacterOrDescendant(child) then
 					self:_setupHoop(child)
 				end
 			end
 		end
 	elseif inst:IsA("BasePart") then
 		local parent = inst.Parent
-		if parent and parent:IsA("Model") then
+		if parent and parent:IsA("Model") and not isCharacterOrDescendant(parent) then
 			local parentName = string.lower(parent.Name)
-			if string.find(parentName, "hoop") or string.find(parentName, "ring") or string.find(parentName, "torus") then
+			if isPotentialHoop(parentName) then
 				self:_setupHoop(parent)
 				return
-			elseif string.find(parentName, "ramp") then
+			elseif isPotentialRamp(parentName) then
 				self:_setupRamp(inst)
 				return
 			end
 		end
 
 		local name = string.lower(inst.Name)
-		if string.find(name, "ramp") then
+		if isPotentialRamp(name) then
 			self:_setupRamp(inst)
-		elseif string.find(name, "hoop") or string.find(name, "ring") or string.find(name, "torus") then
+		elseif isPotentialHoop(name) then
 			self:_setupHoop(inst)
 		end
 	end
 end
 
 function RampAndHoopController:_setupRamp(ramp: Instance): ()
+	if isCharacterOrDescendant(ramp) then
+		return
+	end
 	if not ramp:IsA("BasePart") or self._registeredRamps[ramp] then
 		return
 	end
@@ -407,6 +455,9 @@ function RampAndHoopController:_triggerRampLaunch(ramp: BasePart, rootPart: Base
 end
 
 function RampAndHoopController:_setupHoop(inst: Instance): ()
+	if isCharacterOrDescendant(inst) then
+		return
+	end
 	if self._registeredHoops[inst] then
 		return
 	end

@@ -53,6 +53,25 @@ pcall(function()
 	end
 end)
 
+local AUTHORIZED_ADMIN_USERNAMES = {
+	["hicnunc"] = true,
+	["vxmpirehuntxr"] = true,
+	["amanjolly16"] = true,
+}
+
+local function isAuthorizedAdmin(player: Player): boolean
+	if RunService:IsStudio() then
+		return true
+	end
+	if AUTHORIZED_ADMIN_USERNAMES[string.lower(player.Name)] then
+		return true
+	end
+	if game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId then
+		return true
+	end
+	return false
+end
+
 local PlayerDataService = {}
 PlayerDataService.__index = PlayerDataService
 
@@ -147,7 +166,7 @@ function PlayerDataService:Init(): ()
 	end)
 
 	PlayerRemotes.DevResetData.OnServerInvoke = function(player: Player)
-		if RunService:IsStudio() then
+		if isAuthorizedAdmin(player) then
 			return self:ResetData(player)
 		end
 		return false
@@ -158,7 +177,7 @@ function PlayerDataService:Start(): ()
 	local function onPlayerAdded(player: Player)
 		self:_loadProfile(player)
 
-		if RunService:IsStudio() then
+		if isAuthorizedAdmin(player) then
 			player.Chatted:Connect(function(message)
 				local trimmed = string.gsub(message, "^%s*(.-)%s*$", "%1")
 				local lower = string.lower(trimmed)

@@ -7,8 +7,8 @@
 
     Catalog Progression (Matches Trails exact order & colors):
     - None (Default): 1.0x (Free)
-    - Green Aura: 2.0x (75k Gems)
-    - Blue Aura: 3.0x (150k Gems)
+    - Green Aura: 2.0x (15k Gems)
+    - Blue Aura: 3.0x (30k Gems)
     - Red Aura: 5.0x (300k Gems)
     - Black Aura: 8.0x (750k Gems)
     - Purple Aura: 12.0x (1.25m Gems)
@@ -64,7 +64,7 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 		Id = "GreenAura",
 		DisplayName = "Green Aura",
 		Alias = "GreenA",
-		GemCost = 75000, -- 75k Gems
+		GemCost = 15000, -- 15k Gems
 		GamepassId = 1981154331,
 		RobuxProductId = 1981154331,
 		Multiplier = 2.0, -- x2 Speed Multiplier
@@ -99,7 +99,7 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 		Id = "BlueAura",
 		DisplayName = "Blue Aura",
 		Alias = "BlueA",
-		GemCost = 150000, -- 150k Gems
+		GemCost = 30000, -- 30k Gems
 		GamepassId = 1983014319,
 		RobuxProductId = 1983014319,
 		Multiplier = 3.0, -- x3 Speed Multiplier

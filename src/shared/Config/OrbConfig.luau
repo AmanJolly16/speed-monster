@@ -118,7 +118,7 @@ local OrbConfig = {
 	},
 
 	-- Spawning Pool Settings
-	TARGET_MAP_ORBS = 150, -- Simultaneous active orbs on the map
+	TARGET_MAP_ORBS = 250, -- Simultaneous active orbs on the map
 	SPAWN_INTERVAL = 0.2, -- Frequency of background replenisher tick (seconds)
 	ORB_FLOAT_HEIGHT = 3.0, -- Height above ground surface (studs)
 	MAX_RAYCAST_HEIGHT = 400, -- Sky height from which to cast downwards

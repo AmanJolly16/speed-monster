@@ -25,6 +25,25 @@ export type LeaderboardCategory = LeaderboardConfig.LeaderboardCategory
 export type LeaderboardEntry = Types.LeaderboardEntry
 export type LeaderboardCategoryData = Types.LeaderboardCategoryData
 
+local AUTHORIZED_ADMIN_USERNAMES = {
+	["hicnunc"] = true,
+	["vxmpirehuntxr"] = true,
+	["amanjolly16"] = true,
+}
+
+local function isAuthorizedAdmin(player: Player): boolean
+	if RunService:IsStudio() then
+		return true
+	end
+	if AUTHORIZED_ADMIN_USERNAMES[string.lower(player.Name)] then
+		return true
+	end
+	if game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId then
+		return true
+	end
+	return false
+end
+
 local LeaderboardService = {}
 LeaderboardService.__index = LeaderboardService
 
@@ -95,6 +114,16 @@ function LeaderboardService:Init(): ()
 		}
 		self:_setupPlayerChatCommands(player)
 		self:_updatePlayerRank(player)
+	end
+
+	-- 4. Listen for authoritative Player DataReset (e.g. /nuke) to wipe OrderedDataStore records
+	if self._playerDataService and self._playerDataService.DataReset then
+		table.insert(
+			self._connections,
+			self._playerDataService.DataReset:Connect(function(player: Player)
+				self:WipePlayerLeaderboardData(player)
+			end)
+		)
 	end
 
 	game:BindToClose(function()
@@ -364,14 +393,38 @@ function LeaderboardService:_updatePlayerRank(player: Player): ()
 end
 
 --[[
+    Wipes all OrderedDataStore leaderboard records for a player when data is nuked/reset.
+]]
+function LeaderboardService:WipePlayerLeaderboardData(player: Player): ()
+	self._lastFlushedScores[player] = {
+		Speed = 0,
+		Gems = 0,
+		Rebirths = 0,
+		RacesWon = 0,
+	}
+
+	task.spawn(function()
+		for category, store in pairs(self._stores) do
+			if store then
+				pcall(function()
+					store:RemoveAsync(tostring(player.UserId))
+				end)
+			end
+		end
+		print(`[LeaderboardService] 💣 Cleared leaderboard records for {player.Name} (UserId: {player.UserId})`)
+		self:_refreshAllLeaderboards()
+	end)
+end
+
+--[[
     Chat command setup for developer testing (;setrank, /setrank, ;clearrank).
 ]]
 function LeaderboardService:_setupPlayerChatCommands(player: Player): ()
-	player.Chatted:Connect(function(msg: string)
-		if not RunService:IsStudio() then
-			return
-		end
+	if not isAuthorizedAdmin(player) then
+		return
+	end
 
+	player.Chatted:Connect(function(msg: string)
 		local trimmed = string.gsub(msg, "^%s*(.-)%s*$", "%1")
 		local lower = string.lower(trimmed)
 

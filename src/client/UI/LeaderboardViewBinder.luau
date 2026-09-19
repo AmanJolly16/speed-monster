@@ -110,16 +110,7 @@ function LeaderboardViewBinder:Init(): ()
 	if self._leaderboardController then
 		table.insert(
 			self._connections,
-			self._leaderboardController.LeaderboardUpdated:Connect(function(category: string, data: LeaderboardCategoryData)
-				print(`[LeaderboardViewBinder] 📡 Event LeaderboardUpdated received for '{category}' with {#data.Entries or 0} entries.`)
-				self:_renderBoard(category, data.Entries or {})
-			end)
-		)
-
-		table.insert(
-			self._connections,
 			self._leaderboardController.AllLeaderboardsUpdated:Connect(function(payload: { [string]: LeaderboardCategoryData })
-				print(`[LeaderboardViewBinder] 📡 Event AllLeaderboardsUpdated received with {#payload} categories.`)
 				for cat, data in pairs(payload) do
 					self:_renderBoard(cat, data.Entries or {})
 				end
@@ -493,10 +484,10 @@ function LeaderboardViewBinder:_adjustCanvasSize(sf: ScrollingFrame, rowCount: n
 end
 
 --[[
-    Renders Top 100 rows into the specified category's ScrollingFrame.
+    Renders Top 100 rows into the specified category's ScrollingFrame with high-performance in-place row recycling.
+    Avoids expensive Instance.Destroy() and Instance:Clone() churn during 60-second refreshes.
 ]]
 function LeaderboardViewBinder:_renderBoard(category: string, entries: { LeaderboardEntry }): ()
-	-- Reset cycle timer for this category when refreshed data arrives
 	self._lastRefreshTimes[category] = os.clock()
 
 	local scrollingFrame = self._scrollingFrames[category]
@@ -506,44 +497,129 @@ function LeaderboardViewBinder:_renderBoard(category: string, entries: { Leaderb
 	end
 
 	if not scrollingFrame then
-		warn(`[LeaderboardViewBinder] ⚠️ Cannot render '{category}': ScrollingFrame is nil or missing!`)
 		return
 	end
 
-	-- Retrieve or capture row template BEFORE deleting children
-	local template, source = self:_getRowTemplate(scrollingFrame)
-	print(`[LeaderboardViewBinder] 🎨 Rendering board '{category}' with {#entries} entries. Row template source: [{source}]`)
+	local template = self:_getRowTemplate(scrollingFrame)
+	local maxCount = math.min(#entries, 100)
+	local rowHeight, padding = self:_calculateRowDimensions(scrollingFrame)
 
-	-- 1. Clean up older entries (preserving UIListLayout, UICorner, UIPadding, UIAspectRatioConstraint)
-	local removedCount = 0
+	self:_adjustCanvasSize(scrollingFrame, maxCount, template, padding)
+
+	-- 1. Index existing rows by rank index (Row_001, Row_002, ...)
+	local existingRows: { [number]: GuiObject } = {}
+	local extraRows: { GuiObject } = {}
+
 	for _, child in ipairs(scrollingFrame:GetChildren()) do
 		if child:IsA("GuiObject") and not child:IsA("UIConstraint") and not child:IsA("UIPadding") and not child:IsA("UICorner") and not child:IsA("UIGradient") then
-			if child.Name:match("^Row_") or child.Name:match("Leaderboard") or child:FindFirstChild("RankNumber") or child:FindFirstChild("NameOfPlayer") then
-				child:Destroy()
-				removedCount += 1
+			local rankNum = tonumber(string.match(child.Name, "^Row_(%d+)$"))
+			if rankNum and rankNum >= 1 and rankNum <= 100 then
+				existingRows[rankNum] = child
+			elseif not child:FindFirstChild("RankNumber") and not child:FindFirstChild("NameOfPlayer") and not child:FindFirstChild("Data") then
+				-- Keep any decorative custom components
+			else
+				table.insert(extraRows, child)
 			end
 		end
 	end
 
-	-- 2. Populate up to top 100 entries
-	local maxCount = math.min(#entries, 100)
+	-- Clean up malformed / extra rows
+	for _, extra in ipairs(extraRows) do
+		extra:Destroy()
+	end
 
-	-- Dynamically calculate responsive dimensions
-	local rowHeight, padding = self:_calculateRowDimensions(scrollingFrame)
-
-	-- Adjust CanvasSize appropriately so rows expand dynamically
-	self:_adjustCanvasSize(scrollingFrame, maxCount, template, padding)
-
-	print(`[LeaderboardViewBinder] 📐 ScrollingFrame status: Size={tostring(scrollingFrame.Size)}, AbsoluteSize={tostring(scrollingFrame.AbsoluteSize)}, CanvasSize={tostring(scrollingFrame.CanvasSize)}, AutoCanvas={scrollingFrame.AutomaticCanvasSize.Name}, RowHeight={rowHeight}px, Padding={padding}px`)
-
+	-- 2. In-place update existing rows or instantiate missing rows
 	for i = 1, maxCount do
 		local entry = entries[i]
-		local row = self:_createRow(i, entry, template, rowHeight)
-		row.Parent = scrollingFrame
+		local existingRow = existingRows[i]
 
-		if i == 1 then
-			print(`[LeaderboardViewBinder] 🥇 Row 1 created: Name={row.Name}, Size={tostring(row.Size)}, AbsoluteSize={tostring(row.AbsoluteSize)}, Text="{entry.DisplayName or entry.Username}"`)
+		if existingRow then
+			self:_updateRowInPlace(existingRow, i, entry, rowHeight)
+		else
+			local row = self:_createRow(i, entry, template, rowHeight)
+			row.Parent = scrollingFrame
 		end
+	end
+
+	-- 3. Hide surplus rows beyond maxCount
+	for r = maxCount + 1, 100 do
+		local unusedRow = existingRows[r]
+		if unusedRow then
+			unusedRow.Visible = false
+		end
+	end
+end
+
+--[[
+    Updates properties of an existing row in-place.
+    Only mutates text, color, and image if they have changed, avoiding layout thrashing.
+]]
+function LeaderboardViewBinder:_updateRowInPlace(row: GuiObject, rankIndex: number, entry: LeaderboardEntry, targetHeight: number): ()
+	if not row.Visible then
+		row.Visible = true
+	end
+	if row.LayoutOrder ~= rankIndex then
+		row.LayoutOrder = rankIndex
+	end
+	if row.Size.Y.Offset ~= targetHeight then
+		row.Size = UDim2.new(0.96, 0, 0, targetHeight)
+	end
+
+	local textColor: Color3
+	local strokeThickness: number
+
+	if rankIndex == 1 then
+		textColor = COLOR_RANK_1
+		strokeThickness = 2.0
+	elseif rankIndex == 2 then
+		textColor = COLOR_RANK_2
+		strokeThickness = 1.8
+	elseif rankIndex == 3 then
+		textColor = COLOR_RANK_3
+		strokeThickness = 2.0
+	else
+		textColor = COLOR_RANK_REST
+		strokeThickness = 1.2
+	end
+
+	-- 1. RankNumber
+	local rankLabel = row:FindFirstChild("RankNumber", true) :: TextLabel?
+	if rankLabel and rankLabel:IsA("TextLabel") then
+		local rankText = getOrdinalRank(rankIndex)
+		if rankLabel.Text ~= rankText then
+			rankLabel.Text = rankText
+		end
+		if rankLabel.TextColor3 ~= textColor then
+			rankLabel.TextColor3 = textColor
+		end
+		self:_applyStroke(rankLabel, COLOR_STROKE, strokeThickness)
+	end
+
+	-- 2. NameOfPlayer (Real Username)
+	local nameLabel = row:FindFirstChild("NameOfPlayer", true) :: TextLabel?
+	if nameLabel and nameLabel:IsA("TextLabel") then
+		local username = entry.Username
+		local nameText = if username and username ~= "" then username else (entry.DisplayName or "Player")
+		if nameLabel.Text ~= nameText then
+			nameLabel.Text = nameText
+		end
+		if nameLabel.TextColor3 ~= textColor then
+			nameLabel.TextColor3 = textColor
+		end
+		self:_applyStroke(nameLabel, COLOR_STROKE, strokeThickness)
+	end
+
+	-- 3. Data (Score)
+	local dataLabel = row:FindFirstChild("Data", true) :: TextLabel?
+	if dataLabel and dataLabel:IsA("TextLabel") then
+		local formattedVal = entry.FormattedValue or FormatUtil.formatNumber(entry.Value or 0)
+		if dataLabel.Text ~= formattedVal then
+			dataLabel.Text = formattedVal
+		end
+		if dataLabel.TextColor3 ~= textColor then
+			dataLabel.TextColor3 = textColor
+		end
+		self:_applyStroke(dataLabel, COLOR_STROKE, strokeThickness)
 	end
 end
 
@@ -560,8 +636,6 @@ function LeaderboardViewBinder:_createRow(rankIndex: number, entry: LeaderboardE
 	elseif self._rowTemplate then
 		row = self._rowTemplate:Clone()
 	else
-		-- Fallback row frame only if no template exists anywhere
-		warn(`[LeaderboardViewBinder] ⚠️ Fallback row frame generated for rank {rankIndex}!`)
 		local fallbackFrame = Instance.new("Frame")
 		fallbackFrame.Size = UDim2.new(0.96, 0, 0, targetHeight)
 		fallbackFrame.BackgroundColor3 = Color3.fromRGB(30, 25, 20)
@@ -597,78 +671,20 @@ function LeaderboardViewBinder:_createRow(rankIndex: number, entry: LeaderboardE
 	end
 
 	row.Name = string.format("Row_%03d", rankIndex)
-	row.LayoutOrder = rankIndex -- CRITICAL: Strict LayoutOrder so ordering is always 100% accurate
+	row.LayoutOrder = rankIndex
 	row.Visible = true
 
-	-- CRITICAL SIZING FIX:
-	-- Remove UIAspectRatioConstraint from row root to prevent Roblox AutomaticCanvasSize 0,0 collapse
+	-- Remove UIAspectRatioConstraint from row root to prevent AutomaticCanvasSize collapse
 	for _, child in ipairs(row:GetChildren()) do
 		if child:IsA("UIAspectRatioConstraint") then
 			child:Destroy()
 		end
 	end
 
-	-- Explicit responsive dimensions matching the board viewport
 	row.Size = UDim2.new(0.96, 0, 0, targetHeight)
 
-	-- Determine Color Theme
-	local textColor: Color3
-	local strokeThickness: number
-
-	if rankIndex == 1 then
-		-- 1st Place: Vivid Yellow
-		textColor = COLOR_RANK_1
-		strokeThickness = 2.0
-	elseif rankIndex == 2 then
-		-- 2nd Place: Silverish Grey
-		textColor = COLOR_RANK_2
-		strokeThickness = 1.8
-	elseif rankIndex == 3 then
-		-- 3rd Place: Warm Goldenish
-		textColor = COLOR_RANK_3
-		strokeThickness = 2.0
-	else
-		-- 4th - 100th Place: White
-		textColor = COLOR_RANK_REST
-		strokeThickness = 1.2
-	end
-
-	-- 1. RankNumber (1st, 2nd, 3rd, 4th, etc.)
-	local rankLabel = row:FindFirstChild("RankNumber", true) :: TextLabel?
-	if rankLabel and rankLabel:IsA("TextLabel") then
-		rankLabel.Text = getOrdinalRank(rankIndex)
-		rankLabel.TextColor3 = textColor
-		self:_applyStroke(rankLabel, COLOR_STROKE, strokeThickness)
-	end
-
-	-- 2. NameOfPlayer
-	local nameLabel = row:FindFirstChild("NameOfPlayer", true) :: TextLabel?
-	if nameLabel and nameLabel:IsA("TextLabel") then
-		local displayName = entry.DisplayName
-		local username = entry.Username
-		local nameText = if displayName and displayName ~= "" then displayName else (username or "Player")
-		nameLabel.Text = nameText
-		nameLabel.TextColor3 = textColor
-		self:_applyStroke(nameLabel, COLOR_STROKE, strokeThickness)
-	end
-
-	-- 3. Data (Score)
-	local dataLabel = row:FindFirstChild("Data", true) :: TextLabel?
-	if dataLabel and dataLabel:IsA("TextLabel") then
-		local formattedVal = entry.FormattedValue or FormatUtil.formatNumber(entry.Value or 0)
-		dataLabel.Text = formattedVal
-		dataLabel.TextColor3 = textColor
-		self:_applyStroke(dataLabel, COLOR_STROKE, strokeThickness)
-	end
-
-	-- 4. Avatar Thumbnail (if row contains an ImageLabel for avatar icon)
-	local avatarImg = row:FindFirstChild("AvatarImage", true)
-		or row:FindFirstChild("Avatar", true)
-		or row:FindFirstChild("PlayerIcon", true)
-		or row:FindFirstChild("ImageLabel", true) :: ImageLabel?
-	if avatarImg and avatarImg:IsA("ImageLabel") and entry.UserId and entry.UserId > 0 then
-		avatarImg.Image = `rbxthumb://type=AvatarHeadShot&id={entry.UserId}&w=100&h=100`
-	end
+	-- Apply properties
+	self:_updateRowInPlace(row, rankIndex, entry, targetHeight)
 
 	return row
 end

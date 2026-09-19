@@ -38,6 +38,25 @@ type PendingGift = {
 	Timestamp: number,
 }
 
+local AUTHORIZED_ADMIN_USERNAMES = {
+	["hicnunc"] = true,
+	["vxmpirehuntxr"] = true,
+	["amanjolly16"] = true,
+}
+
+local function isAuthorizedAdmin(player: Player): boolean
+	if RunService:IsStudio() then
+		return true
+	end
+	if AUTHORIZED_ADMIN_USERNAMES[string.lower(player.Name)] then
+		return true
+	end
+	if game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId then
+		return true
+	end
+	return false
+end
+
 local MonetizationService = {}
 MonetizationService.__index = MonetizationService
 
@@ -631,10 +650,11 @@ end
     Chat command setup for developer testing (;getgamepass, /getgamepass).
 ]]
 function MonetizationService:_setupPlayerChatCommands(player: Player): ()
+	if not isAuthorizedAdmin(player) then
+		return
+	end
+
 	player.Chatted:Connect(function(msg: string)
-		if not RunService:IsStudio() then
-			return
-		end
 
 		local trimmed = string.gsub(msg, "^%s*(.-)%s*$", "%1")
 		local lower = string.lower(trimmed)

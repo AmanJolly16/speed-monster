@@ -27,6 +27,22 @@ local CHEST_TAG = "ObbyChest"
 local CHECKPOINT_TAG = "ObbyCheckpoint"
 local HOOP_TAG = "AerialHoop"
 
+local function isCharacterOrDescendant(inst: Instance?): boolean
+	local cur: Instance? = inst
+	while cur and cur ~= Workspace and cur ~= game do
+		if cur:IsA("Model") then
+			if cur:FindFirstChildOfClass("Humanoid") ~= nil or Players:GetPlayerFromCharacter(cur) ~= nil then
+				return true
+			end
+		end
+		if cur:IsA("Accessory") or cur:IsA("Tool") then
+			return true
+		end
+		cur = cur.Parent
+	end
+	return false
+end
+
 local ChestService = {}
 ChestService.__index = ChestService
 
@@ -317,6 +333,10 @@ function ChestService:ClaimChest(player: Player, chestId: string, rewardAreaPart
 end
 
 function ChestService:_handleHoopPassed(player: Player, hoop: Instance): ()
+	if not hoop or not hoop:IsDescendantOf(Workspace) or isCharacterOrDescendant(hoop) then
+		return
+	end
+
 	local character = player.Character
 	if not character or not character:FindFirstChild("HumanoidRootPart") then
 		return
