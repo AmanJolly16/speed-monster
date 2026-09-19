@@ -9,11 +9,11 @@
     - None (Default): 1.0x (Free)
     - Green Aura: 2.0x (15k Gems)
     - Blue Aura: 3.0x (30k Gems)
-    - Red Aura: 5.0x (300k Gems)
-    - Black Aura: 8.0x (750k Gems)
-    - Purple Aura: 12.0x (1.25m Gems)
+    - Red Aura: 5.0x (75k Gems)
+    - Black Aura: 8.0x (200k Gems)
+    - Purple Aura: 12.0x (500k Gems)
     - Yellow Aura: 20.0x (2.5m Gems / Day 7 Reward)
-    - Pink Aura: 25.0x (2.5m Gems)
+    - Pink Aura: 25.0x (1.0m Gems)
     - Rainbow Aura: 100.0x (Spin Wheel / Robux Only)
 ]]
 
@@ -134,7 +134,7 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 		Id = "RedAura",
 		DisplayName = "Red Aura",
 		Alias = "RedA",
-		GemCost = 300000, -- 300k Gems
+		GemCost = 75000, -- 75k Gems
 		GamepassId = 1982222326,
 		RobuxProductId = 1982222326,
 		Multiplier = 5.0, -- x5 Speed Multiplier
@@ -169,7 +169,7 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 		Id = "BlackAura",
 		DisplayName = "Black Aura",
 		Alias = "BlackA",
-		GemCost = 750000, -- 750k Gems
+		GemCost = 200000, -- 200k Gems
 		GamepassId = 1984442325,
 		RobuxProductId = 1984442325,
 		Multiplier = 8.0, -- x8 Speed Multiplier
@@ -204,7 +204,7 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 		Id = "PurpleAura",
 		DisplayName = "Purple Aura",
 		Alias = "PurpleA",
-		GemCost = 1250000, -- 1.25m Gems
+		GemCost = 500000, -- 500k Gems
 		GamepassId = 1982354328,
 		RobuxProductId = 1982354328,
 		Multiplier = 12.0, -- x12 Speed Multiplier
@@ -274,7 +274,7 @@ local AuraCatalog: { [string]: AuraDefinition } = {
 		Id = "PinkAura",
 		DisplayName = "Pink Aura",
 		Alias = "PinkA",
-		GemCost = 2500000, -- 2.5m Gems
+		GemCost = 1000000, -- 1.0m Gems
 		GamepassId = 1981826329,
 		RobuxProductId = 1981826329,
 		Multiplier = 25.0, -- x25 Speed Multiplier
