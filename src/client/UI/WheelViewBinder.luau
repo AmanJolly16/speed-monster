@@ -479,6 +479,14 @@ function WheelViewBinder:_bindHUDButton(): ()
 	self._badge = NotificationBadgeUtil.findBadge(targetBtn, "Fortune")
 end
 
+function WheelViewBinder:OpenModal(): ()
+	self:_openModal()
+end
+
+function WheelViewBinder:OpenWheel(): ()
+	self:_openModal()
+end
+
 --[[
     Opens the Fortune Wheel and isolates the screen by disabling all other ScreenGuis.
     Actively intercepts and suppresses any background events from re-enabling other ScreenGuis.

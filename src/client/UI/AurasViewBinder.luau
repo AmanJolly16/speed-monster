@@ -55,12 +55,21 @@ function AurasViewBinder.new(dataController: any, equipmentController: any, mone
 	self._exitButton = nil :: GuiButton?
 	self._cards = {} :: { CardElements }
 
+	-- Injected navigation binders
+	self._wheelBinder = nil :: any
+	self._rewardsBinder = nil :: any
+
 	-- Event connections
 	self._openConn = nil :: RBXScriptConnection?
 	self._exitConn = nil :: RBXScriptConnection?
 	self._cardConns = {} :: { RBXScriptConnection }
 
 	return self
+end
+
+function AurasViewBinder:SetNavigationBinders(wheelBinder: any?, rewardsBinder: any?): ()
+	self._wheelBinder = wheelBinder
+	self._rewardsBinder = rewardsBinder
 end
 
 function AurasViewBinder:Init(): ()
@@ -371,16 +380,54 @@ function AurasViewBinder:_bindCard(container: GuiObject, auraDef: AuraData.AuraD
 		table.insert(self._cardConns, conn)
 	end
 
-	-- Connect Gem Buy (Unclickable for YellowAura / RainbowAura / 0 GemCost items)
+	-- Connect Gem Buy (Custom navigation for RainbowAura -> Wheel, YellowAura -> Daily Rewards)
 	if gemBuyBtn then
 		local conn = gemBuyBtn.Activated:Connect(function()
 			local profile = self._dataController:GetProfile()
 			if not profile then
 				return
 			end
-			if auraDef.Id == "RainbowAura" or auraDef.GemCost <= 0 then
-				return -- Unclickable for exclusive / non-gem items
+
+			SoundUtil.playSound("ClickOnUi")
+
+			-- 1. Rainbow Aura -> Open Fortune Wheel
+			if auraDef.Id == "RainbowAura" then
+				if self._modalFrame then
+					ModalUtil.close(self._modalFrame)
+				end
+				if self._wheelBinder and typeof(self._wheelBinder.OpenModal) == "function" then
+					self._wheelBinder:OpenModal()
+				else
+					local playerGui = self._playerGui or localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
+					local fortuneBtn = playerGui and (playerGui:FindFirstChild("FortuneButton", true) or playerGui:FindFirstChild("WheelButton", true)) :: GuiButton?
+					if fortuneBtn then
+						fortuneBtn.Activated:Fire()
+					end
+				end
+				return
 			end
+
+			-- 2. Yellow Aura -> Open Daily Rewards
+			if auraDef.Id == "YellowAura" then
+				if self._modalFrame then
+					ModalUtil.close(self._modalFrame)
+				end
+				if self._rewardsBinder and typeof(self._rewardsBinder.OpenDailyRewards) == "function" then
+					self._rewardsBinder:OpenDailyRewards()
+				else
+					local playerGui = self._playerGui or localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
+					local dailyBtn = playerGui and (playerGui:FindFirstChild("DailyRewardsButton", true) or playerGui:FindFirstChild("DailyButton", true)) :: GuiButton?
+					if dailyBtn then
+						dailyBtn.Activated:Fire()
+					end
+				end
+				return
+			end
+
+			if auraDef.GemCost <= 0 then
+				return
+			end
+
 			if profile.Gems < auraDef.GemCost then
 				-- Play wiggle animation on button
 				local origPos = gemBuyBtn.Position

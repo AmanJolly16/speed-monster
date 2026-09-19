@@ -671,6 +671,24 @@ end
 --[[
     Binds the RightPanel.RightBar Daily and Timed buttons to open the respective Studio modals.
 ]]
+function RewardsViewBinder:OpenDailyRewards(): ()
+	if self._dailyModalFrame then
+		ModalUtil.open(self._dailyModalFrame)
+		if self._timedModalFrame then
+			self._timedModalFrame.Visible = false
+		end
+		self:_updateUI()
+	else
+		local playerGui = self._playerGui or localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
+		local dailyRewardsFrame = playerGui and playerGui:FindFirstChild("DailyRewards", true) :: GuiObject?
+		if dailyRewardsFrame then
+			self._dailyModalFrame = dailyRewardsFrame
+			ModalUtil.open(dailyRewardsFrame)
+			self:_updateUI()
+		end
+	end
+end
+
 function RewardsViewBinder:_bindHUDButton(): ()
 	local playerGui = self._playerGui or localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
 	if not playerGui then

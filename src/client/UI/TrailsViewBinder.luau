@@ -55,12 +55,21 @@ function TrailsViewBinder.new(dataController: any, equipmentController: any, mon
 	self._exitButton = nil :: GuiButton?
 	self._cards = {} :: { CardElements }
 
+	-- Injected navigation binders
+	self._wheelBinder = nil :: any
+	self._rewardsBinder = nil :: any
+
 	-- Event connections
 	self._openConn = nil :: RBXScriptConnection?
 	self._exitConn = nil :: RBXScriptConnection?
 	self._cardConns = {} :: { RBXScriptConnection }
 
 	return self
+end
+
+function TrailsViewBinder:SetNavigationBinders(wheelBinder: any?, rewardsBinder: any?): ()
+	self._wheelBinder = wheelBinder
+	self._rewardsBinder = rewardsBinder
 end
 
 function TrailsViewBinder:Init(): ()
@@ -360,16 +369,37 @@ function TrailsViewBinder:_bindCard(container: GuiObject, trailDef: TrailData.Tr
 		table.insert(self._cardConns, conn)
 	end
 
-	-- Connect Gem Buy (Unclickable for YellowTrail / Weekly reward)
+	-- Connect Gem Buy (Custom navigation for YellowTrail -> Daily Rewards)
 	if gemBuyBtn then
 		local conn = gemBuyBtn.Activated:Connect(function()
 			local profile = self._dataController:GetProfile()
 			if not profile then
 				return
 			end
-			if trailDef.Id == "YellowTrail" or trailDef.GemCost <= 0 then
-				return -- Unclickable for weekly reward
+
+			SoundUtil.playSound("ClickOnUi")
+
+			-- Yellow Trail -> Open Daily Rewards
+			if trailDef.Id == "YellowTrail" then
+				if self._modalFrame then
+					ModalUtil.close(self._modalFrame)
+				end
+				if self._rewardsBinder and typeof(self._rewardsBinder.OpenDailyRewards) == "function" then
+					self._rewardsBinder:OpenDailyRewards()
+				else
+					local playerGui = self._playerGui or localPlayer:FindFirstChild("PlayerGui") :: PlayerGui?
+					local dailyBtn = playerGui and (playerGui:FindFirstChild("DailyRewardsButton", true) or playerGui:FindFirstChild("DailyButton", true)) :: GuiButton?
+					if dailyBtn then
+						dailyBtn.Activated:Fire()
+					end
+				end
+				return
 			end
+
+			if trailDef.GemCost <= 0 then
+				return
+			end
+
 			if profile.Gems < trailDef.GemCost then
 				-- Play gentle wiggle animation on button
 				local origPos = gemBuyBtn.Position

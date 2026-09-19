@@ -89,6 +89,14 @@ function UIController.new(
 	self._premiumBenefitsBinder = PremiumBenefitsViewBinderModule.new(dataController, monetizationController)
 	self._helpBinder = HelpViewBinderModule.new()
 
+	-- Inject Navigation Binders into AurasViewBinder and TrailsViewBinder
+	if self._aurasBinder and typeof(self._aurasBinder.SetNavigationBinders) == "function" then
+		self._aurasBinder:SetNavigationBinders(self._wheelBinder, self._rewardsBinder)
+	end
+	if self._trailsBinder and typeof(self._trailsBinder.SetNavigationBinders) == "function" then
+		self._trailsBinder:SetNavigationBinders(self._wheelBinder, self._rewardsBinder)
+	end
+
 	-- Inject PurchaseConfirmationBinder into MonetizationController
 	if monetizationController and typeof(monetizationController.SetPurchaseConfirmationBinder) == "function" then
 		monetizationController:SetPurchaseConfirmationBinder(self._purchaseConfirmationBinder)
